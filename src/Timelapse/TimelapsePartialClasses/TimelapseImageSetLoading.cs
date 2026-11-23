@@ -458,7 +458,7 @@ namespace Timelapse
             // If this is a new image database, try to load images (if any) from the folder...  
             if (importImagesAsNewDDBFile)
             {
-                if (false == TryBeginImageFolderLoad(RootPathToImages, RootPathToImages, true))
+                if (false == await TryBeginImageFolderLoadAsync(RootPathToImages, RootPathToImages, true).ConfigureAwait(true))
                 {
                     if (SqlErrorState.HasError)
                     {
@@ -488,16 +488,41 @@ namespace Timelapse
 
         // Note: HandleProcessCorruptedStateExceptions attribute removed as it's obsolete in .NET 8
         // out parameters can't be used in anonymous methods, so a separate pointer to backgroundWorker is required for return to the caller
-        private bool TryBeginImageFolderLoad(string imageSetFolderPath, string selectedFolderPath, bool isFirstTimeLoad)
+        private async Task<bool> TryBeginImageFolderLoadAsync(string imageSetFolderPath, string selectedFolderPath, bool isFirstTimeLoad)
         {
             List<FileInfo> filesToAdd = [];
             bool isCancelled = false;
 
-            // TODO: PUT THIS IN THE SHOW PROGRESS LOOP
             // Generate FileInfo list for every single image / video file in the folder path (including subfolders). These become the files to add to the database
-            // PERFORMANCE - takes modest but noticable time to do if there are a huge number of files. 
+            // PERFORMANCE - takes modest but noticable time to do if there are a huge number of files, and much longer on slow drives.
+            // So it is done in the background, with the busy indicator showing what is happening. Afterwards the busy indicator is
+            // returned to how it was, so the rest of this method behaves as it did before.
             List<string> foldersWithImagesOrVideos = [];
-            FilesFolders.GetAllImageAndVideoFilesInFolderAndSubfolders(selectedFolderPath, filesToAdd, foldersWithImagesOrVideos);
+            bool savedIsBusy = BusyCancelIndicator.IsBusy;
+            bool savedUseStaticProgressBar = BusyCancelIndicator.UseStaticProgressBar;
+            bool savedIsIndeterminate = BusyCancelIndicator.IsIndeterminate;
+            string savedMessage = BusyCancelIndicator.Message;
+            bool savedCancelButtonIsEnabled = BusyCancelIndicator.CancelButtonIsEnabled;
+            string savedCancelButtonText = BusyCancelIndicator.CancelButtonText;
+            BusyCancelIndicator.IsBusy = true;
+            BusyCancelIndicator.UseStaticProgressBar = false;
+            BusyCancelIndicator.IsIndeterminate = true;
+            BusyCancelIndicator.Message = "Finding the image and video files in the folder and its subfolders. Please wait...";
+            BusyCancelIndicator.CancelButtonIsEnabled = false;
+            BusyCancelIndicator.CancelButtonText = "Finding files...";
+            try
+            {
+                await Task.Run(() => FilesFolders.GetAllImageAndVideoFilesInFolderAndSubfolders(selectedFolderPath, filesToAdd, foldersWithImagesOrVideos)).ConfigureAwait(true);
+            }
+            finally
+            {
+                BusyCancelIndicator.IsBusy = savedIsBusy;
+                BusyCancelIndicator.UseStaticProgressBar = savedUseStaticProgressBar;
+                BusyCancelIndicator.IsIndeterminate = savedIsIndeterminate;
+                BusyCancelIndicator.Message = savedMessage;
+                BusyCancelIndicator.CancelButtonIsEnabled = savedCancelButtonIsEnabled;
+                BusyCancelIndicator.CancelButtonText = savedCancelButtonText;
+            }
 
             // CHECK LEVELS
             // Strip the root folder path off the folders list

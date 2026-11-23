@@ -219,10 +219,11 @@ namespace Timelapse.ImageSetLoadingPipeline
         {
             pass1.Start();
 
-            // 1 while a progress report is being made. Each report loads a preview bitmap from disk, which can take longer than the
-            // timer's interval on a slow drive. A tick that comes while the previous report is still being made is skipped,
-            // rather than piling up more bitmap loads on the drive.
-            int isReporting = 0;
+            // Each tick reports the count right away, with the most recent preview that is ready, and then loads the preview of the
+            // most recently analyzed file for the following reports. Loading a preview reads the image from disk, which on a slow drive
+            // can take seconds, so it doesn't hold up the count: only one preview is loaded at a time (1 while loading), and a tick
+            // that comes while one is still loading just reports the count.
+            int isLoadingPreview = 0;
             Timer t = new(_ =>
             {
                 if (GlobalReferences.CancelTokenSource.IsCancellationRequested)
@@ -231,41 +232,38 @@ namespace Timelapse.ImageSetLoadingPipeline
                     // Debug.Print("Cancellation at beginning of Timer t");
                     return;
                 }
-                if (Interlocked.Exchange(ref isReporting, 1) == 1)
+                ImageLoader lastLoadComplete = LastLoadComplete;
+                folderLoadProgress.CurrentFile = ImagesLoaded;
+                folderLoadProgress.CurrentFileName = lastLoadComplete?.File.File;
+                int percentProgress = (int)(100.0 * ImagesLoaded / ImagesToLoad);
+                try
+                {
+                    reportProgress(percentProgress, folderLoadProgress);
+                }
+                catch
+                {
+                    // If you cancel, it may still try to invoke reportProgress even thought the operation is marked as completed.
+                    // This catch at least stops it from generating an error message
+                    // Debug.Print("Caught when trying ReportProgress");
+                }
+
+                if (lastLoadComplete == null || Interlocked.Exchange(ref isLoadingPreview, 1) == 1)
                 {
                     return;
                 }
                 try
                 {
-                    ImageLoader lastLoadComplete = LastLoadComplete;
-                    if (lastLoadComplete != null)
-                    {
-                        folderLoadProgress.BitmapSource = lastLoadComplete.File.IsVideo
-                            ? ImageValues.BlankVideo.Value
-                            : lastLoadComplete.BitmapSource;
-                    }
-                    else
-                    {
-                        folderLoadProgress.BitmapSource = null;
-                    }
-
-                    folderLoadProgress.CurrentFile = ImagesLoaded;
-                    folderLoadProgress.CurrentFileName = lastLoadComplete?.File.File;
-                    int percentProgress = (int)(100.0 * ImagesLoaded / ImagesToLoad);
-                    try
-                    {
-                        reportProgress(percentProgress, folderLoadProgress);
-                    }
-                    catch
-                    {
-                        // If you cancel, it may still try to invoke reportProgress even thought the operation is marked as completed.
-                        // This catch at least stops it from generating an error message
-                        // Debug.Print("Caught when trying ReportProgress");
-                    }
+                    folderLoadProgress.BitmapSource = lastLoadComplete.File.IsVideo
+                        ? ImageValues.BlankVideo.Value
+                        : lastLoadComplete.BitmapSource;
+                }
+                catch
+                {
+                    // A preview that can't be loaded is just not shown
                 }
                 finally
                 {
-                    Interlocked.Exchange(ref isReporting, 0);
+                    Interlocked.Exchange(ref isLoadingPreview, 0);
                 }
 
             }, null, 0, progressIntervalMilliseconds);

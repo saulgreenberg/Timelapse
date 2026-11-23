@@ -253,13 +253,23 @@ namespace Timelapse
         }
 
         // Add Images to Image Set 
-        private void MenuItemAddImagesToImageSet_Click(object sender, RoutedEventArgs e)
+        private async void MenuItemAddImagesToImageSet_Click(object sender, RoutedEventArgs e)
         {
-            if (ShowFolderSelectionDialog(RootPathToImages, out string folderPath))
+            try
             {
-                Mouse.OverrideCursor = Cursors.Wait;
-                StatusBar.SetMessage("Adding images, please wait...");
-                TryBeginImageFolderLoad(RootPathToImages, folderPath, false);
+                if (ShowFolderSelectionDialog(RootPathToImages, out string folderPath))
+                {
+                    Mouse.OverrideCursor = Cursors.Wait;
+                    StatusBar.SetMessage("Adding images, please wait...");
+                    await TryBeginImageFolderLoadAsync(RootPathToImages, folderPath, false);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("MenuItemAddImagesToImageSet: Unhandled exception while adding images to the image set.", ex);
+                TracePrint.CatchException(ex.Message);
+                StatusBar.SetMessage("Images could not be added to the image set.");
+                Mouse.OverrideCursor = null;
             }
         }
         #endregion

@@ -541,7 +541,7 @@ namespace Timelapse.Database
                         }
                         Thread.Sleep(ThrottleValues.ProgressBarSleepInterval); // Allows the UI thread to update every now and then
                         progress.Report(new(
-                            Convert.ToInt32(i++ * 100.0 / fileCount),
+                            Convert.ToInt32(i * 100.0 / fileCount),
                             $"Checking to see which files, if any, are missing (now on {i}/{fileCount})",
                             true, false));
                     }

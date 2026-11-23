@@ -256,7 +256,9 @@ namespace Timelapse
             //
             // 2. Read recognitions from the Json file.
             //    Note that this has its own progress handler
-            BusyCancelIndicator.IsBusy = true;
+            // Reset (rather than just show) the busy indicator, as it also gives a cancellation source that hasn't been cancelled.
+            // Otherwise a Cancel in an earlier dialog could leave it cancelled, stopping the import at its first read with no message.
+            BusyCancelIndicator.Reset(true);
             using Recognizer jsonRecognitions = await DataHandler.FileDatabase.JsonDeserializeRecognizerFileAsync(jsonFilePath).ConfigureAwait(true);
             if (jsonRecognitions == null)
             {

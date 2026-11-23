@@ -122,28 +122,46 @@ namespace Timelapse.Dialog
 
             // We first check all files to see if they exist in the destination.
             // Yes, this is a bit heavyweight. There is likely a more efficient way to do this.
-            foreach (ImageRow ir in FileDatabase.FileTable)
+            // This is done in the background, as checking each file can take a long time on a slow drive, which would otherwise freeze Timelapse.
+            Progress.Report(new(0, "Checking for files already in the destination folder...", true, true));
+            await Task.Run(() =>
             {
-                fileNamePrefix = renameFileWithPrefix
-                ? ir.RelativePath.Replace('\\', '.')
-                : string.Empty;
-
-                destFile = string.IsNullOrWhiteSpace(fileNamePrefix)
-                ? Path.Combine(path, fileNamePrefix + ir.File)
-                : Path.Combine(path, fileNamePrefix + '.' + ir.File);
-
-                if (File.Exists(destFile))
+                foreach (ImageRow ir in FileDatabase.FileTable)
                 {
-                    existingFiles++;
+                    if (TokenSource.IsCancellationRequested)
+                    {
+                        cancelled = true;
+                        return;
+                    }
+
+                    fileNamePrefix = renameFileWithPrefix
+                    ? ir.RelativePath.Replace('\\', '.')
+                    : string.Empty;
+
+                    destFile = string.IsNullOrWhiteSpace(fileNamePrefix)
+                    ? Path.Combine(path, fileNamePrefix + ir.File)
+                    : Path.Combine(path, fileNamePrefix + '.' + ir.File);
+
+                    if (File.Exists(destFile))
+                    {
+                        existingFiles++;
+                    }
                 }
+            }).ConfigureAwait(true);
+            if (cancelled)
+            {
+                return "Export cancelled before copying any files.";
             }
             if (existingFiles > 0)
             {
+                // Hide the busy indicator while asking, so the question isn't shown over a busy dialog
+                BusyCancelIndicator.IsBusy = false;
                 if (Dialogs.OverwriteExistingFiles(this, existingFiles) != true)
                 {
                     // copiedFiles = -2; // indicates the duplicate file condition
                     return "Export aborted to avoid overwriting files.";
                 }
+                BusyCancelIndicator.IsBusy = true;
             }
 
             await Task.Run(() =>

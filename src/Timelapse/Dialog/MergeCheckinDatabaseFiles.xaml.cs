@@ -299,6 +299,9 @@ namespace Timelapse.Dialog
 
             // Start the merge process by first setting up progress indicators
             Mouse.OverrideCursor = Cursors.Wait;
+            // Start with a cancellation source that hasn't been cancelled, as a Cancel in an earlier dialog could leave the global one cancelled,
+            // which would mark every database as cancelled. This is the source the busy indicator's Cancel button cancels.
+            GlobalReferences.CancelTokenSource = new();
             BusyCancelIndicator.EnableForMerging(true);
 
             // Create a backup if needed before attempting doing the merge;

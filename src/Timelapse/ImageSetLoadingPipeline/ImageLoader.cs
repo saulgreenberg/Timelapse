@@ -29,13 +29,16 @@ namespace Timelapse.ImageSetLoadingPipeline
             private set;
         }
 
+        // The preview shown in the busy indicator while loading.
+        // Persistent (rather than Ephemeral) reads and decodes the image now, on the calling background thread.
+        // Ephemeral would defer that to when the preview is drawn on the UI thread, which on slow drives froze the window for seconds at a time.
         public BitmapSource BitmapSource
         {
             get
             {
                 field ??= File.LoadBitmap(RootPathToImages,
                     Constant.ImageValues.PreviewWidth128,
-                    ImageDisplayIntentEnum.Ephemeral,
+                    ImageDisplayIntentEnum.Persistent,
                     ImageDimensionEnum.UseWidth,
                     out _);
 
