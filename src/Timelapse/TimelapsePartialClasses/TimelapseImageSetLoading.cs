@@ -481,6 +481,11 @@ namespace Timelapse
         #endregion
 
         #region TryBeginImageFolderLoad
+        // True from when a folder load starts in the background until it completes or is cancelled.
+        // Callers that return as soon as the load has started (e.g., DoLoadImages) check it so that they don't reset the busy indicator,
+        // as that would hide it and replace the cancellation source while files are still being loaded.
+        private bool isFolderLoadInProgress;
+
         // Note: HandleProcessCorruptedStateExceptions attribute removed as it's obsolete in .NET 8
         // out parameters can't be used in anonymous methods, so a separate pointer to backgroundWorker is required for return to the caller
         private bool TryBeginImageFolderLoad(string imageSetFolderPath, string selectedFolderPath, bool isFirstTimeLoad)
@@ -631,6 +636,8 @@ namespace Timelapse
             //
             backgroundWorker.RunWorkerCompleted += async (_, ea) =>
             {
+                isFolderLoadInProgress = false;
+
                 // BackgroundWorker aborts execution on an exception and transfers it to completion for handling
                 // If something went wrong rethrow the error so the user knows there's a problem.  Otherwise what would happen is either 
                 //  1) some or all of the folder load file scan progress displays but no files get added to the database as the insert is skipped
@@ -701,10 +708,15 @@ namespace Timelapse
             // Set up the user interface to show feedback
             FileNavigatorSlider.Visibility = Visibility.Collapsed;
             BusyCancelIndicator.IsBusy = true; // Display the busy indicator
+            BusyCancelIndicator.UseStaticProgressBar = false; // Show the load's progress, rather than the static bar a caller may have shown while preparing it
             StatusBar.SetMessage("Loading image set. Please wait...");
 
-            // Do the work. 
+            // Do the work.
             // Any cleanup is done in the BackgroundWorkerCompleted, including displaying the various final messages.
+            // Start with a cancellation source that hasn't been cancelled, as a previous operation may have left the global one cancelled.
+            // This is the source the busy indicator's Cancel button cancels, and it is not replaced until the load completes.
+            GlobalReferences.CancelTokenSource = new();
+            isFolderLoadInProgress = true;
             backgroundWorker.RunWorkerAsync();
             return true;
         }

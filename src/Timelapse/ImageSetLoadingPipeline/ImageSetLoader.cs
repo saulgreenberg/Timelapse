@@ -96,23 +96,17 @@ namespace Timelapse.ImageSetLoadingPipeline
             // Pass 1
             pass1 = new(() =>
             {
-
-                List<Task> loadTasks = [];
-
-                // Fan out the loader tasks
+                // Create each file's row. As adding rows to the file table is not thread safe, this is done on this one thread. It is quick.
+                List<ImageLoader> loaders = [];
                 foreach (FileInfo fileInfo in filesToAddInfoArray)
                 {
-                    // Parse the relative path from the full name. 
+                    // Parse the relative path from the full name.
                     // As GetDirectoryName does not end with a \ on a file name, we add the' '\' as needed
 
                     if (GlobalReferences.CancelTokenSource.IsCancellationRequested)
                     {
-                        // User requested we cancel the task. So stop going through files and adding any further tasks.
-                        // Although I am unsure about this, clearing the task list may help inhibit additional tasks being added
+                        // User requested we cancel the task. So stop going through files.
                         // The caller will check the cancellation token again, and will stop further actions and clean up as needed.
-                        // Debug.Print("Cancelled from ImageSetLoader: this.pass1");
-                        // ReSharper disable once RedundantAssignment
-                        loadTasks = [];
                         return;
                     }
                     string directoryName = Path.GetDirectoryName(fileInfo.FullName);
@@ -140,43 +134,57 @@ namespace Timelapse.ImageSetLoadingPipeline
                     string relativePath = directoryName?.Replace(absolutePathPart, string.Empty).TrimEnd(Path.DirectorySeparatorChar) ?? string.Empty;
 
                     ImageLoader loader = new(relativePath, fileInfo, dataHandler);
+                    loader.CreateFileRow();
+                    loaders.Add(loader);
+                }
 
-                    Task loaderTask = loader.LoadImageAsync(() =>
+                // Read each file's metadata, the slow step, in parallel.
+                // When the user cancels, the loop stops: files already being read are finished, but no further files are read.
+                // As Parallel.ForEach only returns once those files are finished, no file is still being read when the caller
+                // cleans up after a cancel (e.g., closing the image set).
+                // The cancellation source is checked each time rather than captured once, as it is a global that may be replaced while loading.
+                // The number of files read at once is limited. Each read blocks a thread-pool thread while waiting on the disk, and unlimited reads
+                // would take every pool thread, delaying the progress timer (which also runs on the pool) so the busy indicator appeared stuck,
+                // especially on slow drives. More reads at once don't help a slow drive anyway, as they just compete for it.
+                ParallelOptions parallelOptions = new() { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) };
+                Parallel.ForEach(loaders, parallelOptions, (loader, loopState) =>
+                {
+                    if (GlobalReferences.CancelTokenSource.IsCancellationRequested)
                     {
-                        // Both of these operations are atomic, the specific number and the specific loader at any given
-                        // time may not correspond.
-                        Interlocked.Increment(ref imagesLoaded);
-                        LastLoadComplete = loader;
-                        if (GlobalReferences.CancelTokenSource.IsCancellationRequested)
-                        {
-                            // User requested we cancel the task. So stop going through files.
-                            // The caller will check the cancellation token again, and will stop further actions and clean up as needed.
-                            // Debug.Print("Cancelled from Loader.Task");
-                            return;
-                        }
-                        if (loader.RequiresDatabaseInsert)
-                        {
-                            // This requires database insertion. Enqueue for pass 2
-                            // Note that there is no strict ordering here, anything may finish and insert in
-                            // any order. By sorting the file infos above, things that sort first in the database should
-                            // be done first, BUT THIS MAY REQUIRE ADDITIONAL FINESSE TO KEEP THE EXPLICIT ORDER CORRECT.
-                            capturedDatabaseInsertionQueue.Enqueue(loader.File);
-                            Interlocked.Increment(ref imagesToInsert);
-                        }
-                    });
-                    loadTasks.Add(loaderTask);
-                }
+                        loopState.Stop();
+                        return;
+                    }
+                    try
+                    {
+                        loader.LoadImage();
+                    }
+                    catch
+                    {
+                        // As before, a file whose metadata can't be read is left out rather than stopping the whole load
+                        return;
+                    }
 
-                try
-                {
-                    Task.WaitAll([.. loadTasks], GlobalReferences.CancelTokenSource.Token);
-                }
-                catch //(OperationCanceledException e)
-                {
-                    // If one of the tasks is cancelled, it raises an OperationCanceled Exception.
-                    // We catch it to make it silent.
-                    // Debug.Print("Caught Cancellation in ImageSetLoader: Task.WaitAll");
-                }
+                    // Both of these operations are atomic, the specific number and the specific loader at any given
+                    // time may not correspond.
+                    Interlocked.Increment(ref imagesLoaded);
+                    LastLoadComplete = loader;
+                    if (GlobalReferences.CancelTokenSource.IsCancellationRequested)
+                    {
+                        // User requested we cancel the task. So stop going through files.
+                        // The caller will check the cancellation token again, and will stop further actions and clean up as needed.
+                        loopState.Stop();
+                        return;
+                    }
+                    if (loader.RequiresDatabaseInsert)
+                    {
+                        // This requires database insertion. Enqueue for pass 2
+                        // Note that there is no strict ordering here, anything may finish and insert in
+                        // any order. By sorting the file infos above, things that sort first in the database should
+                        // be done first, BUT THIS MAY REQUIRE ADDITIONAL FINESSE TO KEEP THE EXPLICIT ORDER CORRECT.
+                        capturedDatabaseInsertionQueue.Enqueue(loader.File);
+                        Interlocked.Increment(ref imagesToInsert);
+                    }
+                });
             });
             // End Pass 1
 
@@ -211,6 +219,10 @@ namespace Timelapse.ImageSetLoadingPipeline
         {
             pass1.Start();
 
+            // 1 while a progress report is being made. Each report loads a preview bitmap from disk, which can take longer than the
+            // timer's interval on a slow drive. A tick that comes while the previous report is still being made is skipped,
+            // rather than piling up more bitmap loads on the drive.
+            int isReporting = 0;
             Timer t = new(_ =>
             {
                 if (GlobalReferences.CancelTokenSource.IsCancellationRequested)
@@ -219,29 +231,41 @@ namespace Timelapse.ImageSetLoadingPipeline
                     // Debug.Print("Cancellation at beginning of Timer t");
                     return;
                 }
-                if (LastLoadComplete != null)
+                if (Interlocked.Exchange(ref isReporting, 1) == 1)
                 {
-                    folderLoadProgress.BitmapSource = LastLoadComplete.File.IsVideo 
-                        ? ImageValues.BlankVideo.Value 
-                        : LastLoadComplete.BitmapSource;
+                    return;
                 }
-                else
-                {
-                    folderLoadProgress.BitmapSource = null;
-                }
-                
-                folderLoadProgress.CurrentFile = ImagesLoaded;
-                folderLoadProgress.CurrentFileName = LastLoadComplete?.File.File;
-                int percentProgress = (int)(100.0 * ImagesLoaded / ImagesToLoad);
                 try
                 {
-                    reportProgress(percentProgress, folderLoadProgress);
+                    ImageLoader lastLoadComplete = LastLoadComplete;
+                    if (lastLoadComplete != null)
+                    {
+                        folderLoadProgress.BitmapSource = lastLoadComplete.File.IsVideo
+                            ? ImageValues.BlankVideo.Value
+                            : lastLoadComplete.BitmapSource;
+                    }
+                    else
+                    {
+                        folderLoadProgress.BitmapSource = null;
+                    }
+
+                    folderLoadProgress.CurrentFile = ImagesLoaded;
+                    folderLoadProgress.CurrentFileName = lastLoadComplete?.File.File;
+                    int percentProgress = (int)(100.0 * ImagesLoaded / ImagesToLoad);
+                    try
+                    {
+                        reportProgress(percentProgress, folderLoadProgress);
+                    }
+                    catch
+                    {
+                        // If you cancel, it may still try to invoke reportProgress even thought the operation is marked as completed.
+                        // This catch at least stops it from generating an error message
+                        // Debug.Print("Caught when trying ReportProgress");
+                    }
                 }
-                catch 
+                finally
                 {
-                    // If you cancel, it may still try to invoke reportProgress even thought the operation is marked as completed. 
-                    // This catch at least stops it from generating an error message
-                    // Debug.Print("Caught when trying ReportProgress");
+                    Interlocked.Exchange(ref isReporting, 0);
                 }
 
             }, null, 0, progressIntervalMilliseconds);

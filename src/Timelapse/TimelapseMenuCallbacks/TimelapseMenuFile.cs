@@ -212,7 +212,12 @@ namespace Timelapse
             }
 
             Mouse.OverrideCursor = null;
-            BusyCancelIndicator.Reset(false);
+            // A new image set's files are still being loaded in the background. Leave the busy indicator (and its cancellation source)
+            // to the load, which resets it when it completes or is cancelled.
+            if (false == isFolderLoadInProgress)
+            {
+                BusyCancelIndicator.Reset(false);
+            }
             return true;
         }
 

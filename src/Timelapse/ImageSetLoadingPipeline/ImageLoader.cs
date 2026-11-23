@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using Timelapse.ControlsDataEntry;
 using Timelapse.DataStructures;
@@ -48,48 +47,51 @@ namespace Timelapse.ImageSetLoadingPipeline
 
         #endregion
 
-        #region LoadImageAsync
-        public Task LoadImageAsync(Action OnImageLoadComplete)
+        #region CreateFileRow and LoadImage
+        // Loading an image is done in two steps:
+        // - CreateFileRow creates the file's row. It doesn't access the disk, so it is quick, but as it uses the file table it is not thread safe,
+        //   so it is called on one thread for all the files.
+        // - LoadImage reads the file's times and metadata from disk. It is the slow step (especially on slow drives), so it can be called
+        //   in parallel for many files, and skipped for files not yet read when loading is cancelled.
+        public void CreateFileRow()
         {
-            // Set the loader's file member. 
+            // Set the loader's file member.
             RequiresDatabaseInsert = true;
 
             // Skip the per-file call to the database
             File = dataHandler.FileDatabase.FileTable.NewRow(fileInfo);
             File.RelativePath = relativePath;
+        }
+
+        public void LoadImage()
+        {
+            // Set the date from the file's creation or last write time, as a default for when the metadata has no date
             File.SetDateTimeFromFileInfo(this.RootPathToImages);
 
-            return Task.Run(() =>
+            // Try to set the metadata fields specified in ImageMetadataOnLoad, as well as the date from either the metadata or the file time depending on what is available
+            if (GlobalReferences.TimelapseState.MetadataOnLoad != null && GlobalReferences.TimelapseState.MetadataOnLoad.SelectedImageMetadataDataLabels != null &&
+                GlobalReferences.TimelapseState.MetadataOnLoad.SelectedImageMetadataDataLabels.Count > 0)
             {
-                // Try to set the metadata fields specified in ImageMetadataOnLoad, as well as the date from either the metadata or the file time depending on what is available
-                if (GlobalReferences.TimelapseState.MetadataOnLoad != null && GlobalReferences.TimelapseState.MetadataOnLoad.SelectedImageMetadataDataLabels != null &&
-                    GlobalReferences.TimelapseState.MetadataOnLoad.SelectedImageMetadataDataLabels.Count > 0)
-                {
-                    File.TryReadMetadataAndSetMetadataFields(this.RootPathToImages, GlobalReferences.TimelapseState.MetadataOnLoad);
-                }
+                File.TryReadMetadataAndSetMetadataFields(this.RootPathToImages, GlobalReferences.TimelapseState.MetadataOnLoad);
+            }
 
-                // Try to update the datetime (which is currently recorded as the file's date) with the metadata date time the image was taken instead
-                // Note that videos do not have these metadata fields
-                // Strategy is to set date from either the metadata or the file time depending on what is available
-                File.TryReadDateTimeOriginalFromMetadata(this.RootPathToImages);
+            // Try to update the datetime (which is currently recorded as the file's date) with the metadata date time the image was taken instead
+            // Note that videos do not have these metadata fields
+            // Strategy is to set date from either the metadata or the file time depending on what is available
+            File.TryReadDateTimeOriginalFromMetadata(this.RootPathToImages);
 
-                // CamtrapDP standard: Whenever a new image is loaded, we assign:
-                // - a GUID to its mediaID
-                // - a GUID to its observationID.
-                // - a file type to its FileMediaType (e.g., image/jpeg, video/mp4, etc)
-                // Doing it here means that duplicates, if created, will have the same mediaID
-                // When creating the duplicate, we will change the observationID to a different GUID.
-                if (dataHandler.FileDatabase.MetadataTablesIsCamtrapDPStandard())
-                {
-                   File.SetValueFromDatabaseString(CamtrapDPConstants.Media.MediaID, Guid.NewGuid().ToString());
-                   File.SetValueFromDatabaseString(CamtrapDPConstants.Observations.ObservationID, Guid.NewGuid().ToString());
-                   File.SetValueFromDatabaseString(CamtrapDPConstants.Media.FileMediatype, HelperGetFileMediaType(File.File));
-                }
-
-                // This completes processing, but it may be some time before the task is checked for completion.
-                // for purposes of reporting progress, call the completion delegate provided.
-                OnImageLoadComplete?.Invoke();
-            });
+            // CamtrapDP standard: Whenever a new image is loaded, we assign:
+            // - a GUID to its mediaID
+            // - a GUID to its observationID.
+            // - a file type to its FileMediaType (e.g., image/jpeg, video/mp4, etc)
+            // Doing it here means that duplicates, if created, will have the same mediaID
+            // When creating the duplicate, we will change the observationID to a different GUID.
+            if (dataHandler.FileDatabase.MetadataTablesIsCamtrapDPStandard())
+            {
+               File.SetValueFromDatabaseString(CamtrapDPConstants.Media.MediaID, Guid.NewGuid().ToString());
+               File.SetValueFromDatabaseString(CamtrapDPConstants.Observations.ObservationID, Guid.NewGuid().ToString());
+               File.SetValueFromDatabaseString(CamtrapDPConstants.Media.FileMediatype, HelperGetFileMediaType(File.File));
+            }
         }
 
         private static string HelperGetFileMediaType(string fileName)
