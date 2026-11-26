@@ -85,9 +85,13 @@
 
         <TextBlock Grid.Row="2" Name="StatusText" Margin="0,5,0,0" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Visibility="Collapsed"/>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-            <Button Name="UndoButton" Content="_Undo" Width="80" Margin="0,0,6,0" Click="UndoButton_Click"/>
-            <Button Name="RedoButton" Content="Re_do" Width="80" Click="RedoButton_Click"/>
-        </StackPanel>
+        <!-- Clear on the left; Undo and Redo on the right, with Close set apart from them -->
+        <DockPanel Grid.Row="3" Margin="0,6,0,0" LastChildFill="False">
+            <Button Name="ClearButton" DockPanel.Dock="Left" Content="_Clear" Width="80" Click="ClearButton_Click"
+                    ToolTip="Clear the undo stack, so none of these edits can be undone or redone"/>
+            <Button Name="CloseButton" DockPanel.Dock="Right" Content="Close" Width="80" Margin="24,0,0,0" IsCancel="True" Click="CloseButton_Click"/>
+            <Button Name="RedoButton" DockPanel.Dock="Right" Content="Re_do" Width="80" Click="RedoButton_Click"/>
+            <Button Name="UndoButton" DockPanel.Dock="Right" Content="_Undo" Width="80" Margin="0,0,6,0" Click="UndoButton_Click"/>
+        </DockPanel>
     </Grid>
 </Window>

@@ -60,6 +60,9 @@ namespace Timelapse
                 return false;
             }
 
+            // The selection reads the database, so save any typing first
+            await DataHandler.CommitPendingTypedEditAsync();
+
             // Set a string to indicate the current selection
             var status = selection switch
             {

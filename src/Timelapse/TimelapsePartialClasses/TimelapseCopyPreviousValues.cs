@@ -19,6 +19,8 @@ namespace Timelapse
         // determine if the copyable control should glow, have highlighted previews of the values to be copied, or just be left in its orignal state     
         private void CopyPreviousValues_MouseEnterOrLeave(object sender, MouseEventArgs e)
         {
+            // Hovering doesn't move the keyboard focus, so save any typing first for the preview to use
+            DataHandler?.CommitPendingTypedEdit();
             CopyPreviousValuesSetEnableStatePreviewsAndGlowsAsNeeded();
         }
 

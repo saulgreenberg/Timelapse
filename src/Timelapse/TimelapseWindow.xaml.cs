@@ -829,6 +829,8 @@ namespace Timelapse
 
         private void SwitchedToThumbnailGrid()
         {
+            // A backstop: typing is normally saved before the switch (see MarkableCanvas.TryZoomInOrOutVirtualized)
+            DataHandler?.CommitPendingTypedEdit();
             FilePlayer_Stop();
             FilePlayer.SwitchFileMode(false);
             MetadataUI.IsActive = false;
@@ -842,6 +844,8 @@ namespace Timelapse
 
         private void SwitchedToSingleImagesView()
         {
+            // A backstop, as in SwitchedToThumbnailGrid
+            DataHandler?.CommitPendingTypedEdit();
             FilePlayer.SwitchFileMode(true);
             DataGridSelectionsTimer_Reset();
             MetadataUI.IsActive = true;
@@ -899,6 +903,8 @@ namespace Timelapse
         private void ThumbnailGridVirtualized_SelectionChanged(object sender, ThumbnailGridVirtualizedEventArgs e)
         {
             DataGridSelectionsTimer_Reset();
+            // Typing done before the selection changed is saved to the files that were selected then
+            DataHandler?.CommitPendingTypedEdit();
             // Edits made after the selection changes start a new undo step
             DataHandler?.FileDatabase?.UndoHistory.Seal();
         }

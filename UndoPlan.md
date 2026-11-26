@@ -696,4 +696,25 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
       - `StepList_SizeChanged` fits the columns to the table's width (less the scroll bar) in the proportions 22/13/20/20/25%, with a minimum of 30 pixels each.
       - A column the user resizes by dragging (detected by a `GridViewColumn.Width` change listener, ignoring the window's own fitting) keeps its width; only the other columns share the remaining width.
       - Manual widths aren't remembered after the window is closed.
+  - **Undo Stack window, Clear and Close buttons:**
+    - **Clear** is at the left. It empties the undo and redo stacks, giving the reason "You cleared it in the Undo Stack window", and is disabled when the stacks are empty.
+    - Undo and Redo are at the right, then **Close**, set 24 pixels apart. Escape also closes the window.
+  - **Typed text is saved when the edit is complete** (after checkpoint 7630759), at Saul's request.
+    - **Why:** Note and AlphaNumeric fields wrote to the database on every keystroke, synchronously on the UI thread. That cost about 93–111 ms per keystroke on the D: hard drive (up to 1.9 s), versus 1–3 ms on an SSD.
+    - **Behavior:** typing in these fields is now saved the way the numeric fields already were. Each edit is one write and one undo step.
+    - **When the save happens:**
+      - Enter, Escape, Tab, PageUp/PageDown, and any Ctrl shortcut (`Handle_PreviewKeyDown`);
+      - when the field loses keyboard focus, which includes opening a menu, switching windows, the slider, and closing;
+      - before showing a file (`FileShow`, `FileShowAsync`);
+      - switching to or from the Overview, or changing its level (`MarkableCanvas.TryZoomInOrOutVirtualized`, with a backstop in the switch handlers);
+      - an Overview selection change;
+      - hovering over Copy Previous;
+      - undo/redo and undo groups;
+      - selecting files (`FilesSelectAndShowTimedAsync`), and closing the image set or Timelapse.
+    - **The right files:** a pending edit captures its files (the current file, or the Overview's selection) at the first keystroke, so a late save still goes to the files it was typed for.
+    - **What is deferred:** only typing in a focused field (a `TextChanged` with `UndoAction` Create or Merge).
+      - Text that Timelapse sets itself (QuickPaste, Copy Previous, Restore defaults, autocomplete) is still saved immediately, after any earlier pending typing.
+      - MultiLine fields are unchanged, since they already save when their popup editor commits.
+    - **Code:** `DataEntryHandler.UpdateRowsOrDeferTypedEdit`, `CommitPendingTypedEdit(Async)`, `EditTarget` and `UpdateRowsAsync`.
+    - Built; not yet tried by hand.
   - (Superseded) Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.

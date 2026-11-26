@@ -22,6 +22,8 @@ namespace Timelapse
             // if we are actually viewing any files, reset the items below
             if (IsFileDatabaseAvailable())
             {
+                // Save any typing not yet saved
+                DataHandler.CommitPendingTypedEdit();
 
                 // persist image set and registry properties if an image set has been opened
                 if (DataHandler.FileDatabase.CountAllCurrentlySelectedFiles > 0)
@@ -88,6 +90,8 @@ namespace Timelapse
         /// </summary>
         private void CloseTimelapseAndSaveState(bool isCompleteShutdown)
         {
+            // Save any typing not yet saved, before the data entry controls are removed
+            DataHandler?.CommitPendingTypedEdit();
 
             FilePlayer_Stop();
 

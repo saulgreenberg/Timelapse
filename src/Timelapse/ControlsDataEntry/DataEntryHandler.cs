@@ -50,6 +50,89 @@ namespace Timelapse.ControlsDataEntry
 
         // The number of edit writes queued by UpdateRowsDependingOnThumbnailGridState that haven't finished yet
         private int pendingEditWrites;
+
+        // Text typed into a Note or AlphaNumeric field that hasn't been saved yet (see UpdateRowsOrDeferTypedEdit)
+        private PendingTypedEdit pendingTypedEdit;
+        #endregion
+
+        #region Edit targets and typed edits waiting to be saved
+        // The files an edit applies to: the current file in the single image view (FileId), or the Overview's selected files (SelectedRows)
+        private sealed record EditTarget(long FileId, List<int> SelectedRows);
+
+        // Text being typed into a field. Its files are captured at the first keystroke, so it is saved to them even if it is saved late
+        private sealed class PendingTypedEdit(DataEntryControl control, EditTarget target)
+        {
+            public DataEntryControl Control { get; } = control;
+            public EditTarget Target { get; } = target;
+            public string Content { get; set; }
+        }
+
+        // The files an edit made now would apply to, or null if there are none
+        private EditTarget GetEditTarget()
+        {
+            if (MarkableCanvas?.IsThumbnailGridVirtualizedVisible == true)
+            {
+                return new(-1, MarkableCanvas.ThumbnailGridVirtualized.GetSelected());
+            }
+            return ImageCache?.Current == null ? null : new(ImageCache.Current.ID, null);
+        }
+
+        /// <summary>
+        /// Save any text typed into a Note or AlphaNumeric field that hasn't been saved yet.
+        /// Typed text is saved when the edit is complete, just as with the numeric fields: on Enter, when the field loses keyboard focus
+        /// (including when a menu opens), on shortcut keys, and before anything that shows or uses the field's value
+        /// (e.g., showing a file, switching to or zooming the Overview, the Copy Previous preview, undo, selecting files, closing).
+        /// The returned task completes once the save has been written.
+        /// For a single file, the in-memory row is updated before this returns, unless another write is in progress.
+        /// </summary>
+        public Task CommitPendingTypedEditAsync()
+        {
+            PendingTypedEdit edit = pendingTypedEdit;
+            if (edit == null)
+            {
+                return Task.CompletedTask;
+            }
+            pendingTypedEdit = null;
+            Interlocked.Increment(ref pendingEditWrites);
+            return UpdateRowsAsync(edit.Target, edit.Control.DataLabel, edit.Content).ContinueWith(OnEditWriteCompleted, TaskScheduler.Default);
+        }
+
+        // As above, for callers that don't need to wait for the write
+        public void CommitPendingTypedEdit()
+        {
+            _ = CommitPendingTypedEditAsync();
+        }
+
+        // Typing into a focused field is saved later (see CommitPendingTypedEditAsync), as writing every keystroke is slow on slow drives and file servers.
+        // Any other change to the field's text (e.g., by QuickPaste, Copy Previous or Restore defaults) is saved straight away, as before.
+        private void UpdateRowsOrDeferTypedEdit(DataEntryControl control, string content, TextChangedEventArgs e)
+        {
+            // Typing, and pasting with Ctrl+V, are text changes that can be undone (Create or Merge); setting the text in code is not
+            bool isTyping = control.Container.IsKeyboardFocusWithin && e.UndoAction is UndoAction.Create or UndoAction.Merge;
+            if (pendingTypedEdit != null && (isTyping == false || pendingTypedEdit.Control != control))
+            {
+                // Save the earlier typing first, so the writes happen in the order the changes were made.
+                // Queued rather than written here, as this is inside WPF's text input (see UpdateRowsDependingOnThumbnailGridState)
+                PendingTypedEdit edit = pendingTypedEdit;
+                pendingTypedEdit = null;
+                QueueEditWrite(edit.Target, edit.Control.DataLabel, edit.Content);
+            }
+            if (isTyping == false)
+            {
+                UpdateRowsDependingOnThumbnailGridState(control.DataLabel, content);
+                return;
+            }
+            if (pendingTypedEdit == null)
+            {
+                EditTarget target = GetEditTarget();
+                if (target == null)
+                {
+                    return;
+                }
+                pendingTypedEdit = new(control, target);
+            }
+            pendingTypedEdit.Content = content;
+        }
         #endregion
 
         #region Undo support: grouping actions, and waiting for queued edits
@@ -59,6 +142,8 @@ namespace Timelapse.ControlsDataEntry
         /// </summary>
         public bool UndoBeginGroup(string name)
         {
+            // Typing finished before the action belongs to an undo step of its own
+            CommitPendingTypedEdit();
             return FileDatabase?.UndoHistory.BeginGroup(name) == true;
         }
 
@@ -83,9 +168,10 @@ namespace Timelapse.ControlsDataEntry
             }));
         }
 
-        // Completes once no queued edit writes are pending
+        // Saves any typing not yet saved, then completes once no queued edit writes are pending
         public async Task UndoWaitForPendingEditsAsync()
         {
+            CommitPendingTypedEdit();
             while (Volatile.Read(ref pendingEditWrites) > 0)
             {
                 await Task.Delay(10);
@@ -238,10 +324,12 @@ namespace Timelapse.ControlsDataEntry
         // leaving it, and typing in it again gives two undo steps rather than one.
         // Posted at Background priority so that any edit still queued (writes are deferred, see UpdateRowsDependingOnThumbnailGridState)
         // is recorded first, rather than being split off into a step of its own.
+        // Leaving the control also completes any typing in it, which is saved here.
         private void DataEntryControl_IsKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (e.NewValue is false)
             {
+                CommitPendingTypedEdit();
                 Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => FileDatabase?.UndoHistory.Seal()));
             }
         }
@@ -1167,7 +1255,7 @@ namespace Timelapse.ControlsDataEntry
             control.ContentChanged = true;
 
             // Note that  trailing whitespace is removed only from the database as further edits may use it.
-            UpdateRowsDependingOnThumbnailGridState(control.DataLabel, control.Content.Trim());
+            UpdateRowsOrDeferTypedEdit(control, control.Content.Trim(), e);
         }
 
         // When the text in a particular note box changes, update the particular note field(s) in the database 
@@ -1182,7 +1270,7 @@ namespace Timelapse.ControlsDataEntry
             control.ContentChanged = true;
 
             // Note that  trailing whitespace is removed only from the database as further edits may use it.
-            UpdateRowsDependingOnThumbnailGridState(control.DataLabel, control.Content.Trim());
+            UpdateRowsOrDeferTypedEdit(control, control.Content.Trim(), e);
         }
 
         // When the text in a multiLine control changes, update the particular field(s) in the database
@@ -1513,27 +1601,46 @@ namespace Timelapse.ControlsDataEntry
             // current keystroke's undo unit has closed) rather than nested inside it. Send priority keeps
             // the write effectively immediate - ahead of any subsequent click/keystroke - so this doesn't
             // introduce a meaningful data-loss window.
-            // Count the write as pending until it completes, so undo can wait for queued edits (see UndoWaitForPendingEditsAsync)
-            Interlocked.Increment(ref pendingEditWrites);
-            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
-                UpdateRowsDependingOnThumbnailGridStateAsync(datalabel, content)
-                    .ContinueWith(t =>
-                    {
-                        Interlocked.Decrement(ref pendingEditWrites);
-                        if (t.IsFaulted)
-                        {
-                            Trace.WriteLine(t.Exception);
-                        }
-                    }, TaskScheduler.Default)));
+            // The files are those shown now, so they are the ones being edited even though the write happens a moment later.
+            EditTarget target = GetEditTarget();
+            if (target != null)
+            {
+                QueueEditWrite(target, datalabel, content);
+            }
         }
 
-        public async Task UpdateRowsDependingOnThumbnailGridStateAsync(string datalabel, string content)
+        public Task UpdateRowsDependingOnThumbnailGridStateAsync(string datalabel, string content)
+        {
+            EditTarget target = GetEditTarget();
+            return target == null ? Task.CompletedTask : UpdateRowsAsync(target, datalabel, content);
+        }
+
+        // Queue the write as described in UpdateRowsDependingOnThumbnailGridState.
+        // Count the write as pending until it completes, so undo can wait for queued edits (see UndoWaitForPendingEditsAsync)
+        private void QueueEditWrite(EditTarget target, string datalabel, string content)
+        {
+            Interlocked.Increment(ref pendingEditWrites);
+            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
+                UpdateRowsAsync(target, datalabel, content).ContinueWith(OnEditWriteCompleted, TaskScheduler.Default)));
+        }
+
+        private void OnEditWriteCompleted(Task write)
+        {
+            Interlocked.Decrement(ref pendingEditWrites);
+            if (write.IsFaulted)
+            {
+                Trace.WriteLine(write.Exception);
+            }
+        }
+
+        // Update the target's rows in memory and in the database, recording the edit so it can be undone
+        private async Task UpdateRowsAsync(EditTarget target, string datalabel, string content)
         {
             long timingStart = UndoTiming.Start();
-            if (MarkableCanvas?.IsThumbnailGridVirtualizedVisible == true)
+            if (target.SelectedRows != null)
             {
                 // Virtual grid mode: update all selected thumbnails
-                List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
+                List<int> selected = target.SelectedRows;
                 if (selected.Count == 0) return;
                 await FileDatabase.UpdateFiles(selected, datalabel, content.Trim(),
                     new UndoRequest($"Edit {FileDatabase.UndoFieldLabel(datalabel)} ({selected.Count:N0} {(selected.Count == 1 ? "file" : "files")})", MergeWithSameFiles: true));
@@ -1541,9 +1648,8 @@ namespace Timelapse.ControlsDataEntry
             }
             else
             {
-                // Single image view: update the database for the current row, recording the edit so it can be undone
-                if (ImageCache?.Current == null) return;
-                await FileDatabase.UpdateFileAsync(ImageCache.Current.ID, datalabel, content, $"Edit {FileDatabase.UndoFieldLabel(datalabel)}");
+                // Single image view: update the database for the file's row, recording the edit so it can be undone
+                await FileDatabase.UpdateFileAsync(target.FileId, datalabel, content, $"Edit {FileDatabase.UndoFieldLabel(datalabel)}");
                 UndoTiming.Stop(timingStart, "Edit");
             }
         }

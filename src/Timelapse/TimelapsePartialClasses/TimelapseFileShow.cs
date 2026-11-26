@@ -38,6 +38,8 @@ namespace Timelapse
         public void FileShow(int fileIndex, bool forceUpdate)
         {
             long timingStart = UndoTiming.Start();
+            // Save any typing first, so the fields show the saved values (it is saved to the file it was typed for)
+            DataHandler?.CommitPendingTypedEdit();
             if (false == FileShowHelperPart1(fileIndex, forceUpdate, out bool newFileToDisplay, out ImageRow imageCacheCurrent))
             {
                 GlobalReferences.TimelapseState.IsNewSelection = false;
@@ -52,6 +54,11 @@ namespace Timelapse
         private async Task FileShowAsync(int fileIndex, bool forceUpdate)
         {
             long timingStart = UndoTiming.Start();
+            // Save any typing first, as in FileShow
+            if (DataHandler != null)
+            {
+                await DataHandler.CommitPendingTypedEditAsync();
+            }
             if (false == FileShowHelperPart1(fileIndex, forceUpdate, out bool newFileToDisplay, out ImageRow imageCacheCurrent))
             {
                 GlobalReferences.TimelapseState.IsNewSelection = false;

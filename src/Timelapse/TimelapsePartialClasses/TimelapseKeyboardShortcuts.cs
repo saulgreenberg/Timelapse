@@ -84,6 +84,13 @@ namespace Timelapse
                 return;
             }
 
+            // Shortcut keys, and keys that end an edit, complete any typing in a Note or AlphaNumeric field, which is saved first
+            // (as the numeric fields do, see DataEntryIntegerBase). Other keys may be typing, so they leave it unsaved.
+            if (IsCondition.IsKeyControlDown() || currentKey.Key is Key.PageUp or Key.PageDown or Key.Enter or Key.Escape or Key.Tab)
+            {
+                DataHandler?.CommitPendingTypedEdit();
+            }
+
             // Undo (Ctrl+Z) and redo (Ctrl+Y or Ctrl+Shift+Z) of data edits.
             // In the data entry fields these are always Timelapse's undo and redo: the fields pass all Ctrl keys to this method
             // (see DataEntryControl.Do_PreviewKeyDown), so a field's own text undo was never available anyway.

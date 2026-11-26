@@ -1012,6 +1012,9 @@ namespace Timelapse.Images
         // zoomIn=false → shrink cells (zoom out); zoomIn=true → grow cells (zoom in) until deactivated.
         private void TryZoomInOrOutVirtualized(bool zoomIn)
         {
+            // Switching to or from the Overview, or changing its level, leaves the keyboard focus where it was.
+            // So save any typing first, to the file(s) it was typed for, before the view and the fields change.
+            GlobalReferences.MainWindow?.DataHandler?.CommitPendingTypedEdit();
             if (zoomIn)
             {
                 if (!IsThumbnailGridVirtualizedVisible) return;

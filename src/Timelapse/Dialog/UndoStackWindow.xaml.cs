@@ -16,8 +16,8 @@ namespace Timelapse.Dialog
     /// <summary>
     /// The Undo Stack window (Options > Show Undo Stack): a table of the open image set's undo history, one row per edit,
     /// showing its operation, the field(s) it changed, the values changed from and to, and the file(s) it changed,
-    /// with Undo and Redo buttons that step down and up the stack.
-    /// It doesn't change anything itself: the buttons call the same undo and redo as the Edit menu and Ctrl+Z / Ctrl+Y.
+    /// with Undo and Redo buttons that step down and up the stack, a Clear button that empties it, and a Close button.
+    /// The Undo and Redo buttons call the same undo and redo as the Edit menu and Ctrl+Z / Ctrl+Y.
     /// </summary>
     public partial class UndoStackWindow
     {
@@ -159,6 +159,7 @@ namespace Timelapse.Dialog
         {
             UndoButton.IsEnabled = history?.CanUndo == true;
             RedoButton.IsEnabled = history?.CanRedo == true;
+            ClearButton.IsEnabled = history?.CanUndo == true || history?.CanRedo == true;
             UndoButton.ToolTip = history?.UndoName != null ? $"Undo {history.UndoName}" : "Nothing to undo";
             RedoButton.ToolTip = history?.RedoName != null ? $"Redo {history.RedoName}" : "Nothing to redo";
             StatusText.Text = status ?? string.Empty;
@@ -418,6 +419,19 @@ namespace Timelapse.Dialog
                 // The history raises Changed when a step is undone or redone; this also covers a refused or empty undo
                 Dispatcher.BeginInvoke(new Action(RefreshList));
             }, TaskScheduler.Default);
+        }
+
+        // Empty the undo and redo stacks. The data itself is unchanged; its edits just can no longer be undone or redone.
+        private void ClearButton_Click(object sender, RoutedEventArgs e)
+        {
+            getFileDatabase()?.UndoHistory.Clear("You cleared it in the Undo Stack window");
+            RefreshList();
+        }
+
+        // Closing unchecks Options > Show Undo Stack (see the Closed handler in TimelapseUndo.cs)
+        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        {
+            Close();
         }
         #endregion
     }
