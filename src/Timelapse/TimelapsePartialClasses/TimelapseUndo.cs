@@ -5,6 +5,7 @@ using System.Windows;
 using Timelapse.Controls;
 using Timelapse.Database;
 using Timelapse.DataTables;
+using Timelapse.Dialog;
 using Timelapse.Enums;
 using Timelapse.Undo;
 
@@ -20,6 +21,40 @@ namespace Timelapse
         private const string UndoNotAvailableMessage = "Operation is not undoable";
 
         private bool isUndoOrRedoInProgress;
+
+        // The Undo Stack window (Options > Show Undo Stack), or null when it isn't open
+        private UndoStackWindow undoStackWindow;
+        #endregion
+
+        #region Undo Stack window
+        private void MenuItemShowUndoStack_Click(object sender, RoutedEventArgs e)
+        {
+            if (MenuItemShowUndoStack.IsChecked)
+            {
+                UndoStackWindowShow();
+            }
+            else
+            {
+                undoStackWindow?.Close();
+            }
+        }
+
+        private void UndoStackWindowShow()
+        {
+            if (undoStackWindow == null)
+            {
+                // Its buttons use the same undo and redo as the Edit menu and the shortcut keys
+                undoStackWindow = new(() => DataHandler?.FileDatabase, UndoOrRedoAsync) { Owner = this };
+                // Closing the window (e.g., with its close button) unchecks the menu item
+                undoStackWindow.Closed += (_, _) =>
+                {
+                    undoStackWindow = null;
+                    MenuItemShowUndoStack.IsChecked = false;
+                };
+            }
+            undoStackWindow.Show();
+            undoStackWindow.Activate();
+        }
         #endregion
 
         #region Menu callbacks

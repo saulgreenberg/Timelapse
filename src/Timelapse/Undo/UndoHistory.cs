@@ -19,6 +19,12 @@ namespace Timelapse.Undo
         // Temporary switch for timing comparisons (see UndoPlan.md, P1.0 and P1.9):
         // setting the environment variable TIMELAPSE_UNDO to 0 turns recording off.
         public static readonly bool IsRecordingEnabled = Environment.GetEnvironmentVariable("TIMELAPSE_UNDO") != "0";
+
+        // Raised (with the changed history as sender) after any history's steps change: a step recorded or merged,
+        // undone or redone, or the history cleared. It may be raised on a background thread, and many times in a row
+        // (e.g., once per keystroke), so a listener such as the Undo Stack window should marshal to its own thread and
+        // batch its updates. Static, so a listener keeps working when a new image set (and so a new history) is opened.
+        public static event EventHandler Changed;
         #endregion
 
         #region Properties
@@ -73,7 +79,28 @@ namespace Timelapse.Undo
             {
                 return false;
             }
-            lock (historyLock)
+            // Listeners are told once the lock is released
+            bool isChanged = false;
+            try
+            {
+                lock (historyLock)
+                {
+                    isChanged = true;
+                    return RecordLocked(step);
+                }
+            }
+            finally
+            {
+                if (isChanged)
+                {
+                    Changed?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        // The body of Record. Call only while holding historyLock.
+        private bool RecordLocked(UndoStep step)
+        {
             {
                 if (openGroup != null)
                 {
@@ -215,6 +242,7 @@ namespace Timelapse.Undo
                 undoSteps.RemoveAt(undoSteps.Count - 1);
                 redoSteps.Add(step);
             }
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         // Move the step that was just redone from the redo stack back to the undo stack
@@ -229,6 +257,23 @@ namespace Timelapse.Undo
                 redoSteps.RemoveAt(redoSteps.Count - 1);
                 undoSteps.Add(step);
             }
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// A copy of the steps, for display: the steps that can be undone, most recent first,
+        /// and the steps that can be redone, the next one to redo first.
+        /// </summary>
+        public (List<UndoStep> UndoSteps, List<UndoStep> RedoSteps) GetSteps()
+        {
+            lock (historyLock)
+            {
+                List<UndoStep> undo = [.. undoSteps];
+                undo.Reverse();
+                List<UndoStep> redo = [.. redoSteps];
+                redo.Reverse();
+                return (undo, redo);
+            }
         }
         #endregion
 
@@ -239,9 +284,16 @@ namespace Timelapse.Undo
         /// </summary>
         public void Clear(string reason)
         {
+            bool hadSteps;
             lock (historyLock)
             {
+                hadSteps = undoSteps.Count > 0 || redoSteps.Count > 0;
                 ClearLocked(reason);
+            }
+            // Clear is called after every operation that isn't undoable, so listeners are only told if something was actually removed
+            if (hadSteps)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
             }
         }
         #endregion

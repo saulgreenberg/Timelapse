@@ -1,0 +1,93 @@
+<Window x:Class="Timelapse.Dialog.UndoStackWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        Title="Undo Stack"
+        Width="840" Height="420"
+        MinWidth="400" MinHeight="200"
+        ResizeMode="CanResizeWithGrip"
+        ShowInTaskbar="False"
+        WindowStyle="ToolWindow"
+        WindowStartupLocation="CenterOwner"
+        Loaded="Window_Loaded" Closed="Window_Closed">
+    <Grid Margin="6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Margin="0,0,0,5" FontSize="11" TextWrapping="Wrap">
+            Your data edits, most recent first. Greyed edits above the 'current state' line have been undone and can be redone.
+            Hover over an edit to see its individual changes.
+        </TextBlock>
+
+        <ListView Grid.Row="1" Name="StepList" SizeChanged="StepList_SizeChanged">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="ToolTip" Value="{Binding ToolTip}"/>
+                    <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+                    <Setter Property="Focusable" Value="False"/>
+                    <Setter Property="VerticalContentAlignment" Value="Top"/>
+                    <Style.Triggers>
+                        <!-- Edits that have been undone and can be redone -->
+                        <DataTrigger Binding="{Binding IsRedo}" Value="True">
+                            <Setter Property="Opacity" Value="0.55"/>
+                            <Setter Property="FontStyle" Value="Italic"/>
+                        </DataTrigger>
+                        <!-- The edit the Undo (or Redo) button acts on next -->
+                        <DataTrigger Binding="{Binding IsNext}" Value="True">
+                            <Setter Property="FontWeight" Value="DemiBold"/>
+                        </DataTrigger>
+                        <!-- The line between the edits that can be redone and those that can be undone -->
+                        <DataTrigger Binding="{Binding IsCurrentStateLine}" Value="True">
+                            <Setter Property="IsHitTestVisible" Value="False"/>
+                            <Setter Property="Foreground" Value="Gray"/>
+                            <Setter Property="FontSize" Value="10"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.View>
+                <!-- Column widths are set in code to share the table's width (see StepList_SizeChanged) -->
+                <GridView x:Name="StepGridView">
+                    <GridViewColumn Header="Operation" Width="180">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding Operation}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="Field" Width="110">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding Fields}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="From" Width="150">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding From}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="To" Width="150">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding To}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="Files" Width="210">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate><TextBlock Text="{Binding Files}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                </GridView>
+            </ListView.View>
+        </ListView>
+
+        <TextBlock Grid.Row="2" Name="StatusText" Margin="0,5,0,0" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+            <Button Name="UndoButton" Content="_Undo" Width="80" Margin="0,0,6,0" Click="UndoButton_Click"/>
+            <Button Name="RedoButton" Content="Re_do" Width="80" Click="RedoButton_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

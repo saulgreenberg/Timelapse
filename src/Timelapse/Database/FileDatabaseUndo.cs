@@ -190,6 +190,32 @@ namespace Timelapse.Database
             return statements;
         }
 
+        /// <summary>
+        /// The relative path and file name of each of the given file IDs, for showing which files an undo step affects.
+        /// Read from the database rather than the in-memory file table, as that table may be being updated on a background
+        /// thread (e.g., during a large Copy to all) while the Undo Stack window is refreshed. IDs no longer present are left out.
+        /// </summary>
+        public Dictionary<long, string> UndoGetFilePaths(IReadOnlyCollection<long> ids)
+        {
+            Dictionary<long, string> paths = [];
+            foreach (long[] chunk in ids.Chunk(UndoIdsPerStatement))
+            {
+                DataTable table = Database.GetDataTableFromSelect(
+                    $"SELECT {DatabaseColumn.ID}, {DatabaseColumn.RelativePath}, {DatabaseColumn.File} FROM {DBTables.FileData} WHERE {DatabaseColumn.ID} IN ({string.Join(",", chunk)})");
+                if (table == null)
+                {
+                    continue;
+                }
+                foreach (DataRow row in table.Rows)
+                {
+                    string relativePath = Convert.ToString(row[1]) ?? string.Empty;
+                    string file = Convert.ToString(row[2]) ?? string.Empty;
+                    paths[Convert.ToInt64(row[0])] = relativePath.Length > 0 ? System.IO.Path.Combine(relativePath, file) : file;
+                }
+            }
+            return paths;
+        }
+
         // Values are compared as stored, treating a missing value the same as an empty one
         private static bool UndoIsSameValue(string a, string b)
         {

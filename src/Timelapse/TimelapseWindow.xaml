@@ -331,6 +331,10 @@
                         <MenuItem Name="MenuItemMagnifyingGlassDecrease" InputGestureText="D" Header="_Decrease magnification" Click="MenuItemMagnifyingGlassDecrease_Click" ToolTip="Decrease the magnification of the magnifying glass"/>
                     </MenuItem>
 
+                    <!-- Undo Stack window: checked while the window is open -->
+                    <MenuItem Name="MenuItemShowUndoStack" Header="Show Undo Stack" IsCheckable="True" IsChecked="False" Click="MenuItemShowUndoStack_Click"
+                              ToolTip="Show a window listing your data edits that can be undone or redone, and the files each one changed, with Undo and Redo buttons"/>
+
                     <Separator/>
 
                     <MenuItem Name="MenuItemImageAdjuster" Header="_Adjust image appearance&#x2026;" Click="MenuItemImageAdjuster_Click" IsEnabled="False" ToolTip="Temporarily adjust the brightness, contrast, gamma, sharpness or edging of the displayed image"/>

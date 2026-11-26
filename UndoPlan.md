@@ -668,4 +668,32 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
     1. **Hand tests H1–H10** in his own build.
     2. **The limits question** he asked to be asked again: are 100 steps and 2,000,000 fields still right? The measured cost is 32 bytes per field (about 64 MB at the limit, plus any old text kept alive), and a single 1,000,000-file Copy to all fits twice.
     3. **The temporary switches** `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING`: keep them (they cost nothing when unset) or remove them.
+  - **Undo Stack window**, at Saul's request, after committing 6f15b25. Built (0 warnings), not run, uncommitted.
+    - **Options → Show Undo Stack** (`MenuItemShowUndoStack`) is a checkable item. Checking it opens `Dialog/UndoStackWindow`, a floating tool window owned by the main window; unchecking it or closing the window keeps the two in step.
+    - **The window lists the history:**
+      - Redo steps at the top, greyed and italic, furthest first; then a "current state" line; then undo steps, most recent first.
+      - The step each button acts on next has a highlighted left edge.
+      - Each entry shows its name, its file (or "N files: a, b, c, …"), and its fields when there's more than one. A tooltip gives the full paths.
+      - With nothing to undo, it shows why the history was last cleared.
+    - **Undo and Redo buttons** call the same `UndoOrRedoAsync` as the menu and shortcuts.
+    - **Support code:**
+      - `UndoHistory` has a static `Changed` event (raised outside the lock after record, undo/redo applied, or a clear that removed something) and `GetSteps()`.
+      - `FileDatabase.UndoGetFilePaths(ids)` reads paths from the database only, one query per 500 IDs.
+      - The window batches refreshes (150 ms), and checks each second whether a different image set was opened.
+      - Step summaries are cached per step and recomputed only if the step has merged more cells.
+    - **Not done:** remembering the window's position or open state between sessions.
+    - **Changed to a table** at Saul's request: a `ListView`/`GridView` of `StepRow` records, with the columns Operation, Field, From → To, Files.
+      - **From → To:** "Elk → Deer". "(various)" when files had different old or new values. "(empty)" for empty values. Values over 40 characters are shortened.
+      - **Several fields** (e.g., QuickPaste) show as "Species: Elk → Deer; Note0: (empty) → QP".
+      - **Row tooltip:** the first 10 individual changes, each with the file's full path.
+      - **Rows:** redo rows are greyed and italic; the next row to act on is semi-bold; the "current state" line is a non-clickable row.
+      - Built with 0 warnings; not run.
+    - **Fix:** the table kept showing a stale value after a backspace merged into a typing step, because rows were recalculated only when the cell count changed. `UndoStep.Version` now increases on each merge, and the window recalculates when it changes.
+    - **From and To are now separate columns** (the window is 840 wide).
+      - A value too long to show (over 40 characters; 20 per field when several fields are listed; 150 in tooltips) is shortened around the edited part. The part between the common start and common end of the old and new values is shown, with 8 unchanged characters either side, and "…" where text is left out. If the edited part is itself too long, its beginning is shown.
+      - The tooltip has one item per line: the operation, then for each of up to 10 changes, the file's full path, then indented Field, From and To lines, with a blank line between changes. It stays up for 60 seconds.
+    - **Column widths:** the empty filler column is gone.
+      - `StepList_SizeChanged` fits the columns to the table's width (less the scroll bar) in the proportions 22/13/20/20/25%, with a minimum of 30 pixels each.
+      - A column the user resizes by dragging (detected by a `GridViewColumn.Width` change listener, ignoring the window's own fitting) keeps its width; only the other columns share the remaining width.
+      - Manual widths aren't remembered after the window is closed.
   - (Superseded) Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.

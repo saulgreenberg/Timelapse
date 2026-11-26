@@ -21,6 +21,10 @@ namespace Timelapse.Undo
 
         public IReadOnlyList<CellChange> Changes => changes;
         public int CellCount => changes.Count;
+
+        // Increases each time a later step is merged into this one, which can change its values without changing its cell count
+        // (e.g., typing a backspace), so that anything summarizing the step (e.g., the Undo Stack window) knows to do so again
+        public int Version { get; private set; }
         #endregion
 
         #region Private variables
@@ -50,6 +54,7 @@ namespace Timelapse.Undo
         // Also used to collect the steps of a group (e.g., the several fields set by a QuickPaste) into one.
         internal void Merge(UndoStep later)
         {
+            Version++;
             // The common case (typing in the same field of the same files) has the same cells in the same order,
             // so the new values can be updated position by position without a lookup
             if (later.changes.Count == changes.Count && HasSameCellsInSameOrder(later))
