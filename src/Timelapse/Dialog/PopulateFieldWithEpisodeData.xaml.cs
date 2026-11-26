@@ -10,6 +10,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -212,7 +213,7 @@ namespace Timelapse.Dialog
                 IsAnyDataUpdated = true;
                 Progress.Report(new(100,
                     $"Writing Episode data for {TotalImages} files. Please wait...", false, true));
-                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest("Populate episode data"));
 
                 return true;
             }, Token).ConfigureAwait(true);

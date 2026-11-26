@@ -14,6 +14,7 @@ using Timelapse.DebuggingSupport;
 using Timelapse.Standards;
 using Timelapse.Util;
 using TimelapseTemplateEditor.Dialog;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -299,7 +300,7 @@ namespace Timelapse.Dialog
                 IsAnyDataUpdated = true;
                 Progress.Report(new(100,
                     $"Writing CamtrapDP data for {TotalImages} files. Please wait...", false, true));
-                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest("Populate CamtrapDP fields"));
 
                 return true;
             }, Token).ConfigureAwait(true);

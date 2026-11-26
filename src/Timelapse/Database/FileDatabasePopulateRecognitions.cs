@@ -10,6 +10,7 @@ using Timelapse.Enums;
 using Timelapse.Images;
 using Timelapse.Util;
 using Control = Timelapse.Constant.Control;
+using Timelapse.Undo;
 
 namespace Timelapse.Database
 {
@@ -273,7 +274,7 @@ namespace Timelapse.Database
             if (columnTuplesWithWhereList.Count > 0)
             {
                 // Update the Database
-                UpdateFiles(columnTuplesWithWhereList);
+                UpdateFiles(columnTuplesWithWhereList, undo: new UndoRequest($"Populate from recognitions: {UndoFieldLabel(dataLabel)}"));
                 // Force an update of the current image in case the current values have changed
 
             }

@@ -13,6 +13,7 @@ using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -235,7 +236,7 @@ namespace Timelapse.Dialog
             {
                 imagesToUpdate.Add(image.GetDateTimeColumnTuples());
             }
-            fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);  // Write the updates to the database
+            fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest("Re-read dates from files"));  // Write the updates to the database
         }
         #endregion
 

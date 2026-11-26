@@ -21,6 +21,7 @@ using Timelapse.Extensions;
 using Timelapse.State;
 using Timelapse.Util;
 using Control = Timelapse.Constant.Control;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -347,7 +348,7 @@ namespace Timelapse.Dialog
                 Progress.Report(new(100,
                     $"Writing changes for {filesToUpdate.Count} files. Please wait...", false, true));
                 IsAnyDataUpdated = true;
-                fileDatabase.UpdateFiles(filesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                fileDatabase.UpdateFiles(filesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest("Dark classification"));
                 return filesToUpdate.Count > 0
                 ? $"{selectedFilesCount} files examined, with {filesToUpdate.Count} updated to reflect changes."
                 : $"{selectedFilesCount} files examined. None were updated as nothing has changed.";

@@ -22,6 +22,9 @@ namespace Timelapse
 
         private bool isUndoOrRedoInProgress;
 
+        // Undoing or redoing at least this many values shows the busy indicator (as for large updates, see FileDatabase.UpdateFilesCore)
+        private const int UndoBusyIndicatorThreshold = 10000;
+
         // The Undo Stack window (Options > Show Undo Stack), or null when it isn't open
         private UndoStackWindow undoStackWindow;
         #endregion
@@ -96,6 +99,7 @@ namespace Timelapse
                 return;
             }
             isUndoOrRedoInProgress = true;
+            bool showBusy = false;
             try
             {
                 // Let any edit still being saved (e.g., the last keystroke) finish first, and end its step, so that it is the one undone
@@ -112,11 +116,39 @@ namespace Timelapse
                 // If the step changed a single file that isn't the one shown, show that file first, so the change can be seen
                 UndoShowStepFileIfNeeded(fileDatabase, step);
 
-                UndoApplyResult result = await fileDatabase.UndoApplyAsync(step, isUndo);
+                // A large step (e.g., a Copy to all or CSV import) can take a while, so show the busy indicator, with each stage as its message.
+                // The work itself runs on background threads (see UndoApplyAsync), so the indicator stays responsive.
+                // As elsewhere, the indicator only appears if the work takes longer than a moment.
+                showBusy = step.CellCount >= UndoBusyIndicatorThreshold || step.ReselectAfterApplying;
+                if (showBusy)
+                {
+                    BusyCancelIndicator.Reset(true);
+                    BusyCancelIndicator.IsIndeterminate = true;
+                    BusyCancelIndicator.CancelButtonIsEnabled = false;
+                    BusyCancelIndicator.CancelButtonText = "Please wait...";
+                }
+                string doing = isUndo ? "Undoing" : "Redoing";
+                UndoApplyResult result = await fileDatabase.UndoApplyAsync(step, isUndo, showBusy
+                    ? stage => BusyCancelIndicator.Message = stage switch
+                    {
+                        UndoApplyStage.Checking => $"{doing} '{step.Name}'.{Environment.NewLine}Checking that its {step.CellCount:N0} values haven't been changed since...",
+                        UndoApplyStage.Writing => $"{doing} '{step.Name}'.{Environment.NewLine}Updating the database...",
+                        _ => $"{doing} '{step.Name}'.{Environment.NewLine}Updating the files...",
+                    }
+                    : null);
                 switch (result)
                 {
                     case UndoApplyResult.Applied:
-                        UndoRefreshDisplay();
+                        if (step.ReselectAfterApplying)
+                        {
+                            // A bulk operation (e.g., a CSV import or date correction) can change which files are selected and their order,
+                            // so reselect them, as the operation itself did afterwards. Selecting shows its own busy message.
+                            await FilesSelectAndShowAsync();
+                        }
+                        else
+                        {
+                            UndoRefreshDisplay();
+                        }
                         StatusBar.SetMessage($"{(isUndo ? "Undid" : "Redid")}: {step.Name}");
                         break;
                     case UndoApplyResult.Changed:
@@ -132,6 +164,10 @@ namespace Timelapse
             }
             finally
             {
+                if (showBusy)
+                {
+                    BusyCancelIndicator.Reset(false);
+                }
                 isUndoOrRedoInProgress = false;
             }
         }

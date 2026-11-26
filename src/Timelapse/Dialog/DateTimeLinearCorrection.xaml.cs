@@ -15,6 +15,7 @@ using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -158,7 +159,7 @@ namespace Timelapse.Dialog
         {
             if (intervalFromOldestToNewestImage == TimeSpan.Zero)
             {
-                fileDatabase.UpdateAdjustedFileTimes(newestImageAdjustment);
+                fileDatabase.UpdateAdjustedFileTimes(newestImageAdjustment, new UndoRequest("Date correction: clock drift"));
             }
             else
             {
@@ -203,7 +204,8 @@ namespace Timelapse.Dialog
                    },
                    0,
                    fileDatabase.CountAllCurrentlySelectedFiles - 1,
-                   Token);
+                   Token,
+                   new UndoRequest("Date correction: clock drift"));
             }
         }
         #endregion

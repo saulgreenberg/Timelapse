@@ -10,6 +10,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -175,7 +176,7 @@ namespace Timelapse.Dialog
                 }
                 Progress.Report(new(100,
                     $"Writing metadata for {totalImages} files. Please wait...", false, true));
-                fileDatabase_.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                fileDatabase_.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest("Populate GUIDs"));
                 return true;
             }, Token).ConfigureAwait(true);
             return result;

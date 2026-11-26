@@ -19,6 +19,11 @@ namespace Timelapse.Undo
         // A sealed step accepts no more merging
         public bool IsSealed { get; internal set; }
 
+        // Whether undoing or redoing the step should reselect the files, rather than just redisplay them.
+        // Set for bulk operations (e.g., a CSV import or a date correction), whose changes can affect which files are selected and their order.
+        // A group (or merged step) reselects if any step in it does.
+        public bool ReselectAfterApplying { get; internal set; }
+
         public IReadOnlyList<CellChange> Changes => changes;
         public int CellCount => changes.Count;
 
@@ -55,6 +60,13 @@ namespace Timelapse.Undo
         internal void Merge(UndoStep later)
         {
             Version++;
+            ReselectAfterApplying |= later.ReselectAfterApplying;
+            // A group starts empty, so its first step (e.g., a CSV import's write) is simply taken as it is
+            if (changes.Count == 0)
+            {
+                changes.AddRange(later.changes);
+                return;
+            }
             // The common case (typing in the same field of the same files) has the same cells in the same order,
             // so the new values can be updated position by position without a lookup
             if (later.changes.Count == changes.Count && HasSameCellsInSameOrder(later))

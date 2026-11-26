@@ -11,6 +11,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.Enums;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -213,7 +214,7 @@ namespace Timelapse.Dialog
                 {
                     isAnyDataUpdated = true;
                     ReportProgress(new(100, $"Writing metadata for {totalImages} files. Please wait...", false, true));
-                    FileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                    FileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest("Populate dates from metadata"));
                 }
                 return feedbackData;
             }, GetCancellationToken()).ConfigureAwait(true);

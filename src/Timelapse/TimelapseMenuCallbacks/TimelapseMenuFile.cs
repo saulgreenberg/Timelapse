@@ -586,7 +586,20 @@ namespace Timelapse
                 // Show the Busy indicator, with cancellation enabled for Parts 1-4 of the import
                 BusyCancelIndicator.Reset(true);
 
-                (CSVReadingResult, List<string>) resultAndImportErrors = await CsvReaderWriter.TryImportFromCsv(csvFilePath, DataHandler.FileDatabase, GlobalReferences.CancelTokenSource.Token).ConfigureAwait(true);
+                // The import's writes (its rows, then each set of duplicates) are undone together as one step
+                (CSVReadingResult, List<string>) resultAndImportErrors;
+                bool isUndoGroup = DataHandler.FileDatabase.UndoHistory.BeginGroup(CsvReaderWriter.CsvImportUndoName);
+                try
+                {
+                    resultAndImportErrors = await CsvReaderWriter.TryImportFromCsv(csvFilePath, DataHandler.FileDatabase, GlobalReferences.CancelTokenSource.Token).ConfigureAwait(true);
+                }
+                finally
+                {
+                    if (isUndoGroup)
+                    {
+                        DataHandler.FileDatabase.UndoHistory.EndGroup();
+                    }
+                }
 
                 bool wasCancelled = GlobalReferences.CancelTokenSource.IsCancellationRequested;
                 BusyCancelIndicator.Reset(false);

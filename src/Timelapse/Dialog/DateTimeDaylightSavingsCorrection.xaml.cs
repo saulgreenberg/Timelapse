@@ -10,6 +10,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -142,7 +143,8 @@ namespace Timelapse.Dialog
                },
                startRow,
                endRow, //this.fileDatabase.CurrentlySelectedFileCount - 1,
-               Token);
+               Token,
+               new UndoRequest("Date correction: daylight saving"));
         }
 
         #endregion

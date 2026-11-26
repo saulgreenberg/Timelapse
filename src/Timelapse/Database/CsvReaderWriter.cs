@@ -17,6 +17,7 @@ using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Util;
 using File = System.IO.File;
+using Timelapse.Undo;
 
 namespace Timelapse.Database
 {
@@ -26,6 +27,10 @@ namespace Timelapse.Database
     // TODO: Region format issue e.g. English(Finland). The csv will still have decimals with a dot, thus Excel will not open the csv correctly, as it expects a comma as the decimal separator. 
     internal class CsvReaderWriter
     {
+        // The name of a CSV import in the undo history. An import can write several times (its rows, then each set of duplicates),
+        // so the caller groups them into one undo step with this name (see TimelapseWindow.MenuItemImportFromCsv_ClickAsync)
+        public const string CsvImportUndoName = "CSV import";
+
         #region Public Static Method - Export to CSV
         // Export all the database data associated with the selected view to the .csv file indicated in the file path so that spreadsheet applications (like Excel) can display it.
         public static async Task<bool> ExportToCsv(FileDatabase database, DataEntryControls controls, string filePath, CSVDateTimeOptionsEnum csvDateTimeOptions,
@@ -835,7 +840,7 @@ namespace Timelapse.Database
                 // Write all accumulated updates in a single transaction.
                 // Previously updates were flushed every 10,000 rows, creating one fsync per batch.
                 // A single commit here is significantly faster, especially on network-hosted databases.
-                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest(CsvImportUndoName));
                 return (CSVReadingResult.Success, importErrors);
             }, token).ConfigureAwait(true);
         }
@@ -1292,7 +1297,7 @@ namespace Timelapse.Database
             {
                 // UpdateDuplicatesInDatabase's only callers (this file) are all confirmed to run
                 // on a background thread — see SQLiteNeededFixes.md finding #7.
-                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, undo: new UndoRequest(CsvImportUndoName));
             }
 
             return errorMessage;

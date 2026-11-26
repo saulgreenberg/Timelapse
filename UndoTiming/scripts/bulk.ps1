@@ -41,6 +41,34 @@ function ComboChoose($d,[string]$comboId,[string]$item){
   $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse(); Start-Sleep -Milliseconds 300
   return $null }
 
+# Import one CSV file (File > Export/Import > Import from .csv), answering the dialogs on the way, and report the times:
+# overall (menu to the "imported" message) and those logged by Timelapse for the bulk update (write, and undo capture when on)
+function CsvImport([int]$procId,$w,[string]$csv){
+  $before = TimingLines
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $err = MenuPath $procId $w @('name:File','MenuItemExportData','MenuItemImportFromCsv'); if($err){ return "$csv : $err" }
+  $chosen = $false; $done = $false
+  for($k=0;$k -lt 1200 -and -not $done;$k++){
+    Start-Sleep -Milliseconds 500
+    $d = Dialogs $procId $w | Select -First 1
+    if(-not $d){ continue }
+    # The Open dialog: give it time to finish building, then Alt+N (the File name box), type the path, and Enter
+    $isFileDialog = $d.Current.Name -like 'Select a .csv file*'
+    if($isFileDialog -and -not $chosen){
+      Start-Sleep 2; Front $d; Send '%n'; Start-Sleep -Milliseconds 400; Send '^a'; Send $csv; Start-Sleep -Milliseconds 400; Send '{ENTER}'
+      $chosen = $true; Start-Sleep 2; continue }
+    if($isFileDialog){ continue }
+    # A Timelapse message: before choosing the file it explains CSV import; afterwards it reports the result
+    $ok = All $d | ? { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.Name -match '^(Okay|OK|Ok|Yes|Import)' } | Select -First 1
+    if($chosen){ $result = $d.Current.Name; $done = $true }
+    if($ok){ Front $d; ClickEl $ok } else { Describe $d; $done = $true }
+    Start-Sleep 1
+  }
+  $sw.Stop()
+  $lines = Import-Csv "$env:TEMP\TimelapseUndoTiming.csv" | Select-Object -Skip $before | ? Operation -like 'Bulk update*'
+  "{0} ({1}): overall {2:N1} s; {3}" -f [IO.Path]::GetFileName($csv), $result, $sw.Elapsed.TotalSeconds, (($lines | % { "$($_.Operation) $([math]::Round([double]$_.Milliseconds)) ms ($($_.Files))" }) -join '; ')
+}
+
 function TimingLines(){ if(Test-Path "$env:TEMP\TimelapseUndoTiming.csv"){ @(Import-Csv "$env:TEMP\TimelapseUndoTiming.csv").Count } else { 0 } }
 # Wait for a timing line for the operation after the given line count; returns the line, or null after the timeout
 function WaitTiming([string]$op,[int]$before,[int]$seconds=600){

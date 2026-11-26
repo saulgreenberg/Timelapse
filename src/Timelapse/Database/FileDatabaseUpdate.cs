@@ -203,11 +203,17 @@ namespace Timelapse.Database
         // Only pass ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs from call sites confirmed
         // to run on a background thread (see SQLiteNeededFixes.md finding #7).
         // Returns false if the update couldn't be saved.
-        // Unless the caller records the update for undo itself (isRecordedForUndo), the undo history is cleared, as the update
-        // (e.g., from a populate dialog or CSV import) can't be undone and earlier edits could no longer be undone safely.
-        public bool UpdateFiles(List<ColumnTuplesWithWhere> filesToUpdate, int busyTimeoutMs = 0, bool isRecordedForUndo = false)
+        // If undo is given (e.g., by a populate dialog or CSV import), the update is recorded as one undo step (see UndoCaptureBulk).
+        // Otherwise, unless the caller records the update for undo itself (isRecordedForUndo), the undo history is cleared,
+        // as the update can't be undone and earlier edits could no longer be undone safely.
+        public bool UpdateFiles(List<ColumnTuplesWithWhere> filesToUpdate, int busyTimeoutMs = 0, bool isRecordedForUndo = false, UndoRequest undo = null)
         {
-            if (!isRecordedForUndo)
+            List<CellChange> undoChanges = null;
+            if (undo != null)
+            {
+                undoChanges = UndoCaptureBulk(filesToUpdate, undo);
+            }
+            else if (!isRecordedForUndo)
             {
                 UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
             }
@@ -232,6 +238,7 @@ namespace Timelapse.Database
                 }
                 updateResult = Database.Update(DBTables.FileData, filesToUpdate, busyTimeoutMs);
             }
+            UndoRecordBulk(undoChanges, undo);
             return true;
         }
 
@@ -523,24 +530,25 @@ namespace Timelapse.Database
 
         #region Update File Dates and Times
         // Update all selected files with the given time adjustment
-        public void UpdateAdjustedFileTimes(TimeSpan adjustment)
+        // If undo is given, the correction is recorded as one undo step (see UndoCaptureBulk); otherwise the undo history is cleared
+        public void UpdateAdjustedFileTimes(TimeSpan adjustment, UndoRequest undo = null)
         {
-            UpdateAdjustedFileTimes(adjustment, 0, CountAllCurrentlySelectedFiles - 1);
+            UpdateAdjustedFileTimes(adjustment, 0, CountAllCurrentlySelectedFiles - 1, undo);
         }
 
         // Update all selected files between the start and end row with the given time adjustment
-        public void UpdateAdjustedFileTimes(TimeSpan adjustment, int startRow, int endRow)
+        public void UpdateAdjustedFileTimes(TimeSpan adjustment, int startRow, int endRow, UndoRequest undo = null)
         {
             if (adjustment.Milliseconds != 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(adjustment), "The current format of the time column does not support milliseconds.");
             }
-            UpdateAdjustedFileTimes((_, _, _, imageTime) => imageTime + adjustment, startRow, endRow, CancellationToken.None);
+            UpdateAdjustedFileTimes((_, _, _, imageTime) => imageTime + adjustment, startRow, endRow, CancellationToken.None, undo);
         }
 
         // Given a time difference in ticks, update all the date/time field in the database
         // Note that it does NOT update the dataTable - this has to be done outside of this routine by regenerating the datatables with whatever selection is being used..
-        public void UpdateAdjustedFileTimes(Func<string, int, int, DateTime, DateTime> adjustment, int startRow, int endRow, CancellationToken token)
+        public void UpdateAdjustedFileTimes(Func<string, int, int, DateTime, DateTime> adjustment, int startRow, int endRow, CancellationToken token, UndoRequest undo = null)
         {
             // Check the arguments for null 
             ThrowIf.IsNullArgument(adjustment, nameof(adjustment));
@@ -605,7 +613,16 @@ namespace Timelapse.Database
 
             if (imagesToUpdate.Count > 0)
             {
-                UndoHistory.Clear("Dates and times were corrected");
+                // The in-memory rows already have their new dates, so UndoCaptureBulk reads the old ones from the database
+                List<CellChange> undoChanges = null;
+                if (undo != null)
+                {
+                    undoChanges = UndoCaptureBulk(imagesToUpdate, undo);
+                }
+                else
+                {
+                    UndoHistory.Clear("Dates and times were corrected");
+                }
                 CreateBackupIfNeeded();
                 // All four callers confirmed to run on a background thread (inside Task.Run) — see
                 // SQLiteNeededFixes.md finding #7 — so it's safe to opt into the extended budget.
@@ -629,11 +646,13 @@ namespace Timelapse.Database
                     }
                     updateResult = Database.Update(DBTables.FileData, imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
                 }
+                UndoRecordBulk(undoChanges, undo);
             }
         }
 
         // Update all the date fields between the start and end index by swapping the days and months.
-        public void UpdateExchangeDayAndMonthInFileDates(int startRow, int endRow)
+        // If undo is given, the swap is recorded as one undo step (see UndoCaptureBulk); otherwise the undo history is cleared
+        public void UpdateExchangeDayAndMonthInFileDates(int startRow, int endRow, UndoRequest undo = null)
         {
             if (IsFileRowInRange(startRow) == false)
             {
@@ -671,7 +690,16 @@ namespace Timelapse.Database
 
             if (imagesToUpdate.Count > 0)
             {
-                UndoHistory.Clear("Dates were corrected");
+                // The in-memory rows already have their new dates, so UndoCaptureBulk reads the old ones from the database
+                List<CellChange> undoChanges = null;
+                if (undo != null)
+                {
+                    undoChanges = UndoCaptureBulk(imagesToUpdate, undo);
+                }
+                else
+                {
+                    UndoHistory.Clear("Dates were corrected");
+                }
                 CreateBackupIfNeeded();
                 // Sole caller (DateTimeCorrectAmbiguous.xaml.cs) confirmed to run on a background
                 // thread (inside Task.Run) — see SQLiteNeededFixes.md finding #7.
@@ -691,6 +719,7 @@ namespace Timelapse.Database
                     }
                     updateResult = Database.Update(DBTables.FileData, imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
                 }
+                UndoRecordBulk(undoChanges, undo);
             }
         }
         #endregion

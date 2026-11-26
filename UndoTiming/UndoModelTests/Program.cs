@@ -142,6 +142,20 @@ static class P
         Check(UndoRowMatcher.Match([(1, null, null), (2, null, null)], ReadAll) != null && reads == 0, "10 ID-only updates don't read the table");
         Check(UndoRowMatcher.Match([(1, null, null), (null, null, "cam1")], ReadAll) == null, "10 an update with neither ID nor File can't be identified");
 
+        // 11 groups of bulk steps (B2): the first step is taken as it is, later ones merge, and the group reselects if any step does
+        h = new();
+        h.BeginGroup("CSV import");
+        UndoStep bulk1 = Step("CSV import", null, (1, "A", "a", "b"), (2, "A", "c", "d"));
+        bulk1.ReselectAfterApplying = true;
+        h.Record(bulk1);
+        h.Record(Step("CSV import", null, (2, "A", "d", "e"), (3, "B", "x", "y")));  // a set of duplicates, changing file 2 again
+        h.EndGroup();
+        UndoStep g = h.PeekUndo();
+        var gById = g.Changes.ToDictionary(c => (c.Id, c.DataLabel));
+        Check(g.Name == "CSV import" && g.CellCount == 3, $"11 group has 3 cells ({g.CellCount})");
+        Check(gById[(1, "A")].OldValue == "a" && gById[(2, "A")].OldValue == "c" && gById[(2, "A")].NewValue == "e" && gById[(3, "B")].NewValue == "y", "11 group keeps first old and last new values");
+        Check(g.ReselectAfterApplying, "11 group reselects when a step in it does");
+
         Console.WriteLine($"{pass} passed, {fail} failed");
 
         // 10 memory and speed for 1,000,000 cells

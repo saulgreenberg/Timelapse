@@ -27,7 +27,8 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | — | Undo Stack window; typed text saved when the edit is complete | Done 2026-11-26 | 7630759, d4c9ecb |
 | B0 | Bulk timing instrumentation and CSV baseline | Done 2026-11-26 | (not yet committed) |
 | B1 | Identify the rows of a bulk update | Done 2026-11-26 | (not yet committed) |
-| B2–B6 | Capture and record; populate dialogs, CSV import, date corrections, Delete data; after-timing (see [Phase 1.5 plan](#phase-15-plan-bulk-dialogs-csv-import-date-corrections)) | **Next, waiting for Saul's go-ahead** | |
+| B2–B5 | Capture and record; populate dialogs, recognitions, CSV import, date corrections | Done 2026-11-26; CSV import checked by automation (undo and redo restore the data exactly) | (not yet committed) |
+| B6 | After-timing and hand tests | CSV timing done (+8%, within target). **Waiting on Saul:** hand tests H13–H15 | |
 | P2 | Markers, folder metadata, duplicate records | Later | |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
@@ -488,10 +489,10 @@ Written 2026-11-26, after a survey of the code. The steps are numbered B0–B6, 
 | Date corrections: fixed, linear, daylight saving | `UpdateAdjustedFileDates` (its own `Database.Update`) | ID |
 | Date correction: swap day and month | `UpdateExchangeDayAndMonthInFileDates` (its own `Database.Update`) | ID |
 | Populate a field with recognition data, detection counts, categories or bounding boxes (found during B1) | `PopulateFieldWithRecognitionData` → `RecognitionsWriteFieldData` → `UpdateFiles(List<ColumnTuplesWithWhere>)` | ID |
-| Delete data: only the data of the current file, or of the files marked for deletion (added by Saul, 2026-11-26) | `DeleteImages` → same | ID |
 
 **Still not recorded** (they keep clearing the history, as decided in the analysis):
-- deleting files (as opposed to only their data),
+- deleting files, and **Delete data** ("Only the data associated with…"). Saul asked to include Delete data, but it turned out not to empty fields: it removes the files' rows from the database, with their markers (`DeleteFilesAndMarkers`). Undoing it would mean re-inserting rows and markers, which the field-change model can't do. It's a candidate for Phase 2 or the snapshot feature.
+- `DeleteImages`' own `UpdateFiles` call, which only clears the Delete flag after files were moved away (not undoable, since the files themselves moved),
 - locating missing files (`TimelapseMenuEdit`, matched by RelativePath and File),
 - folder checks (`TimelapseCheckAndCorrectFolders`),
 - recognition imports (`FileDatabasePopulateRecognitions`).
@@ -593,6 +594,63 @@ Written 2026-11-26, after a survey of the code. The steps are numbered B0–B6, 
 - **Risk: medium.** These change the in-memory rows before writing, so after an undo, the in-memory rows must be set back too. The existing apply code does this for rows it finds in `FileTable`.
 - **Hand test:** H14 below.
 
+### B2–B5 as done (2026-11-26)
+- **Capture and record** (`FileDatabaseUndo.cs`):
+  - `UndoCaptureBulk(updates, undo)` resolves the rows (B1). It builds each field's new value in write order, so a field written twice keeps the last value. It refuses steps over the field limit before reading anything. It then reads the old values from the database with `UndoReadValues`.
+  - `UndoReadValues` reads every field involved in one query per 500 files. When an update covers at least 5,000 files and at least half the table, it reads the whole table once instead.
+  - A failed read, or a missing file, means "don't record", and the history is cleared. Recording only part of an update would make its undo partial.
+  - `UndoRecordBulk` names the step "<name> (N files)" and marks it `ReselectAfterApplying`. Undo and redo of such a step then reselect the files (`FilesSelectAndShowAsync`), as the operation itself did afterwards.
+  - Timing lines: "Bulk update undo capture" and "Bulk update undo record".
+- **Wiring:**
+  - `UpdateFiles(List<ColumnTuplesWithWhere>, busyTimeoutMs, isRecordedForUndo, undo)` captures when `undo` is given. Otherwise it clears the history, as before.
+  - `UpdateAdjustedFileTimes` and `UpdateExchangeDayAndMonthInFileDates` take an optional `UndoRequest` the same way.
+  - **Names passed:**
+
+    | Name | Where |
+    |---|---|
+    | "Populate from metadata" | `FileMetadataPopulateAll` |
+    | "Populate dates from metadata" | `FileMetadataPopulateDatesOnly` |
+    | "Populate episode data" | `PopulateFieldWithEpisodeData` |
+    | "Populate GUIDs" | `PopulateFieldWithGUID` |
+    | "Dark classification" | `DarkImagesThreshold` |
+    | "Populate CamtrapDP fields" | `PopulateCamtrapDataFields` |
+    | "Re-read dates from files" | `DateTimeRereadFromFiles` |
+    | "Populate from recognitions: <field>" | `RecognitionsWriteFieldData` |
+    | "Date correction: fixed amount", "daylight saving", "clock drift" (both paths), "swap day and month" | the date corrections |
+    | "CSV import" | both writes in `CsvReaderWriter` |
+
+- **Groups (one undo step per action):**
+  - CSV import writes its rows, then each set of duplicates separately, so `MenuItemImportFromCsv_ClickAsync` wraps the import in an undo group.
+  - The ambiguous-dates dialog swaps each date range separately, so its loop is wrapped in a group too.
+  - `UndoStep.Merge` takes a group's first step as it is (fast for a large import), and a group reselects if any step in it does.
+- **Undo check made faster:** `UndoCellsHoldExpectedValues` now uses `UndoReadValues` (all fields per query, or one whole-table read), instead of one query per field per 500 files.
+- **Model tests:** 44 pass (3 new for groups of bulk steps).
+- **Automated check on the 100k copy** (`b4check.ps1`, with `fingerprint.py` hashing the CSV's fields in the database):
+  - Import the 10-field CSV with undo on.
+  - Ctrl+Z: the database matches its state before the import exactly.
+  - Ctrl+Y: it matches the CSV exactly.
+  - Passed three times, importing B, then A, then B.
+- **Timing, the same 10-field import of 100,000 files** (1,000,000 values; baseline 16.1–16.7 s):
+
+  | Build | Overall | Capture | Write | Record | Undo | Redo |
+  |---|---|---|---|---|---|---|
+  | First version | 18.2 s | 1,265 ms | 1,160 ms | — | 17.2 s | 16.2 s |
+  | With whole-table reads | 18.3 s | 999 ms | 1,134 ms | — | 14.2 s | 14.2 s |
+  | With the group fast path | **17.8 s (+8%)** | 987 ms | 1,126 ms | 45 ms | **13.2 s** | **13.2 s** |
+
+  The 1-field import changes a tenth as many values, so its capture should cost proportionally less. Per Saul's guidance, it wasn't timed again. The other operations use the same code on fewer values.
+
+- **Busy indicator for long undos and redos** (Saul's request, 2026-11-26):
+  - It's shown for steps of 10,000 values or more, and for all bulk steps. 10,000 is the same threshold as the indicator in `UpdateFilesCore`. Bulk steps are included because they reselect afterwards.
+  - It looks like the one `UpdateFilesCore` uses for large updates: indeterminate, with Cancel disabled and reading "Please wait...". As usual, it only appears if the work takes longer than a moment.
+  - **Messages by stage:**
+    - "Undoing '<name>'. Checking that its N values haven't been changed since...",
+    - then "...Updating the database...",
+    - then "...Updating the files...".
+    - For bulk steps, the reselect then shows its own "Selecting … from the database" message.
+  - `UndoApplyAsync` reports the stages through an optional callback (`UndoApplyStage`), called on the UI thread between its background parts.
+  - Built; not yet seen running.
+
 ### B6. After-timing, hand tests, cleanup
 - **What:**
   - Rerun the B0 timings with undo on and off.
@@ -603,7 +661,7 @@ Written 2026-11-26, after a survey of the code. The steps are numbered B0–B6, 
 ### Hand tests for Phase 1.5
 - **H13, populate dialogs:** run each populate dialog and dark classification on a copy, then press Ctrl+Z. Every changed file returns to its previous value, including files whose value was empty. Ctrl+Y restores the dialog's values. The Undo Stack shows one row per dialog run.
 - **H14, date corrections:** apply a fixed correction of +1 hour, then undo; all dates are back as they were. Do the same for linear, daylight saving, and swap day/month. Undoing a correction that skipped some files leaves those files unchanged.
-- **H15, CSV import:**
+- **H15, CSV import** (the automated check above covers undo and redo on 100,000 files; this checks it by eye):
   - Export a CSV, change two columns in a spreadsheet, import it, then undo: the data is back as it was, including in files outside the current selection. Redo reapplies it.
   - An import too large to undo says so in the status bar, and Undo is greyed out.
 

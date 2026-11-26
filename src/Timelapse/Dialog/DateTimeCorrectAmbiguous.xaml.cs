@@ -9,6 +9,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Util;
+using Timelapse.Undo;
 
 namespace Timelapse.Dialog
 {
@@ -161,35 +162,49 @@ namespace Timelapse.Dialog
                 int totalFileCount = 0;
                 int count = ambiguousDatesList.Count;
                 int dateIndex = 0;
-                foreach (AmbiguousDateRange ambDate in ambiguousDatesList)
+                // Each range of dates is written separately, but the swaps are undone together as one step
+                bool isUndoGroup = fileDatabase.UndoHistory.BeginGroup(SwapUndoName);
+                try
                 {
-                    // Provide progress bar feedback
-                    if (ambDate.SwapDates)
+                    foreach (AmbiguousDateRange ambDate in ambiguousDatesList)
                     {
-                        IsAnyDataUpdated = true;
-                        fileDatabase.UpdateExchangeDayAndMonthInFileDates(ambDate.StartIndex, ambDate.EndIndex);
-                        totalFileCount += ambDate.Count;
+                        // Provide progress bar feedback
+                        if (ambDate.SwapDates)
+                        {
+                            IsAnyDataUpdated = true;
+                            fileDatabase.UpdateExchangeDayAndMonthInFileDates(ambDate.StartIndex, ambDate.EndIndex, new UndoRequest(SwapUndoName));
+                            totalFileCount += ambDate.Count;
+                        }
+                        // Provide feedback if the operation was cancelled during the database update
+                        // Update the progress bar every time interval to indicate what file we are working on
+                        if (ReadyToRefresh())
+                        {
+                            dateIndex++;
+                            int percentDone = Convert.ToInt32(dateIndex / Convert.ToDouble(count) * 100.0);
+                            Progress.Report(new(percentDone,
+                                $"Swapping day with month for {dateIndex} / {count} ambiguous dates", false, false));
+                        }
+                        // The cancellation pattern is shown but is commented out. We don't do anything with the cancellation CancelToken, as we are actually updating the database at this point
+                        // and don't want a partially done update.
+                        //if (Token.IsCancellationRequested == true)
+                        //{
+                        //    return;
+                        //}
                     }
-                    // Provide feedback if the operation was cancelled during the database update
-                    // Update the progress bar every time interval to indicate what file we are working on
-                    if (ReadyToRefresh())
+                }
+                finally
+                {
+                    if (isUndoGroup)
                     {
-                        dateIndex++;
-                        int percentDone = Convert.ToInt32(dateIndex / Convert.ToDouble(count) * 100.0);
-                        Progress.Report(new(percentDone,
-                            $"Swapping day with month for {dateIndex} / {count} ambiguous dates", false, false));
+                        fileDatabase.UndoHistory.EndGroup();
                     }
-                    // The cancellation pattern is shown but is commented out. We don't do anything with the cancellation CancelToken, as we are actually updating the database at this point
-                    // and don't want a partially done update.
-                    //if (Token.IsCancellationRequested == true)
-                    //{
-                    //    return;
-                    //}
                 }
                 return totalFileCount;
             }, Token).ConfigureAwait(continueOnCapturedContext: true); // Set to true as we need to continue in the UI context
 
         }
+
+        private const string SwapUndoName = "Date correction: swap day and month";
         #endregion
 
         #region Mouse button Callbacks
