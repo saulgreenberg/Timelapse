@@ -34,7 +34,15 @@ namespace Timelapse
         {
             // Times only the pasting: the writes it triggers are deferred, and are timed separately as edits
             long timingStart = UndoTiming.Start();
-            if (TryCopyPreviousValuesPasteValues() == false)
+
+            // The fields set by copying are undone together as one step
+            bool isUndoGroup = DataHandler?.UndoBeginGroup("Copy previous values") == true;
+            bool isCopied = TryCopyPreviousValuesPasteValues();
+            if (isUndoGroup)
+            {
+                DataHandler.UndoEndGroupAfterPendingEdits();
+            }
+            if (isCopied == false)
             {
                 return;
             }

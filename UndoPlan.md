@@ -18,8 +18,8 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P1.1 | Undo model: steps, history, limits (no UI) | Done and tested 2026-11-26 | e82d3ec |
 | P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Done; checked in the app 2026-11-26 | a138f10 |
 | P1.3 | Merging keystrokes and spins into one step | Done; checked in the app 2026-11-26 | a138f10 |
-| P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Done; checked and timed in the app 2026-11-26 | (next commit) |
-| P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Not started | |
+| P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Done; checked and timed in the app 2026-11-26 | b4181e8 |
+| P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Done; checked in the app 2026-11-26 | (next commit) |
 | P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Not started | |
 | P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Not started | |
 | P1.8 | Clearing the history after operations that aren't recorded | Not started | |
@@ -298,6 +298,21 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
 - **Risk: Medium–High.** If the group closes too early, an action splits into several undo steps. That's annoying but not harmful. The bigger risk is copy previous values in the Overview or other paths I haven't traced, which this step will check one by one.
 - **Auto:** harness test of a group with deferred recordings.
 - **Hand:** H4.
+- **Done (2026-11-26):**
+  - **DataEntryHandler:**
+    - A counter `pendingEditWrites`, incremented in `UpdateRowsDependingOnThumbnailGridState` before its `BeginInvoke` and decremented when the write task completes. Its continuation now always runs (it logged faults only before) and still logs faults.
+    - `UndoWaitForPendingEditsAsync()` polls every 10 ms until the count is 0. P1.6 reuses it.
+    - `UndoBeginGroup(name)`, and `UndoEndGroupAfterPendingEdits()`, which posts at Background priority, waits for pending writes, then calls `EndGroup` and notes it in the timing log.
+  - **Callers:**
+    - `QuickPasteEntryPasteIntoDataControls`: "QuickPaste: <title>".
+    - `CopyPreviousValues_Click`: "Copy previous values".
+    - `MenuItemRestoreDefaultValuesAsync`: "Restore default values". Its direct writes now pass the name (`UpdateFileAsync(..., undoName)`, or `UpdateFiles(..., new UndoRequest(undoName))` in the Overview), so they're recorded into the group. Setting the control afterwards writes the same value again, which is then a no-op. This answers the P1.0 note about a possible second write: yes, it happens, and it's now harmless.
+  - **Checked in the app** (scratch copy; `setqp.py` writes a test QuickPaste item "Test QP" into the scratch database; script `p15check.ps1`):
+    - The QuickPaste (Species, Note0, Flag0) gave 1 step of 3 cells.
+    - Copy previous values gave 1 step of 2 cells (Species already matched).
+    - Restore defaults gave 1 step of 3 cells.
+    - Each group was recorded about 50 ms after its last write.
+    - Repeated writes of the same value showed as `recorded=False` (no-op), as intended.
 
 ### P1.6 Applying undo and redo
 - **What:** the apply sequence above: wait, check, write, update memory, refresh.

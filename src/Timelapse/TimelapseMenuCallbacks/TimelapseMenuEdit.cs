@@ -19,6 +19,7 @@ using Timelapse.Enums;
 using Timelapse.Extensions;
 using Timelapse.QuickPaste;
 using Timelapse.SearchingAndSorting;
+using Timelapse.Undo;
 using Timelapse.Util;
 using File = System.IO.File;
 
@@ -1237,6 +1238,11 @@ namespace Timelapse
         private async Task MenuItemRestoreDefaultValuesAsync()
         {
             long timingStart = UndoTiming.Start();
+
+            // All the fields restored are undone together as one step. Each write below is named so it is recorded (into the group);
+            // setting the control afterwards writes the same value again, which is then a no-op and isn't recorded.
+            const string undoName = "Restore default values";
+            bool isUndoGroup = DataHandler.UndoBeginGroup(undoName);
             // Retrieve the controls
             foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)
             {
@@ -1253,7 +1259,7 @@ namespace Timelapse
                     // Virtual grid mode: update all selected thumbnails
                     List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
                     if (selected.Count > 0)
-                        await DataHandler.FileDatabase.UpdateFiles(selected, control.DataLabel, imageDatabaseControl.DefaultValue);
+                        await DataHandler.FileDatabase.UpdateFiles(selected, control.DataLabel, imageDatabaseControl.DefaultValue, new UndoRequest(undoName));
                 }
                 else
                 {
@@ -1263,9 +1269,13 @@ namespace Timelapse
                         TracePrint.NullException(nameof(DataHandler.ImageCache.Current));
                         continue;
                     }
-                    await DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, control.DataLabel, imageDatabaseControl.DefaultValue);
+                    await DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, control.DataLabel, imageDatabaseControl.DefaultValue, undoName);
                 }
                 control.SetContentAndTooltip(imageDatabaseControl.DefaultValue);
+            }
+            if (isUndoGroup)
+            {
+                DataHandler.UndoEndGroupAfterPendingEdits();
             }
             UndoTiming.Stop(timingStart, "Restore defaults");
         }

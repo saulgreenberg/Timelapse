@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -46,6 +47,50 @@ namespace Timelapse.ControlsDataEntry
         private const int CopyToClipboardIndex = 4;
         private const int PasteFromClipboardIndex = 5;
         private bool disposed;
+
+        // The number of edit writes queued by UpdateRowsDependingOnThumbnailGridState that haven't finished yet
+        private int pendingEditWrites;
+        #endregion
+
+        #region Undo support: grouping actions, and waiting for queued edits
+        /// <summary>
+        /// Start collecting the edits of an action that sets several fields (e.g., a QuickPaste) into one undo step.
+        /// End it with UndoEndGroupAfterPendingEdits, only if this returned true.
+        /// </summary>
+        public bool UndoBeginGroup(string name)
+        {
+            return FileDatabase?.UndoHistory.BeginGroup(name) == true;
+        }
+
+        /// <summary>
+        /// End the undo group once the edits the action queued have been written. Setting a control queues its write
+        /// (see UpdateRowsDependingOnThumbnailGridState), so the writes usually happen after the action itself returns.
+        /// </summary>
+        public void UndoEndGroupAfterPendingEdits()
+        {
+            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
+            {
+                await UndoWaitForPendingEditsAsync();
+                if (FileDatabase == null)
+                {
+                    return;
+                }
+                bool recorded = FileDatabase.UndoHistory.EndGroup();
+                if (UndoTiming.IsEnabled)
+                {
+                    UndoTiming.Note($"Undo group recorded={recorded} -> history {FileDatabase.UndoHistory.UndoName ?? "empty"}", FileDatabase.UndoHistory.TotalCells);
+                }
+            }));
+        }
+
+        // Completes once no queued edit writes are pending
+        public async Task UndoWaitForPendingEditsAsync()
+        {
+            while (Volatile.Read(ref pendingEditWrites) > 0)
+            {
+                await Task.Delay(10);
+            }
+        }
         #endregion
 
         #region Callback Configuration
@@ -1468,10 +1513,18 @@ namespace Timelapse.ControlsDataEntry
             // current keystroke's undo unit has closed) rather than nested inside it. Send priority keeps
             // the write effectively immediate - ahead of any subsequent click/keystroke - so this doesn't
             // introduce a meaningful data-loss window.
+            // Count the write as pending until it completes, so undo can wait for queued edits (see UndoWaitForPendingEditsAsync)
+            Interlocked.Increment(ref pendingEditWrites);
             Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
                 UpdateRowsDependingOnThumbnailGridStateAsync(datalabel, content)
-                    .ContinueWith(t => Trace.WriteLine(t.Exception),
-                                  TaskContinuationOptions.OnlyOnFaulted)));
+                    .ContinueWith(t =>
+                    {
+                        Interlocked.Decrement(ref pendingEditWrites);
+                        if (t.IsFaulted)
+                        {
+                            Trace.WriteLine(t.Exception);
+                        }
+                    }, TaskScheduler.Default)));
         }
 
         public async Task UpdateRowsDependingOnThumbnailGridStateAsync(string datalabel, string content)

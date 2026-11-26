@@ -280,6 +280,9 @@ namespace Timelapse
 
             // Times only this method: the writes it triggers are deferred, and are timed separately as edits
             long timingStart = UndoTiming.Start();
+
+            // The fields set by this paste are undone together as one step
+            bool isUndoGroup = DataHandler.UndoBeginGroup($"QuickPaste: {quickPasteEntry.Title}");
             foreach (QuickPasteItem item in quickPasteEntry.Items)
             {
                 if (item.Use == false)
@@ -321,6 +324,10 @@ namespace Timelapse
                         break;
                     }
                 }
+            }
+            if (isUndoGroup)
+            {
+                DataHandler.UndoEndGroupAfterPendingEdits();
             }
             UndoTiming.Stop(timingStart, "QuickPaste");
         }
