@@ -122,8 +122,9 @@ namespace Timelapse.Database
 
         /// <summary>
         /// Set one property on all rows in the selected view to a given value
+        /// If undo is given, the update is recorded in the undo history (see UndoRequest).
         /// </summary>
-        public async Task UpdateFiles(ImageRow valueSource, DataEntryControl control)
+        public async Task UpdateFiles(ImageRow valueSource, DataEntryControl control, UndoRequest undo = null)
         {
             // We update the the files using the database format for dates (Time is the same across all of them)
             if (control is DataEntryDateTimeCustom dateTimeCustom)
@@ -131,7 +132,7 @@ namespace Timelapse.Database
                 if (dateTimeCustom.ContentControl.Value != null)
                 {
                     string dateTimeAsDatabaseString = DateTimeHandler.ToStringDatabaseDateTime((DateTime)dateTimeCustom.ContentControl.Value);
-                    await UpdateFiles(dateTimeAsDatabaseString, control.DataLabel, 0, CountAllCurrentlySelectedFiles - 1);
+                    await UpdateFiles(dateTimeAsDatabaseString, control.DataLabel, 0, CountAllCurrentlySelectedFiles - 1, undo);
                 }
             }
             else if (control is DataEntryDate date)
@@ -139,17 +140,17 @@ namespace Timelapse.Database
                 if (date.ContentControl.Value != null)
                 {
                     string dateAsDatabaseString = DateTimeHandler.ToStringDatabaseDate((DateTime)date.ContentControl.Value);
-                    await UpdateFiles(dateAsDatabaseString, control.DataLabel, 0, CountAllCurrentlySelectedFiles - 1);
+                    await UpdateFiles(dateAsDatabaseString, control.DataLabel, 0, CountAllCurrentlySelectedFiles - 1, undo);
                 }
             }
             // No need to do DataEntryTime as the database and display format are the same.
             else
             {
-                await UpdateFiles(valueSource, control.DataLabel);
+                await UpdateFiles(valueSource, control.DataLabel, undo);
             }
         }
 
-        public async Task UpdateFiles(ImageRow valueSource, DataEntryControl control, int from, int to)
+        public async Task UpdateFiles(ImageRow valueSource, DataEntryControl control, int from, int to, UndoRequest undo = null)
         {
             // We update the the files using the database format for dates (Time is the same across all of them)
             if (control is DataEntryDateTimeCustom dateTimeCustom)
@@ -157,7 +158,7 @@ namespace Timelapse.Database
                 if (dateTimeCustom.ContentControl.Value != null)
                 {
                     string dateTimeAsDatabaseString = DateTimeHandler.ToStringDatabaseDateTime((DateTime)dateTimeCustom.ContentControl.Value);
-                    await UpdateFiles(dateTimeAsDatabaseString, control.DataLabel, from, to);
+                    await UpdateFiles(dateTimeAsDatabaseString, control.DataLabel, from, to, undo);
                 }
             }
             else if (control is DataEntryDate date)
@@ -165,7 +166,7 @@ namespace Timelapse.Database
                 if (date.ContentControl.Value != null)
                 {
                     string dateAsDatabaseString = DateTimeHandler.ToStringDatabaseDate((DateTime)date.ContentControl.Value);
-                    await UpdateFiles(dateAsDatabaseString, control.DataLabel, from, to);
+                    await UpdateFiles(dateAsDatabaseString, control.DataLabel, from, to, undo);
                 }
             }
             else if (control is DataEntryTime time)
@@ -173,18 +174,18 @@ namespace Timelapse.Database
                 if (time.ContentControl.Value != null)
                 {
                     string timeString = DateTimeHandler.ToStringTime((DateTime)time.ContentControl.Value);
-                    await UpdateFiles(timeString, control.DataLabel, from, to);
+                    await UpdateFiles(timeString, control.DataLabel, from, to, undo);
                 }
             }
             else
             {
-                await UpdateFiles(valueSource, control.DataLabel, from, to);
+                await UpdateFiles(valueSource, control.DataLabel, from, to, undo);
             }
         }
 
-        public async Task UpdateFiles(ImageRow valueSource, string dataLabel)
+        public async Task UpdateFiles(ImageRow valueSource, string dataLabel, UndoRequest undo = null)
         {
-            await UpdateFiles(valueSource, dataLabel, 0, CountAllCurrentlySelectedFiles - 1);
+            await UpdateFiles(valueSource, dataLabel, 0, CountAllCurrentlySelectedFiles - 1, undo);
         }
 
 
@@ -257,14 +258,14 @@ namespace Timelapse.Database
         }
 
         // Given a range of selected files, update the field identified by dataLabel with the value from valueSource
-        public async Task UpdateFiles(ImageRow valueSource, string dataLabel, int fromIndex, int toIndex)
+        public async Task UpdateFiles(ImageRow valueSource, string dataLabel, int fromIndex, int toIndex, UndoRequest undo = null)
         {
             ThrowIf.IsNullArgument(valueSource, nameof(valueSource));
-            await UpdateFiles(valueSource.GetValueDatabaseString(dataLabel), dataLabel, fromIndex, toIndex);
+            await UpdateFiles(valueSource.GetValueDatabaseString(dataLabel), dataLabel, fromIndex, toIndex, undo);
         }
 
         // Given a range of selected files, update the field identified by dataLabel with the given value
-        public async Task UpdateFiles(string value, string dataLabel, int fromIndex, int toIndex)
+        public async Task UpdateFiles(string value, string dataLabel, int fromIndex, int toIndex, UndoRequest undo = null)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(fromIndex);
             if (toIndex < fromIndex || toIndex > CountAllCurrentlySelectedFiles - 1)
@@ -272,18 +273,18 @@ namespace Timelapse.Database
                 throw new ArgumentOutOfRangeException(nameof(toIndex));
             }
             int count = toIndex - fromIndex + 1;
-            await UpdateFilesCore(Enumerable.Range(fromIndex, count), count, dataLabel, value);
+            await UpdateFilesCore(Enumerable.Range(fromIndex, count), count, dataLabel, value, undo);
         }
 
         // Given a list of selected files, update the field identified by dataLabel with the given value
-        public async Task UpdateFiles(List<int> fileIndexes, string dataLabel, string value)
+        public async Task UpdateFiles(List<int> fileIndexes, string dataLabel, string value, UndoRequest undo = null)
         {
             ThrowIf.IsNullArgument(fileIndexes, nameof(fileIndexes));
             if (fileIndexes.Count == 0)
             {
                 return;
             }
-            await UpdateFilesCore(fileIndexes, fileIndexes.Count, dataLabel, value);
+            await UpdateFilesCore(fileIndexes, fileIndexes.Count, dataLabel, value, undo);
         }
 
         // The minimum file count required before the BusyCancelIndicator progress is shown
@@ -295,7 +296,9 @@ namespace Timelapse.Database
         // Performance note: the per-row cost is dominated by DataRow's internal record-versioning
         // machinery (proposed-record allocation + copy on every SetValueFromDatabaseString call);
         // this cannot be eliminated through the public DataRow API.
-        private async Task UpdateFilesCore(IEnumerable<int> fileIndexes, int count, string dataLabel, string value)
+        // If undo is given, each row's old value is captured in the same loop, and the update is recorded in the undo history
+        // once it has been saved. Capturing costs a small fraction of the loop (see UndoPlan.md, P1.1 and P1.4).
+        private async Task UpdateFilesCore(IEnumerable<int> fileIndexes, int count, string dataLabel, string value, UndoRequest undo = null)
         {
             // Serialize with UpdateFileAsync to prevent concurrent DataTable access.
             // Concurrent Task.Run calls both touching the DataTable can corrupt the UniqueConstraint's
@@ -330,6 +333,7 @@ namespace Timelapse.Database
                 // Run the in-memory update loop on a background thread so the UI and progress bar
                 // remain responsive.
                 long timingStart = UndoTiming.Start();
+                List<CellChange> undoChanges = undo != null && UndoHistory.IsRecordingEnabled ? new(count) : null;
                 List<long> listOfIDs = await Task.Run(() =>
                 {
                     List<long> ids = new(count);
@@ -343,6 +347,7 @@ namespace Timelapse.Database
                             i++;
                             continue;
                         }
+                        undoChanges?.Add(new(image.ID, dataLabel, image.GetValueDatabaseString(dataLabel), value));
                         image.SetValueFromDatabaseString(dataLabel, value);
                         ids.Add(image.ID);
                         i++;
@@ -388,11 +393,32 @@ namespace Timelapse.Database
                     result = await Task.Run(() => Database.Update(DBTables.FileData, Constant.DatabaseColumn.ID, listOfIDs, dataLabel, value, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs));
                 }
 
+                if (undoChanges != null)
+                {
+                    // Steps that may merge are keyed by the field and the exact set of files, so typing while the same files
+                    // are selected merges, but editing a different selection starts a new step
+                    string mergeKey = undo.MergeWithSameFiles ? $"{dataLabel}|{UndoFilesKey(listOfIDs)}" : null;
+                    UndoRecord(new(undo.Name, undoChanges, mergeKey));
+                }
                 bci?.Reset(false);
             }
             finally
             {
                 _fileTableWriteSemaphore.Release();
+            }
+        }
+
+        // A short key identifying a set of file IDs (their count and a 64-bit FNV-1a hash), for merging undo steps
+        private static string UndoFilesKey(List<long> ids)
+        {
+            unchecked
+            {
+                ulong hash = 14695981039346656037;
+                foreach (long id in ids)
+                {
+                    hash = (hash ^ (ulong)id) * 1099511628211;
+                }
+                return $"{ids.Count}:{hash:x16}";
             }
         }
         #endregion

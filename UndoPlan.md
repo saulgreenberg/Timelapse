@@ -16,9 +16,9 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | A | Analysis of all update operations | Done 2026-11-26 | — |
 | P1.0 | Timing instrumentation and baseline measurements | Done. Baseline recorded 2026-11-26 (see Baseline results) | a8e435b |
 | P1.1 | Undo model: steps, history, limits (no UI) | Done and tested 2026-11-26 | e82d3ec |
-| P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Done; checked in the app 2026-11-26 | |
-| P1.3 | Merging keystrokes and spins into one step | Done; checked in the app 2026-11-26 | |
-| P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Not started | |
+| P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Done; checked in the app 2026-11-26 | a138f10 |
+| P1.3 | Merging keystrokes and spins into one step | Done; checked in the app 2026-11-26 | a138f10 |
+| P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Done; checked and timed in the app 2026-11-26 | (next commit) |
 | P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Not started | |
 | P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Not started | |
 | P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Not started | |
@@ -264,6 +264,32 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
   - On a synthetic 500,000-row FileTable: time the loop with and without the capture, 10 runs each, comparing medians.
   - Correctness: copy to all, undo, then check that every row matches its original.
 - **Hand:** H3 and T3/T4.
+- **Done (2026-11-26):**
+  - **New `Undo/UndoRequest.cs`:** a record of `(Name, MergeWithSameFiles)`. The multi-file `UpdateFiles` overloads take an optional `UndoRequest` and pass it down to `UpdateFilesCore`. Without one, nothing is recorded, as before (e.g., Restore defaults in the Overview).
+  - **`UpdateFilesCore`:**
+    - When asked and recording is on, it adds a `CellChange` (old value from `GetValueDatabaseString`) inside the existing loop, just before `SetValueFromDatabaseString`.
+    - After a successful write it records the step.
+    - Mergeable steps get the key `dataLabel|<count>:<FNV-1a hash of the IDs>` (`UndoFilesKey`).
+  - **Callers (DataEntryHandler):**
+    - Overview edit: `"Edit <label> (<n> files)"`, or "1 file"; mergeable.
+    - `"Copy to all: <label>"`, `"Copy forward: <label>"` and `"Propagate from last value: <label>"`: never merge.
+    - Propagate-from-last afterwards sets the control, which writes the same value to the current file. That's a no-op, so nothing extra is recorded.
+  - **Sealing:** `TimelapseWindow.ThumbnailGridVirtualized_SelectionChanged` seals, so a new Overview selection starts a new step.
+  - **Checked in the app** (scratch 20-image copy; scripts `p14check.ps1`, `p14overview.ps1`):
+    - Copy to all recorded 19 cells (the first file already had the value, so it was correctly dropped as a no-op).
+    - Copy forward from file 3 recorded 17 cells.
+    - In the Overview, 4 files selected and Species set twice gave one 4-cell step (merged). Then 1 other file selected and Species set gave a new step.
+  - **Timed** (100,000-file copy; script `copyall100k.ps1`; same build with `TIMELAPSE_UNDO=1` and `0`):
+
+    | | Undo on | Undo off |
+    |---|---|---|
+    | In-memory loop (ms) | 993, 876, 896 | 972, 875, 865 |
+    | Median | 896 | 875 |
+
+    - That's about +2.4%, within the < 5% target and near run-to-run noise. The baseline was 898 ms.
+    - The database write is unchanged (about 240 ms).
+    - Private memory after three Copy to all runs (300,000 recorded cells): 469 MB on, 468 MB off. The expected ~10 MB doesn't show above noise.
+  - **Still to do:** the status-bar note when a step is too large to undo is in P1.7.
 
 ### P1.5 Grouped actions
 - **What:**

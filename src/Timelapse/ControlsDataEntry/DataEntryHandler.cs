@@ -533,7 +533,8 @@ namespace Timelapse.ControlsDataEntry
             Mouse.OverrideCursor = Cursors.Wait;
             //this.FileDatabase.UpdateFiles(valueSource, control.DataLabel, indexToCopyFrom + 1, currentRowIndex);
             long timingStart = UndoTiming.Start();
-            await FileDatabase.UpdateFiles(valueSource, control, indexToCopyFrom + 1, currentRowIndex);
+            await FileDatabase.UpdateFiles(valueSource, control, indexToCopyFrom + 1, currentRowIndex,
+                new UndoRequest($"Propagate from last value: {FileDatabase.UndoFieldLabel(control.DataLabel)}"));
             UndoTiming.Stop(timingStart, "Propagate from last value", filesAffected);
             control.SetContentAndTooltip(newContent);
             Mouse.OverrideCursor = null;
@@ -586,7 +587,7 @@ namespace Timelapse.ControlsDataEntry
             }
 
             long timingStart = UndoTiming.Start();
-            await FileDatabase.UpdateFiles(imageRow, control);
+            await FileDatabase.UpdateFiles(imageRow, control, new UndoRequest($"Copy to all: {FileDatabase.UndoFieldLabel(control.DataLabel)}"));
             UndoTiming.Stop(timingStart, "Copy to all", filesAffected);
             Mouse.OverrideCursor = null;
         }
@@ -640,7 +641,8 @@ namespace Timelapse.ControlsDataEntry
             Mouse.OverrideCursor = Cursors.Wait;
             int nextRowIndex = GetCurrentRowIndex() + 1;
             long timingStart = UndoTiming.Start();
-            await FileDatabase.UpdateFiles(imageRow, control, nextRowIndex, FileDatabase.CountAllCurrentlySelectedFiles - 1);
+            await FileDatabase.UpdateFiles(imageRow, control, nextRowIndex, FileDatabase.CountAllCurrentlySelectedFiles - 1,
+                new UndoRequest($"Copy forward: {FileDatabase.UndoFieldLabel(control.DataLabel)}"));
             UndoTiming.Stop(timingStart, "Propagate forward", imagesAffected);
             Mouse.OverrideCursor = null;
         }
@@ -1480,7 +1482,8 @@ namespace Timelapse.ControlsDataEntry
                 // Virtual grid mode: update all selected thumbnails
                 List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
                 if (selected.Count == 0) return;
-                await FileDatabase.UpdateFiles(selected, datalabel, content.Trim());
+                await FileDatabase.UpdateFiles(selected, datalabel, content.Trim(),
+                    new UndoRequest($"Edit {FileDatabase.UndoFieldLabel(datalabel)} ({selected.Count:N0} {(selected.Count == 1 ? "file" : "files")})", MergeWithSameFiles: true));
                 UndoTiming.Stop(timingStart, "Edit in Overview", selected.Count);
             }
             else

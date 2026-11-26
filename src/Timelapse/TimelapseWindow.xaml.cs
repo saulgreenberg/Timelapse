@@ -899,6 +899,8 @@ namespace Timelapse
         private void ThumbnailGridVirtualized_SelectionChanged(object sender, ThumbnailGridVirtualizedEventArgs e)
         {
             DataGridSelectionsTimer_Reset();
+            // Edits made after the selection changes start a new undo step
+            DataHandler?.FileDatabase?.UndoHistory.Seal();
         }
 
         // If the DataGrid is visible, refresh it so its selected rows match the selections in the Overview. 
