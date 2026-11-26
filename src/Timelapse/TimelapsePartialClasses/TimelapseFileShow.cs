@@ -37,6 +37,7 @@ namespace Timelapse
         // The argument specifies whether we should force the update
         public void FileShow(int fileIndex, bool forceUpdate)
         {
+            long timingStart = UndoTiming.Start();
             if (false == FileShowHelperPart1(fileIndex, forceUpdate, out bool newFileToDisplay, out ImageRow imageCacheCurrent))
             {
                 GlobalReferences.TimelapseState.IsNewSelection = false;
@@ -44,10 +45,12 @@ namespace Timelapse
             }
             BoundingBoxes bboxes = GetBoundingBoxesForCurrentFile(imageCacheCurrent.ID);
             FileShowHelperPart2(imageCacheCurrent, newFileToDisplay, bboxes, fileIndex);
+            UndoTiming.Stop(timingStart, "Show file");
         }
 
         private async Task FileShowAsync(int fileIndex, bool forceUpdate)
         {
+            long timingStart = UndoTiming.Start();
             if (false == FileShowHelperPart1(fileIndex, forceUpdate, out bool newFileToDisplay, out ImageRow imageCacheCurrent))
             {
                 GlobalReferences.TimelapseState.IsNewSelection = false;
@@ -55,6 +58,7 @@ namespace Timelapse
             }
             BoundingBoxes bboxes = await GetBoundingBoxesForCurrentFileAsync(imageCacheCurrent.ID);
             FileShowHelperPart2(imageCacheCurrent, newFileToDisplay, bboxes, fileIndex);
+            UndoTiming.Stop(timingStart, "Show file");
         }
         #endregion
 

@@ -1236,6 +1236,7 @@ namespace Timelapse
 
         private async Task MenuItemRestoreDefaultValuesAsync()
         {
+            long timingStart = UndoTiming.Start();
             // Retrieve the controls
             foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)
             {
@@ -1266,6 +1267,7 @@ namespace Timelapse
                 }
                 control.SetContentAndTooltip(imageDatabaseControl.DefaultValue);
             }
+            UndoTiming.Stop(timingStart, "Restore defaults");
         }
         #endregion
 

@@ -516,7 +516,9 @@ namespace Timelapse.ControlsDataEntry
             // Update the affected files. Note that we start on the row after the one with a value in it to the current row.
             Mouse.OverrideCursor = Cursors.Wait;
             //this.FileDatabase.UpdateFiles(valueSource, control.DataLabel, indexToCopyFrom + 1, currentRowIndex);
+            long timingStart = UndoTiming.Start();
             await FileDatabase.UpdateFiles(valueSource, control, indexToCopyFrom + 1, currentRowIndex);
+            UndoTiming.Stop(timingStart, "Propagate from last value", filesAffected);
             control.SetContentAndTooltip(newContent);
             Mouse.OverrideCursor = null;
         }
@@ -567,7 +569,9 @@ namespace Timelapse.ControlsDataEntry
                 return;
             }
 
+            long timingStart = UndoTiming.Start();
             await FileDatabase.UpdateFiles(imageRow, control);
+            UndoTiming.Stop(timingStart, "Copy to all", filesAffected);
             Mouse.OverrideCursor = null;
         }
 
@@ -619,7 +623,9 @@ namespace Timelapse.ControlsDataEntry
             // Update the files from the next row (as we are copying from the current row) to the end.
             Mouse.OverrideCursor = Cursors.Wait;
             int nextRowIndex = GetCurrentRowIndex() + 1;
+            long timingStart = UndoTiming.Start();
             await FileDatabase.UpdateFiles(imageRow, control, nextRowIndex, FileDatabase.CountAllCurrentlySelectedFiles - 1);
+            UndoTiming.Stop(timingStart, "Propagate forward", imagesAffected);
             Mouse.OverrideCursor = null;
         }
 
@@ -1070,11 +1076,13 @@ namespace Timelapse.ControlsDataEntry
             {
                 return;
             }
+            long timingStart = UndoTiming.Start();
             ImageCache.Current.SetDateTime(dateTime);
             dateTimePicker.ToolTip = DateTimeHandler.ToStringDisplayDateTime(dateTime);
 
             List<ColumnTuplesWithWhere> imageToUpdate = [ImageCache.Current.GetDateTimeColumnTuples()];
             FileDatabase.UpdateFiles(imageToUpdate);
+            UndoTiming.Stop(timingStart, "Date/time edit");
         }
 
         // When the text in a particular note box changes, update the particular note field(s) in the database
@@ -1442,18 +1450,21 @@ namespace Timelapse.ControlsDataEntry
 
         public async Task UpdateRowsDependingOnThumbnailGridStateAsync(string datalabel, string content)
         {
+            long timingStart = UndoTiming.Start();
             if (MarkableCanvas?.IsThumbnailGridVirtualizedVisible == true)
             {
                 // Virtual grid mode: update all selected thumbnails
                 List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
                 if (selected.Count == 0) return;
                 await FileDatabase.UpdateFiles(selected, datalabel, content.Trim());
+                UndoTiming.Stop(timingStart, "Edit in Overview", selected.Count);
             }
             else
             {
                 // Single image view: update the database for the current row
                 if (ImageCache?.Current == null) return;
                 await FileDatabase.UpdateFileAsync(ImageCache.Current.ID, datalabel, content);
+                UndoTiming.Stop(timingStart, "Edit");
             }
         }
         #endregion

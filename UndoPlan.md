@@ -1,0 +1,339 @@
+# Undo/Redo plan for Timelapse
+
+A working plan for adding undo and redo of database edits. Keep it up to date: it is how a new session picks up where the last one stopped.
+
+- **Folder:** all work is in `D:\@Timelapse\Timelapse-2.5.3.1UndoTest`, branch `develop`. It started at commit `202893a`.
+- **Standing rules:**
+  - Commit only when Saul asks. Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, and checkpoint commits start with "Checkpoint:".
+  - Don't change version numbers.
+  - Saul builds and checks dialogs himself. When building while Visual Studio is open, build into a separate output folder.
+- **How to resume:** read the Status table, then the step marked *In progress*, then the Session log at the end.
+
+## Status
+
+| Step | What | Status | Commit |
+|---|---|---|---|
+| A | Analysis of all update operations | Done 2026-11-26 | — |
+| P1.0 | Timing instrumentation and baseline measurements | Instrumentation done and checked; awaiting commit and Saul's baseline run | |
+| P1.1 | Undo model: steps, history, limits (no UI) | Not started | |
+| P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Not started | |
+| P1.3 | Merging keystrokes and spins into one step | Not started | |
+| P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Not started | |
+| P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Not started | |
+| P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Not started | |
+| P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Not started | |
+| P1.8 | Clearing the history after operations that aren't recorded | Not started | |
+| P1.9 | After-timing, hand tests, cleanup of temporary switches | Not started | |
+| P1.5x | Phase 1.5: bulk dialogs, CSV import, date corrections | Later | |
+| P2 | Markers, folder metadata, duplicate records | Later | |
+| S | Snapshots for merges, imports, deletions | Later, separate feature | |
+
+## Goals and limits
+
+- Users can undo and redo their recent **data-field edits**, using Edit → Undo/Redo or Ctrl+Z / Ctrl+Y.
+- **Performance comes first.** Keeping undo available must not noticeably slow down routine work: typing, choosing values, navigating, the Overview, copy/propagate, or loading. The cost of *performing* an undo matters less. See [Timing tests](#timing-tests).
+- The history lives in memory for the current session only. There are no database schema changes, so older Timelapse versions are unaffected.
+- A partial facility is fine. Operations that aren't recorded clear the history, so an undo can never apply stale values.
+
+## Summary of the analysis
+
+How Timelapse writes data:
+- **Single-file edits** go from the data entry controls through `DataEntryHandler.UpdateRowsDependingOnThumbnailGridState`, which is deferred with `Dispatcher.BeginInvoke(Send)`, to `FileDatabase.UpdateFileAsync`. In the Overview, they go to `UpdateFiles(List<int>, …)` and then `UpdateFilesCore`. Text controls write on **every keystroke**.
+- **Date/time pickers** in the single view go through `DataEntryHandler.DateTimeUpdate`, which calls `ImageCache.Current.SetDateTime` and then `UpdateFiles(List<ColumnTuplesWithWhere>)`.
+- **Copy to all and Propagate** go through `UpdateFiles(ImageRow/string, …, from, to)` to `UpdateFilesCore`. That runs the in-memory loop on a background thread, then one `Database.Update(… listOfIDs …)`.
+- **Bulk dialogs and CSV import** build a list and call `UpdateFiles(List<ColumnTuplesWithWhere>, …)`, then the menu handler calls `FilesSelectAndShowAsync` (a full reselect).
+- **Not user edits, never recorded:**
+  - `DataRowExtensions.cs:65` calls `UpdateFile` to repair a date automatically.
+  - The marker code (`TimelapseMarkingAndCounting.cs:66, 144`) calls `UpdateFileAsync` to set counters to match markers.
+  - These are why recording is opt-in at user-action call sites, not automatic in `FileDatabaseUpdate.cs`.
+- **Safety facts:**
+  - `Database.Update(list)` runs in one transaction (`ExecuteNonQueryWithRollback`).
+  - `FileShow` sets `IsProgrammaticControlUpdate`, so redrawing controls doesn't write again.
+  - `FileTable.Find(id)` is a primary-key lookup.
+  - File IDs change only when an image set is opened (`ResetIDsAndVacuum` for very large IDs) and after a merge check-in.
+
+Decisions by operation:
+
+| Operation | Decision |
+|---|---|
+| Single-file edits, Overview edits, Copy to all, Propagate, QuickPaste, Copy previous, Restore defaults | **Phase 1** |
+| Bulk dialogs (populate metadata, dates, episodes, GUIDs, dark, CamtrapDP, recognition fields), CSV import, date corrections | Phase 1.5. They share one write method. Old values must be read from the database, as rows may be outside the selection |
+| Counter markers, folder metadata, duplicate record and extract frame | Phase 2 |
+| Deleting files or data, Folder editor, Find missing files/folders | Not recorded. Clears the history |
+| Merge, check-in/out, recognition import or deletion, add images, template changes, ID reset, rename database, SQLite console | Not recorded. Clears the history. A database snapshot is a possible separate feature |
+
+## Phase 1 design
+
+### Data model (new file `src/Timelapse/Undo/UndoHistory.cs`, no WPF dependencies)
+- **`CellChange`**: `long Id`, `string DataLabel`, `string OldValue`, `string NewValue`, all as database strings.
+- **`UndoStep`**:
+  - `string Name`, e.g. "Typing in Species" or "Copy to all: Species".
+  - The list of `CellChange`s.
+  - A merge key (data label plus target IDs) and `IsSealed`.
+  - Bulk steps where every cell gets the same new value store that value once, to save memory.
+- **`UndoHistory`**:
+  - Holds the undo and redo stacks.
+  - `Record(step)`, `Seal()`, `Clear(reason)`, `CanUndo`/`CanRedo`, and `PeekUndoName`/`PeekRedoName`.
+  - A new recording clears the redo stack.
+  - **Limits:** 100 steps and 2,000,000 cells in total. The oldest steps are dropped beyond that. A single step over the cell limit isn't recorded, and the history is cleared, with a status-bar note that it can't be undone.
+  - Thread-safe (a lock), as `UpdateFilesCore` runs partly on a background thread.
+- **Ownership:** one history per open image set, held by `FileDatabase`. Closing or opening an image set then clears it automatically.
+- **Temporary switches** (removed or made debug-only in P1.9):
+  - `TIMELAPSE_UNDO=0` turns off recording, for A/B timing in the same build.
+  - `TIMELAPSE_UNDO_TIMING=1` writes timing lines to `%TEMP%\TimelapseUndoTiming.csv`.
+
+### Recording rules
+- **Record only after the database write succeeds.** If the retry dialog is abandoned, record nothing.
+- **Skip no-op changes** where the old value equals the new one. Choice controls fire `SelectionConfirmed` even when the same item is chosen again.
+- **Capture old values from memory** (`ImageRow.GetValueDatabaseString`) before they're overwritten. For `UpdateFilesCore`, capture them inside the existing loop via an optional parameter, so there's no second pass over the rows.
+- **Date pickers:** capture `ImageCache.Current` DateTime before `SetDateTime`.
+
+### Applying undo/redo
+1. Wait until any queued or in-flight edits have finished. A pending-write counter, incremented at the deferred call and decremented after the write, prevents racing with a keystroke still in the queue. Then take `_fileTableWriteSemaphore`.
+2. **Check that nothing changed in between.** Every cell must currently hold the step's `NewValue` (its `OldValue` for redo). Read rows in memory from `FileTable.Find`, and others with one `SELECT ID, <columns> … WHERE ID IN (…)`. If anything differs, don't apply, clear the history, and say why.
+3. Write all cells with one `Database.Update(DBTables.FileData, List<ColumnTuplesWithWhere>)`, which is one transaction.
+4. Update in-memory rows found by `FileTable.Find(id)`. Rows outside the selection need nothing.
+5. **Refresh only what's visible:**
+   - In the single view, call `FileShow(currentRow, true)`. If the step changed exactly one file that's in the selection but not shown, navigate to it first, so the user sees what changed.
+   - In the Overview, refresh the data entry panel's common values. Thumbnails don't show field values.
+6. Rows that no longer match the selection stay until the next reselect, the same as after a normal edit.
+
+## Phase 1 steps
+
+Each step lists its risk, rechecked against the code, and its tests. "Auto" tests are ones I can run. "Hand" tests are for Saul in the running app.
+
+### P1.0 Timing instrumentation and baseline (no behavior change)
+- **What:**
+  - Add a small `UndoTiming` helper that does nothing unless `TIMELAPSE_UNDO_TIMING=1`.
+  - Wrap these paths with stopwatches:
+    - `UpdateRowsDependingOnThumbnailGridStateAsync` (per edit),
+    - `DateTimeUpdate`,
+    - `UpdateFilesCore`, split into the in-memory loop and the database write,
+    - `MenuItemCopyCurrentValueToAllAsync`, both Propagate handlers, QuickPaste paste, Copy previous values, Restore defaults,
+    - `FileShow` (navigation),
+    - `FilesSelectAndShowAsync`.
+  - Each line records time, operation, file count, milliseconds, and process private memory.
+  - Commit it as a separate checkpoint, so before and after builds have identical instrumentation.
+- **Risk: Low.** It has no effect unless the variable is set. The only risk is accidentally changing behavior inside a handler, which careful review guards against.
+- **Auto:** build; with the variable unset, nothing is written; with it set, the CSV gets rows. Check the variable is read once, not per call.
+- **Hand:** run the [Baseline timing script](#timing-tests).
+- **Done (2026-11-26):**
+  - **New file:** `src/Timelapse/DebuggingSupport/UndoTiming.cs`.
+    - `UndoTiming.Start()` returns 0 and `Stop()` returns immediately unless `TIMELAPSE_UNDO_TIMING=1`. The variable is read once.
+    - Lines are queued and written by a background thread to `%TEMP%\TimelapseUndoTiming.csv`, with the columns Time, Run, Operation, Files, Milliseconds, ManagedMB.
+    - The Run column is `baseline`, or `undo=<value>` when `TIMELAPSE_UNDO` is set.
+  - **Operations timed:**
+
+    | Operation name | Where |
+    |---|---|
+    | `Edit`, `Edit in Overview` | `DataEntryHandler.UpdateRowsDependingOnThumbnailGridStateAsync` |
+    | `Date/time edit` | `DataEntryHandler.DateTimeUpdate` |
+    | `Copy to all`, `Propagate forward`, `Propagate from last value` | `DataEntryHandler`, around the update only (not the dialogs) |
+    | `UpdateFilesCore in-memory loop`, `UpdateFilesCore database write` | `FileDatabaseUpdate.cs`, first attempt only |
+    | `QuickPaste`, `Copy previous values` | These time only the setting of the controls; their deferred writes appear as separate `Edit` lines |
+    | `Restore defaults` | `TimelapseMenuEdit.cs` |
+    | `Show file` | `FileShow(int, bool)` and `FileShowAsync` |
+    | `Select and show files` | `FilesSelectAndShowAsync(long, …)`, whose body was moved unchanged into `FilesSelectAndShowTimedAsync` so it could be timed despite its many returns |
+
+  - **Checked:**
+    - A Release build of a scratch copy succeeded with 0 warnings.
+    - A run with the variable unset wrote no file.
+    - A run with it set, on a 20-image scratch copy, logged `Show file` (247 ms) and `Select and show files` (305 ms, 20 files).
+    - The process closed normally.
+    - The edit timings weren't exercised automatically; the baseline run will show them.
+  - **Noticed for P1.5:** `MenuItemRestoreDefaultValuesAsync` writes each field with `UpdateFileAsync`/`UpdateFiles` and then calls `SetContentAndTooltip`, which may trigger a second write through the control's change event. Check this before grouping.
+
+### P1.1 Undo model
+- **What:** the `CellChange`, `UndoStep` and `UndoHistory` classes above, with no callers yet.
+- **Risk: Low.** It's new code that nothing uses yet.
+- **Auto (scratch test harness referencing the built Timelapse assembly):**
+  - record, undo and redo order,
+  - a new record clears redo,
+  - merging, sealing,
+  - the step and cell limits drop the oldest; an oversized step clears the history,
+  - same-value compression,
+  - recording from several threads at once,
+  - memory per 1 million recorded cells, both identical and distinct values.
+
+### P1.2 Record single-file edits
+- **What:**
+  - In `UpdateRowsDependingOnThumbnailGridStateAsync`, single view: capture the current row's old value, and after `UpdateFileAsync` succeeds, record a step.
+  - In `DateTimeUpdate`: capture the DateTime before `SetDateTime`.
+  - `UpdateFileAsync` gains a success result (it currently returns nothing when the retry is abandoned).
+- **Risk: Medium.**
+  - **Old values must be correct.** For example, `MultiLineControl_TextHasChanged` calls `SetContentAndTooltip` before the update. That's fine, since the control isn't the row, but each control type gets checked.
+  - **Writes are deferred** via `BeginInvoke`, so the old value must be read when the write runs, not when the event fires. Otherwise two fast keystrokes would both see the same old value. Merging (P1.3) hides this, but the design must still be right.
+  - **Counters edited by typing** are recorded; counters changed by markers aren't. Undoing a typed counter value after markers changed it fails the step-2 check and refuses, which is safe.
+- **Auto:** harness tests on a **copy** of a test `.ddb`: write, record, undo, then confirm the database and the in-memory row both hold the original value, for each column type (text, choice, flag, integer, decimal, date, datetime).
+- **Hand:** see H1 in the [hand test script](#hand-test-script).
+
+### P1.3 Merge keystrokes and spins
+- **What:** consecutive edits to the same field of the same target merge into the open step. The step keeps the first old value and the latest new value. A step is sealed by:
+  - a different field or target,
+  - navigating to another file,
+  - an Overview selection change,
+  - the data entry control losing keyboard focus,
+  - any other recorded action,
+  - undo or redo.
+- **Risk: Medium.** This decides how undo *feels*. Sealing too early means undoing one letter at a time. Sealing too late means one undo removes more than expected. The focus-loss hook must be attached for every control type, including the multiline popup editor.
+- **Auto:** harness simulation of sequences: typing, field change, navigation, refocus.
+- **Hand:** H2.
+
+### P1.4 Record multi-file edits
+- **What:**
+  - `UpdateFilesCore` gains an optional `List<CellChange>` sink, filled inside the existing loop. That covers Overview edits to selected files, Copy to all, Propagate forward, and Propagate from last value.
+  - The callers name the step and record it after a successful write.
+  - Overview typing merges like single-file typing, keyed by the selected ID set.
+- **Risk: Medium.**
+  - **Speed:** the capture runs once per row in the loop that already does `SetValueFromDatabaseString`. That call dominates the loop's cost (a DataRow proposed-record copy), so one extra read should add a few percent. P1.0 timing will confirm.
+  - **Memory:** a 2-million-file Copy to all is the limit case. Old values held as references to existing strings cost about 30–40 bytes per cell.
+  - **Thread safety:** the sink is local to the call, so there's no shared state.
+- **Auto:**
+  - On a synthetic 500,000-row FileTable: time the loop with and without the capture, 10 runs each, comparing medians.
+  - Correctness: copy to all, undo, then check that every row matches its original.
+- **Hand:** H3 and T3/T4.
+
+### P1.5 Grouped actions
+- **What:**
+  - `UndoHistory.BeginGroup(name)` collects the steps recorded by QuickPaste, Copy previous values, and Restore defaults into one step.
+  - **Catch:** these set controls, whose writes are deferred via `BeginInvoke(Send)`, so the writes run *after* the calling method returns. The group must close after the queued writes, using the pending-write counter: it closes when the count reaches zero, or on a later `BeginInvoke` at `Background` priority.
+- **Risk: Medium–High.** If the group closes too early, an action splits into several undo steps. That's annoying but not harmful. The bigger risk is copy previous values in the Overview or other paths I haven't traced, which this step will check one by one.
+- **Auto:** harness test of a group with deferred recordings.
+- **Hand:** H4.
+
+### P1.6 Applying undo and redo
+- **What:** the apply sequence above: wait, check, write, update memory, refresh.
+- **Risk: High.** This is the only step that writes data the user didn't directly type. Safeguards:
+  - the check-before-apply (step 2),
+  - a single transaction,
+  - the semaphore,
+  - refusing (and clearing the history) on any mismatch.
+  
+  If the check is ever wrong, the result is a refused undo, not corrupted data.
+- **Auto:**
+  - On a copy of a test `.ddb`, run random sequences of recorded edits, undos and redos (1,000 operations). After each, compare the database with a simple model of the expected values.
+  - Mismatch test: change a cell directly, then confirm undo refuses.
+- **Hand:** H5 and H6.
+
+### P1.7 Menu and shortcuts
+- **What:**
+  - Add Edit → **Undo [name]** and **Redo [name]** at the top of the Edit menu. They're enabled in `Edit_SubmenuOpening`, and disabled when empty or while the busy indicator shows.
+  - Add Ctrl+Z, plus Ctrl+Y and Ctrl+Shift+Z, in `TimelapseKeyboardShortcuts.cs`.
+  - **Focus rule:** if keyboard focus is in a text box that has its own undo available (`TextBox.CanUndo`), let WPF handle Ctrl+Z. Otherwise Timelapse undoes.
+- **When there's nothing to undo or redo** (Saul, 2026-11-26):
+  - Undo and Redo are greyed out in the Edit menu. That includes after an operation that isn't undoable, since it clears the history (P1.8).
+  - If the user presses Ctrl+Z (or Ctrl+Y / Ctrl+Shift+Z) anyway, show a brief notification attached to the cursor: **"Operation is not undoable"**. Use the existing `ToastNotifier.ShowInformationByCursor(message)` (`Util/ModernNotifications.cs`, held by `TimelapseWindow.ToastNotifier`; it closes after 3 seconds by default).
+  - Use the same notification when an undo is refused by the check-before-apply (P1.6), with a fuller explanation in the status bar.
+- **Risk: Medium.** Possible key conflicts with existing shortcuts (Ctrl+D is already duplicate, and Ctrl+Z, Y and Shift+Z are currently free). Also the focus rule inside the toolkit's controls, such as the IntegerUpDown text part and the combo boxes.
+- **Auto:** build and check the shortcut table for clashes.
+- **Hand:** H7.
+
+### P1.8 Clear the history after operations that aren't recorded
+- **What:** call `UndoHistory.Clear(reason)` when each of these finishes:
+  - Opening or closing an image set (automatic through ownership), adding images.
+  - Merge, check-in/out, recognition import, deleting old recognitions.
+  - Deleting files or data, Folder editor, Find missing file/folder, check and correct folders.
+  - Every bulk dialog and the date corrections, until Phase 1.5 records them.
+  - CSV import, CamtrapDP populate, template change, the SQLite console (when it closes), renaming the database.
+- **Risk: Medium.** Missing a site leaves stale steps, but the check-before-apply catches those and refuses. To find every site, list all callers of `UpdateFiles(List<…>)`, `ExecuteNonQueryWithRollback`, `Insert`, `DeleteFilesAndMarkers` and `UpdateRelativePathByReplacingPrefix`, and confirm each one either records or clears.
+- **Auto:** a grep checklist recorded in this file. Harness: a stale step is refused after a direct database change.
+- **Hand:** H8.
+
+### P1.9 After-timing, hand tests, cleanup
+- **What:**
+  - Run the timing script again with undo on (`TIMELAPSE_UNDO=1`) and off (`=0`), and compare with the P1.0 baseline.
+  - Final test: repeat T3, T4 and T8 on a copy of a 1,000,000-file set, with undo on and off.
+  - Ask Saul again whether the 100-step and 2-million-cell limits should be lowered, given the measured memory.
+  - Run every hand test.
+  - Remove the switches or make them debug-only, and update this file.
+- **Risk: Low.**
+
+## Timing tests
+
+The aim is to show that **having undo available** costs nothing noticeable in routine work. The cost of performing an undo isn't measured here.
+
+**Method:**
+- The same build is run three ways: baseline (P1.0 build), undo on, and undo off.
+- Set `TIMELAPSE_UNDO_TIMING=1` and read `%TEMP%\TimelapseUndoTiming.csv`.
+- Compare **medians** of at least 20 repetitions, taking the first repetition separately (cold cache).
+- Use a Release build, close other heavy programs, and run each test on the same image set.
+
+**Thresholds** (worse than these means fixing or rethinking before continuing):
+
+| Measure | Allowed added cost with undo on |
+|---|---|
+| Per-keystroke or per-choice edit, single view (T1) | < 0.2 ms median, and no change you can feel |
+| Overview edit of 100 selected files (T2) | < 5% |
+| Copy to all / Propagate, 10,000 files (T3) and the largest set available (T4) | < 5% of the in-memory loop, < 2% end to end |
+| Date picker edit (T5) | < 0.2 ms |
+| Navigation, file to file (T6) | No measurable change |
+| QuickPaste / Copy previous / Restore defaults (T7) | < 1 ms per action |
+| Loading and reselecting (T8) | No change (control test: undo doesn't touch these) |
+| Memory after T4 | ≤ 40 bytes per recorded cell, released when the image set closes |
+
+**Automated micro-benchmarks** (I run these): the P1.1 harness timings, and the P1.4 loop with and without capture on 500,000 synthetic rows.
+
+**Timing script (Saul, in the running app):**
+1. Copy a large test image set (100,000+ files if available) and use only the copy.
+2. Open a Command Prompt and run:
+   ```
+   set TIMELAPSE_UNDO_TIMING=1
+   set TIMELAPSE_UNDO=1
+   "<path to the built Timelapse.exe>"
+   ```
+   For the undo-off runs, use `TIMELAPSE_UNDO=0`. For the baseline, run the P1.0 build.
+3. **T1:** in the single view, type a 20-letter word in a Note field, choose 20 different values in a Choice field, and click a Flag 20 times.
+4. **T2:** in the Overview, select 100 files and set a Choice field 20 times.
+5. **T3:** select about 10,000 files, then use Copy to all on a Note field 5 times with different values. Do Propagate forward 5 times from the first file.
+6. **T4:** select all files, then use Copy to all 3 times. Note the process memory in Task Manager before and after.
+7. **T5:** change the date/time with the date picker 20 times.
+8. **T6:** hold the right arrow key to move through 200 files.
+9. **T7:** QuickPaste 20 times, Copy previous values 20 times, and Restore defaults 20 times.
+10. **T8:** reselect all files 5 times (Select → Reselect).
+11. Close Timelapse and send me the CSV, or tell me where it is. I'll compare the three runs and add the results below.
+
+## Hand test script
+
+Use a **copy** of a test image set. Each test also needs: no error dialogs, and the values still correct after closing and reopening the image set.
+
+- **H1, single-file edits:** in each field type (Note, Choice, MultiChoice, Flag, Counter typed, Integer, Decimal, Date, Time, DateTime), change the value, then Ctrl+Z. It should return to the previous value, and Ctrl+Y should restore it. Check both on screen and after reopening.
+- **H2, merging:**
+  - Type "Moose" in a Note field and press Ctrl+Z once: the whole word goes, not one letter.
+  - Type in two fields, then Ctrl+Z twice: both are undone, in reverse order.
+  - Spin a counter up 5 times, then Ctrl+Z once: it returns to the original.
+- **H3, multi-file:**
+  - In the Overview, set Species on 10 selected files, then undo: all 10 return to their *own* previous values.
+  - Do the same with Copy to all and both Propagates.
+- **H4, groups:** QuickPaste a 4-field item, then Ctrl+Z once: all 4 fields revert. Do the same for Copy previous values and Restore defaults.
+- **H5, navigation:** edit file 5, go to file 50, then Ctrl+Z. Timelapse returns to file 5, showing the reverted value.
+- **H6, refusal:** edit a field, change the same cell with the SQLite console, then Ctrl+Z. It should refuse with a message and clear the history, with no data changed.
+- **H7, keys and menu:**
+  - The Edit menu shows "Undo Typing in Species" and similar, disabled when there's nothing to undo.
+  - While typing in a text box, Ctrl+Z first undoes the text inside the box, as in any Windows text box.
+  - Ctrl+Z doesn't trigger any other shortcut.
+- **H8, clearing:**
+  - After a recognition import, delete, folder edit, merge, CSV import or bulk dialog, Undo and Redo are greyed out in the Edit menu.
+  - Pressing Ctrl+Z or Ctrl+Y then shows "Operation is not undoable" briefly beside the cursor, and nothing changes.
+- **H9, limits:** Copy to all on more than 2,000,000 cells (or a temporarily lowered limit) says it can't be undone, and the history is cleared.
+- **H10, markers:** place a marker (the counter goes up), then Ctrl+Z. It undoes the previous *typed* edit, not the marker. The counter stays correct.
+
+## Questions for Saul
+
+**Answered 2026-11-26:**
+1. **Limits:** 100 steps and 2 million cells are "likely at the very high end". Keep them for now, but **ask Saul again after the P1.9 timing and memory results.**
+2. **Oversized operations:** a status-bar note afterwards is enough. No change to the confirmation dialogs.
+3. **Test set size:** 100,000 files for the timing tests (T1–T8). **Final test at 1,000,000 files**, the upper end of Timelapse's performance, as part of P1.9. Use copies only; the location of the sets is still to be given.
+4. **Undo after navigating:** option A. When an undo or redo changes exactly one file that's in the selection but not shown, Timelapse navigates to that file first, so the change is visible (as in the P1.6 design). Multi-file steps are undone in place, with a status-bar note.
+5. **Empty history:** yes, Ctrl+Z with nothing to undo (including before any edit) shows "Operation is not undoable".
+
+**Still open:** none.
+
+## Session log
+
+- **2026-11-26:**
+  - Analysis done.
+  - Plan written.
+  - Saul's rule added to P1.7: Undo/Redo greyed out when unavailable, and the shortcuts show "Operation is not undoable" beside the cursor through the existing `ToastNotifier.ShowInformationByCursor`.
+  - Saul answered all five questions (recorded under Questions). For question 4 he chose A: go back to the changed file.
+  - Saul said "Start P1.0". The instrumentation was added, built and checked (details under P1.0). It's uncommitted, pending Saul's OK.
+  - **Next:** commit P1.0 as a checkpoint if Saul agrees. Then Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.

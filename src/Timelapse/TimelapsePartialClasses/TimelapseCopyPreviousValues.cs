@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using Timelapse.ControlsDataEntry;
+using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Util;
 
@@ -31,10 +32,13 @@ namespace Timelapse
         // copy the data values from the previous control to the current one
         private void CopyPreviousValues_Click()
         {
+            // Times only the pasting: the writes it triggers are deferred, and are timed separately as edits
+            long timingStart = UndoTiming.Start();
             if (TryCopyPreviousValuesPasteValues() == false)
             {
                 return;
             }
+            UndoTiming.Stop(timingStart, "Copy previous values");
 
             bool isMouseOver = CopyPreviousValuesButton.IsMouseOver;
             foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)

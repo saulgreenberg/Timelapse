@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using Timelapse.ControlsDataEntry;
+using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Extensions;
 using Timelapse.QuickPaste;
@@ -277,6 +278,8 @@ namespace Timelapse
                 return; // This shouldn't happen, but just in case...
             }
 
+            // Times only this method: the writes it triggers are deferred, and are timed separately as edits
+            long timingStart = UndoTiming.Start();
             foreach (QuickPasteItem item in quickPasteEntry.Items)
             {
                 if (item.Use == false)
@@ -319,6 +322,7 @@ namespace Timelapse
                     }
                 }
             }
+            UndoTiming.Stop(timingStart, "QuickPaste");
         }
         #endregion
 

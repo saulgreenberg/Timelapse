@@ -314,6 +314,7 @@ namespace Timelapse.Database
 
                 // Run the in-memory update loop on a background thread so the UI and progress bar
                 // remain responsive.
+                long timingStart = UndoTiming.Start();
                 List<long> listOfIDs = await Task.Run(() =>
                 {
                     List<long> ids = new(count);
@@ -338,6 +339,7 @@ namespace Timelapse.Database
                     }
                     return ids;
                 });
+                UndoTiming.Stop(timingStart, "UpdateFilesCore in-memory loop", count);
 
                 // Update bci directly — we're on the UI thread here, so direct assignment renders
                 // immediately once the await below yields back to the dispatcher.
@@ -346,11 +348,13 @@ namespace Timelapse.Database
                 // Wrapping Database.Update in Task.Run serves two purposes:
                 // 1. The await yields to the dispatcher, allowing the message above to render.
                 // 2. The database update itself no longer blocks the UI thread.
+                timingStart = UndoTiming.Start();
                 SqlOperationResult result = await Task.Run(() =>
                 {
                     CreateBackupIfNeeded();
                     return Database.Update(DBTables.FileData, Constant.DatabaseColumn.ID, listOfIDs, dataLabel, value, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
                 });
+                UndoTiming.Stop(timingStart, "UpdateFilesCore database write", count);
                 // Database.Update already retried automatically (extended background budget) before
                 // reporting failure. Keep offering Retry/Restart/Shut Down for as long as it keeps
                 // failing - no separate fatal dialog is needed here.
