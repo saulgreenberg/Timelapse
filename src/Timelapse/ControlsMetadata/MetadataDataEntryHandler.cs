@@ -725,6 +725,8 @@ namespace Timelapse.ControlsMetadata
             columnToUpdate.SetWhere(new ColumnTuple(DatabaseColumn.FolderDataPath, control.ParentPanel.SubPath));
 
 
+            // Folder data edits aren't undoable, so earlier edits can no longer be undone either
+            FileDatabase.UndoHistory.Clear("Folder data was changed");
             SqlOperationResult updateResult = FileDatabase.Database.Update(tableName, columnToUpdate);
             if (!updateResult.Success)
             {

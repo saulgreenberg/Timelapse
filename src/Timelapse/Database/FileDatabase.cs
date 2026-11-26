@@ -1043,6 +1043,8 @@ namespace Timelapse.Database
 
             List<string> insertCommands = ComposeAddFilesCommands(files, onFileAdded);
 
+            // Adding files (including duplicating a record) isn't undoable, so earlier edits can no longer be undone either
+            UndoHistory.Clear("Files were added");
             // Execute all batches in one transaction — one fsync regardless of image count.
             CreateBackupIfNeeded();
             SqlOperationResult addFilesResult = Database.ExecuteNonQueryWithRollback(insertCommands);
@@ -1569,6 +1571,8 @@ namespace Timelapse.Database
             {
                 idClauses.Add(DatabaseColumn.ID + Sql.Equal + fileID);
             }
+            // Deleting isn't undoable, so earlier edits can no longer be undone either
+            UndoHistory.Clear("Files were deleted");
             // Delete FileData and Markers rows in one transaction so both succeed or both fail
             CreateBackupIfNeeded();
             List<string> deleteStatements = [];
@@ -2035,6 +2039,7 @@ namespace Timelapse.Database
                 // There should already be a row for this, so don't create one
                 return false;
             }
+            UndoHistory.Clear("Markers were changed");
             List<ColumnTuple> columns = [new(DatabaseColumn.ID, imageID.ToString())];
 
             // Set each marker value to its default
@@ -2103,6 +2108,7 @@ namespace Timelapse.Database
                 TracePrint.PrintMessage($"Image ID {imageID} missing in markers table.");
                 return;
             }
+            UndoHistory.Clear("Markers were changed");
             Markers.RemoveAt(Markers.IndexOf(marker));
             // Update the database and datatable
             // Note that I repeated the null check here, as for some reason it was still coming up as a CA1062 warning
@@ -2213,6 +2219,8 @@ namespace Timelapse.Database
 
         public void MetadataTablesAndDatabaseUpsertRow(int level, string relativePathToCurrentImage, Dictionary<string, string> dataLabelsAndValues)
         {
+            // Note: this doesn't clear the undo history, as it is also how a folder's default row is created automatically
+            // when the folder is first shown. Edits to folder data clear it instead (see MetadataDataEntryHandler).
             string tableName = MetadataComposeTableNameFromLevel(level);
             string query = $"{Sql.SelectStarFrom} {tableName} {Sql.Where} {DatabaseColumn.FolderDataPath} {Sql.Equal} {Sql.Quote(relativePathToCurrentImage)}";
             DataTable dataTable = Database.GetDataTableFromSelect(query);
@@ -2275,6 +2283,8 @@ namespace Timelapse.Database
             {
                 return false;
             }
+            // Folder data edits aren't undoable, so earlier edits can no longer be undone either
+            UndoHistory.Clear("Folder data was changed");
             ColumnTuplesWithWhere columnToUpdate = new();
             columnToUpdate.Columns.Add(new(dataLabel, value));
             columnToUpdate.SetWhere(new ColumnTuple(DatabaseColumn.FolderDataPath, relativePathPart));
@@ -2295,6 +2305,7 @@ namespace Timelapse.Database
             {
                 return;
             }
+            UndoHistory.Clear("Folder data was changed");
             Dictionary<string, string> currentAndNewValuePairs = new()
             {
                 { oldpath, newPath }
@@ -2610,6 +2621,8 @@ namespace Timelapse.Database
             ThrowIf.IsNullArgument(foldersInJsonButNotInDB, nameof(foldersInJsonButNotInDB));
             ThrowIf.IsNullArgument(foldersInBoth, nameof(foldersInBoth));
 
+            // Importing recognitions isn't undoable, so earlier edits can no longer be undone either
+            UndoHistory.Clear("Recognitions were imported");
             RecognizerImportResultEnum result = await Task.Run(() =>
             {
                 try

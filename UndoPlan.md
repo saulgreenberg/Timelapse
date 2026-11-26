@@ -20,9 +20,9 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P1.3 | Merging keystrokes and spins into one step | Done; checked in the app 2026-11-26 | a138f10 |
 | P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Done; checked and timed in the app 2026-11-26 | b4181e8 |
 | P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Done; checked in the app 2026-11-26 | 6f46e91 |
-| P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Done; checked in the app 2026-11-26 | (next commit) |
-| P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Done; checked in the app 2026-11-26 | (next commit) |
-| P1.8 | Clearing the history after operations that aren't recorded | Not started | |
+| P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Done; checked in the app 2026-11-26 | ed48969 |
+| P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Done; checked in the app 2026-11-26 | ed48969 |
+| P1.8 | Clearing the history after operations that aren't recorded | Done; checked in the app 2026-11-26 | (next commit) |
 | P1.9 | After-timing, hand tests, cleanup of temporary switches | Not started | |
 | P1.5x | Phase 1.5: bulk dialogs, CSV import, date corrections | Later | |
 | P2 | Markers, folder metadata, duplicate records | Later | |
@@ -387,6 +387,33 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
 - **Risk: Medium.** Missing a site leaves stale steps, but the check-before-apply catches those and refuses. To find every site, list all callers of `UpdateFiles(List<…>)`, `ExecuteNonQueryWithRollback`, `Insert`, `DeleteFilesAndMarkers` and `UpdateRelativePathByReplacingPrefix`, and confirm each one either records or clears.
 - **Auto:** a grep checklist recorded in this file. Harness: a stale step is refused after a direct database change.
 - **Hand:** H8.
+- **Done (2026-11-26):**
+  - **Rule, from Saul's note:** any operation that changes data and isn't recorded clears the history, so Undo and Redo are greyed out and Ctrl+Z shows "Operation is not undoable".
+    - **Changed from the plan:** this includes **adding or deleting markers** and **editing folder data**. The plan's H10 had kept history across marker clicks, but Saul's rule takes precedence. H10 is updated: after placing a marker, Undo is greyed out.
+  - **Most clears are inside the low-level write methods,** so new callers are covered automatically:
+    - `UpdateFile` (sync).
+    - `UpdateFileAsync` when no `undoName` is given: marker-driven counter changes.
+    - `UpdateFiles(List<ColumnTuplesWithWhere>, busy, isRecordedForUndo = false)`. The new parameter is true only from `DateTimeUpdate`. This covers CSV import, every populate dialog (metadata, dates, episodes, GUID, dark, CamtrapDP, recognition fields via `RecognitionsWriteFieldData`), re-read dates, find missing file, and the delete dialog's flag updates.
+    - `UpdateFiles(ColumnTuplesWithWhere)`, which covers check-and-correct folders, and `UpdateFiles(ColumnTuple)`.
+    - `UpdateFilesCore` when no `UndoRequest` is given.
+    - `UpdateSyncMarkerToDatabase` (and so `MarkersUpdateMarkerRow`), `UpdateMarkers`, `MarkersTryInsertNewMarkerRow` (only when it inserts), `MarkersRemoveMarkerRow`.
+    - `UpdateAdjustedFileTimes` and `UpdateExchangeDayAndMonthInFileDates` (all date corrections), `UpdateRelativePathByReplacingPrefix` (folder editor).
+    - `AddFiles` (adding images, duplicating a record, extracting a video frame), `DeleteFilesAndMarkers`.
+    - `MetadataTablesAndDatabaseUpdateValue`, `MetadataUpdateFolderDataPath`, `PopulateRecognitionTablesFromRecognizerAsync`.
+  - **Explicit clears:**
+    - `MetadataDataEntryHandler`, before its direct `Database.Update` of a folder-data field.
+    - `MenuItemCheckInDatabases_ClickAsync`, after the merge dialog, whatever its result.
+  - **Deliberately not cleared:**
+    - `MetadataTablesAndDatabaseUpsertRow`, which also creates a folder's default row automatically when the folder is first shown. Clearing there would wipe the history just by navigating.
+    - Undo's own writes go straight through `Database.ExecuteNonQueryWithRollback`, so they don't clear.
+  - **Not data, so not cleared:**
+    - The SQLite console only shows the statements Timelapse runs; it doesn't execute any of its own.
+    - `RecognitionSelector` writes only temporary counting tables.
+    - The CamtrapDP scientific-name upgrade and the template editor change the template, not file data.
+    - Opening or closing an image set starts a new `FileDatabase`, and so a new history.
+  - **Known side effect:** `DataRowExtensions` calls `UpdateFile` to repair an invalid date when it reads one, which clears the history. That's rare, and harmless apart from losing undo.
+  - **Grep checklist,** to re-run when the code changes: every caller of `UpdateFiles(`, `UpdateFile(`, `UpdateFileAsync(`, `UpdateAdjustedFileTimes`, `UpdateExchangeDayAndMonthInFileDates`, `UpdateRelativePathByReplacingPrefix`, `DeleteFilesAndMarkers`, `AddFiles`, the `Markers*` writers, the `Metadata*` writers, `PopulateRecognitionTablesFromRecognizerAsync`, and direct `Database.Update/Insert/Execute*` outside `Database/`. All were reviewed on 2026-11-26.
+  - **Checked in the app** (`p18check.ps1`): after an edit, Undo was "Undo Edit Note0". Duplicating the record (20 to 21 rows) greyed it out. Ctrl+Z then showed "Operation is not undoable" and changed nothing.
 
 ### P1.9 After-timing, hand tests, cleanup
 - **What:**
@@ -504,7 +531,7 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
   - After a recognition import, delete, folder edit, merge, CSV import or bulk dialog, Undo and Redo are greyed out in the Edit menu.
   - Pressing Ctrl+Z or Ctrl+Y then shows "Operation is not undoable" briefly beside the cursor, and nothing changes.
 - **H9, limits:** Copy to all on more than 2,000,000 cells (or a temporarily lowered limit) says it can't be undone, and the history is cleared.
-- **H10, markers:** place a marker (the counter goes up), then Ctrl+Z. It undoes the previous *typed* edit, not the marker. The counter stays correct.
+- **H10, markers** (updated in P1.8 to follow Saul's rule): make an edit, then place a marker (the counter goes up). Undo is now greyed out, and Ctrl+Z shows "Operation is not undoable" and changes nothing, so the marker and counter stay as they are.
 
 ## Questions for Saul
 

@@ -364,6 +364,9 @@ namespace Timelapse
                     DataHandler.FileDatabase.Database,
                     DataHandler.FileDatabase);
             bool? result = mergeSelectedDatabaseFiles.ShowDialog();
+            // Merging into this database (which may also renumber its file IDs) isn't undoable, so earlier edits can no longer be undone.
+            // Cleared whatever the result, as a merge may have been partly done before being cancelled.
+            DataHandler.FileDatabase.UndoHistory.Clear("Databases were checked in (merged)");
             if (result == false)
             {
                 return;

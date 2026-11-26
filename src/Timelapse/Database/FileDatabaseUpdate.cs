@@ -37,6 +37,8 @@ namespace Timelapse.Database
             ImageRow image = this.FileTable?.Find(fileID);
             image?.SetValueFromDatabaseString(dataLabel, value);
 
+            // This change isn't recorded, so earlier edits can no longer be undone safely
+            UndoHistory.Clear("A field was changed by an operation that isn't undoable");
             this.CreateBackupIfNeeded();
 
             // update the row in the database
@@ -81,6 +83,11 @@ namespace Timelapse.Database
                 // Read the old value here, inside the semaphore, so that rapid edits (e.g., keystrokes) each see the value
                 // left by the previous one. Without an in-memory row there is no old value, so the edit isn't recorded.
                 string oldValue = undoName != null ? image?.GetValueDatabaseString(dataLabel) : null;
+                if (undoName == null)
+                {
+                    // An edit that isn't recorded (e.g., a counter changed by adding a marker): earlier edits can no longer be undone safely
+                    UndoHistory.Clear("A field was changed by an operation that isn't undoable");
+                }
                 image?.SetValueFromDatabaseString(dataLabel, value);
 
                 this.CreateBackupIfNeeded();
@@ -196,8 +203,14 @@ namespace Timelapse.Database
         // Only pass ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs from call sites confirmed
         // to run on a background thread (see SQLiteNeededFixes.md finding #7).
         // Returns false if the update couldn't be saved.
-        public bool UpdateFiles(List<ColumnTuplesWithWhere> filesToUpdate, int busyTimeoutMs = 0)
+        // Unless the caller records the update for undo itself (isRecordedForUndo), the undo history is cleared, as the update
+        // (e.g., from a populate dialog or CSV import) can't be undone and earlier edits could no longer be undone safely.
+        public bool UpdateFiles(List<ColumnTuplesWithWhere> filesToUpdate, int busyTimeoutMs = 0, bool isRecordedForUndo = false)
         {
+            if (!isRecordedForUndo)
+            {
+                UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
+            }
             CreateBackupIfNeeded();
             SqlOperationResult updateResult = Database.Update(DBTables.FileData, filesToUpdate, busyTimeoutMs);
             // Database.Update already retried automatically before reporting failure. Keep offering
@@ -222,6 +235,7 @@ namespace Timelapse.Database
 
         public void UpdateFiles(ColumnTuplesWithWhere filesToUpdate)
         {
+            UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
             List<ColumnTuplesWithWhere> imagesToUpdateList = [filesToUpdate];
             SqlOperationResult updateResult = Database.Update(DBTables.FileData, imagesToUpdateList);
             while (!updateResult.Success)
@@ -241,6 +255,7 @@ namespace Timelapse.Database
 
         public void UpdateFiles(ColumnTuple columnToUpdate)
         {
+            UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
             SqlOperationResult updateResult = Database.Update(DBTables.FileData, columnToUpdate);
             while (!updateResult.Success)
             {
@@ -334,6 +349,10 @@ namespace Timelapse.Database
                 // remain responsive.
                 long timingStart = UndoTiming.Start();
                 List<CellChange> undoChanges = undo != null && UndoHistory.IsRecordingEnabled ? new(count) : null;
+                if (undo == null)
+                {
+                    UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
+                }
                 List<long> listOfIDs = await Task.Run(() =>
                 {
                     List<long> ids = new(count);
@@ -451,6 +470,8 @@ namespace Timelapse.Database
             // Check the arguments for null
             ThrowIf.IsNullArgument(marker, nameof(marker));
 
+            // Marker changes aren't undoable, so earlier edits can no longer be undone safely
+            UndoHistory.Clear("Markers were changed");
             CreateBackupIfNeeded();
             SqlOperationResult updateResult = Database.Update(DBTables.Markers, marker.CreateColumnTuplesWithWhereByID());
             while (!updateResult.Success)
@@ -476,6 +497,7 @@ namespace Timelapse.Database
         public void UpdateMarkers(List<ColumnTuplesWithWhere> markersToUpdate)
         {
             // update markers in database
+            UndoHistory.Clear("Markers were changed");
             CreateBackupIfNeeded();
             SqlOperationResult updateResult = Database.Update(DBTables.Markers, markersToUpdate);
             while (!updateResult.Success)
@@ -581,6 +603,7 @@ namespace Timelapse.Database
 
             if (imagesToUpdate.Count > 0)
             {
+                UndoHistory.Clear("Dates and times were corrected");
                 CreateBackupIfNeeded();
                 // All four callers confirmed to run on a background thread (inside Task.Run) — see
                 // SQLiteNeededFixes.md finding #7 — so it's safe to opt into the extended budget.
@@ -644,6 +667,7 @@ namespace Timelapse.Database
 
             if (imagesToUpdate.Count > 0)
             {
+                UndoHistory.Clear("Dates were corrected");
                 CreateBackupIfNeeded();
                 // Sole caller (DateTimeCorrectAmbiguous.xaml.cs) confirmed to run on a background
                 // thread (inside Task.Run) — see SQLiteNeededFixes.md finding #7.
@@ -677,6 +701,7 @@ namespace Timelapse.Database
         public void UpdateRelativePathByReplacingPrefix(string oldPrefixPath, string newPrefixPath, bool isInteriorNode)
         {
             string query;
+            UndoHistory.Clear("Folders were renamed or moved");
             this.ResetAfterPossibleRelativePathChanges();
             this.InvalidateAllFoldersCache();
             if (isInteriorNode)

@@ -1146,7 +1146,7 @@ namespace Timelapse.ControlsDataEntry
             dateTimePicker.ToolTip = DateTimeHandler.ToStringDisplayDateTime(dateTime);
 
             List<ColumnTuplesWithWhere> imageToUpdate = [image.GetDateTimeColumnTuples()];
-            if (FileDatabase.UpdateFiles(imageToUpdate))
+            if (FileDatabase.UpdateFiles(imageToUpdate, isRecordedForUndo: true))
             {
                 // Record the edit so it can be undone. Consecutive date/time edits of the same file merge into one step.
                 FileDatabase.UndoRecord(new($"Edit {FileDatabase.UndoFieldLabel(DatabaseColumn.DateTime)}",
