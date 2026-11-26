@@ -28,6 +28,48 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P2 | Markers, folder metadata, duplicate records | Later | |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
+## Phase 1 summary for review (2026-11-26)
+
+Phase 1 is finished and committed on develop (last commit aa8d5e0), and not pushed. Every step was tested in the app through UI automation; none of it has been tested by hand yet.
+
+**What it does:**
+- **Undo and Redo** at the top of the Edit menu, named after the edit ("Undo Edit Species", "Undo Copy to all: Note0"), plus **Ctrl+Z**, **Ctrl+Y** and **Ctrl+Shift+Z**.
+- **What can be undone:**
+  - typing, choices, flags, numbers and dates on a single file,
+  - Overview edits,
+  - Copy to all, Copy forward and Propagate from last value,
+  - QuickPaste, Copy previous values and Restore defaults, each as one step.
+- **How steps are grouped:** typing in a field is one step. A step ends when you leave the field, move to another file, or change the Overview selection.
+- **Undo goes back to the file it changed** if you've moved on (option A).
+- **Before writing anything, undo checks that the data hasn't been changed some other way.** If it has, it refuses and changes nothing.
+- **Saul's rule:** any operation that isn't undoable greys out Undo and Redo, and Ctrl+Z then shows "Operation is not undoable" beside the cursor.
+
+**Two changes from the plan:**
+- **Markers and folder-data edits also grey out Undo.** The plan had hoped to keep the history across marker clicks, but Saul's rule takes precedence.
+- **In data entry fields, Ctrl+Z is always Timelapse's undo.** Those fields have always sent every Ctrl key to Timelapse, so their own text undo was never available. Since typing is grouped, Ctrl+Z undoes the whole typed value.
+
+**Performance: no measurable cost.** Comparing undo on and off in the same build:
+- **The step where undo does extra work** changed by +0.3% on 100,000 files and −0.7% on 1,000,000 files.
+- **Other differences were hard-drive write noise.** A repeat test on the SSD showed Restore defaults taking the same time with undo on and off.
+- **Memory:** the 1,000,000-file runs grew from 1.4 GB to about 5.5 GB with undo off too, so that's Timelapse's existing behavior at that size, and may be worth a look separately. Undo's own memory is about 64 MB at its limit.
+- Full figures are under [After-timing results](#after-timing-results-2026-11-26-p19-the-finished-phase-1-code-f11392c).
+
+**Bugs found and fixed during testing:**
+- **Outside changes:** undo would have overwritten a change written to the database file while Timelapse was open. It now checks the database itself rather than Timelapse's in-memory copy.
+- **Ctrl+Z in a text field** did nothing at all, because of how those fields handle Ctrl keys.
+
+**Still needed from Saul:**
+1. **Hand tests H1–H10** (see [Hand test script](#hand-test-script)), updated for the two changes above.
+2. **The limits.** Each recorded field takes 32 bytes, about 64 MB at the 2,000,000 limit. That's enough for two 1,000,000-file Copy to all actions. Keep 100 steps and 2,000,000 fields, or lower them?
+3. **The test switches** `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING`: keep them (they do nothing unless set) or remove them?
+
+**Test copies made** (originals untouched):
+- `C:\Users\saulg\Desktop\TestSets\UndoTiming100k`
+- `C:\Users\saulg\Desktop\TestSets\UndoTiming1M` (448 MB)
+- `D:\Rundelview-UndoTimingCopy`
+
+**Before deleting `D:\Rundelview-UndoTimingCopy`,** run `cmd /c rmdir "D:\Rundelview-UndoTimingCopy\Gords pictures Camera 7"` first. Its image folder is a link (junction) to the real Rundelview images, and deleting the copy's folder recursively could follow the link and delete the real images. This command removes only the link.
+
 ## Goals and limits
 
 - Users can undo and redo their recent **data-field edits**, using Edit → Undo/Redo or Ctrl+Z / Ctrl+Y.
