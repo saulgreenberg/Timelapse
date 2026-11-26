@@ -16,6 +16,7 @@ using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
 using Timelapse.Enums;
 using Timelapse.Images;
+using Timelapse.Undo;
 using Timelapse.Util;
 using TimelapseWpf.Toolkit;
 using TimelapseWpf.Toolkit.Primitives;
@@ -182,6 +183,21 @@ namespace Timelapse.ControlsDataEntry
                         break;
 
                 }
+                // When keyboard focus leaves the control (rather than moving between its parts), end its undo step,
+                // so later edits to it start a new step
+                pair.Value.Container.IsKeyboardFocusWithinChanged += DataEntryControl_IsKeyboardFocusWithinChanged;
+            }
+        }
+
+        // End (seal) the current undo step when keyboard focus leaves a data entry control, so that typing in a field,
+        // leaving it, and typing in it again gives two undo steps rather than one.
+        // Posted at Background priority so that any edit still queued (writes are deferred, see UpdateRowsDependingOnThumbnailGridState)
+        // is recorded first, rather than being split off into a step of its own.
+        private void DataEntryControl_IsKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (e.NewValue is false)
+            {
+                Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => FileDatabase?.UndoHistory.Seal()));
             }
         }
 
@@ -1077,11 +1093,19 @@ namespace Timelapse.ControlsDataEntry
                 return;
             }
             long timingStart = UndoTiming.Start();
-            ImageCache.Current.SetDateTime(dateTime);
+            ImageRow image = ImageCache.Current;
+            string oldValue = image.GetValueDatabaseString(DatabaseColumn.DateTime);
+            image.SetDateTime(dateTime);
             dateTimePicker.ToolTip = DateTimeHandler.ToStringDisplayDateTime(dateTime);
 
-            List<ColumnTuplesWithWhere> imageToUpdate = [ImageCache.Current.GetDateTimeColumnTuples()];
-            FileDatabase.UpdateFiles(imageToUpdate);
+            List<ColumnTuplesWithWhere> imageToUpdate = [image.GetDateTimeColumnTuples()];
+            if (FileDatabase.UpdateFiles(imageToUpdate))
+            {
+                // Record the edit so it can be undone. Consecutive date/time edits of the same file merge into one step.
+                FileDatabase.UndoRecord(new($"Edit {FileDatabase.UndoFieldLabel(DatabaseColumn.DateTime)}",
+                    [new CellChange(image.ID, DatabaseColumn.DateTime, oldValue, image.GetValueDatabaseString(DatabaseColumn.DateTime))],
+                    $"{DatabaseColumn.DateTime}|{image.ID}"));
+            }
             UndoTiming.Stop(timingStart, "Date/time edit");
         }
 
@@ -1461,9 +1485,9 @@ namespace Timelapse.ControlsDataEntry
             }
             else
             {
-                // Single image view: update the database for the current row
+                // Single image view: update the database for the current row, recording the edit so it can be undone
                 if (ImageCache?.Current == null) return;
-                await FileDatabase.UpdateFileAsync(ImageCache.Current.ID, datalabel, content);
+                await FileDatabase.UpdateFileAsync(ImageCache.Current.ID, datalabel, content, $"Edit {FileDatabase.UndoFieldLabel(datalabel)}");
                 UndoTiming.Stop(timingStart, "Edit");
             }
         }

@@ -15,9 +15,9 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 |---|---|---|---|
 | A | Analysis of all update operations | Done 2026-11-26 | — |
 | P1.0 | Timing instrumentation and baseline measurements | Done. Baseline recorded 2026-11-26 (see Baseline results) | a8e435b |
-| P1.1 | Undo model: steps, history, limits (no UI) | Done and tested 2026-11-26; awaiting commit | |
-| P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Not started | |
-| P1.3 | Merging keystrokes and spins into one step | Not started | |
+| P1.1 | Undo model: steps, history, limits (no UI) | Done and tested 2026-11-26 | e82d3ec |
+| P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Done; checked in the app 2026-11-26 | |
+| P1.3 | Merging keystrokes and spins into one step | Done; checked in the app 2026-11-26 | |
 | P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Not started | |
 | P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Not started | |
 | P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Not started | |
@@ -191,6 +191,35 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
   - **Counters edited by typing** are recorded; counters changed by markers aren't. Undoing a typed counter value after markers changed it fails the step-2 check and refuses, which is safe.
 - **Auto:** harness tests on a **copy** of a test `.ddb`: write, record, undo, then confirm the database and the in-memory row both hold the original value, for each column type (text, choice, flag, integer, decimal, date, datetime).
 - **Hand:** see H1 in the [hand test script](#hand-test-script).
+- **Done (2026-11-26), code only:**
+  - **New `Database/FileDatabaseUndo.cs`:**
+    - `FileDatabase.UndoHistory`, one per opened image set.
+    - `UndoFieldLabel(dataLabel)`, the user-visible label used in step names such as "Edit Species".
+    - `UndoRecord(step)`, which records the step and, when timing is on, writes a note line to the timing CSV: `Undo recorded=<bool>: <name> -> history <top step name>`, with the total recorded cells in the Files column.
+  - **`UpdateFileAsync`** now returns `Task<bool>` (false when the retry is abandoned) and takes an optional `undoName`.
+    - Only when `undoName` is given does it read the old value, **inside the semaphore** (so rapid keystrokes each see the previous value), and record a step after a successful write.
+    - The merge key is `dataLabel|fileID`.
+    - The callers that pass no name aren't recorded: markers' counter updates and Restore defaults.
+  - **`UpdateFiles(List<ColumnTuplesWithWhere>, …)`** now returns `bool`. Existing callers ignore it.
+  - **DataEntryHandler:**
+    - The single-view branch of `UpdateRowsDependingOnThumbnailGridStateAsync` passes `"Edit <label>"`.
+    - `DateTimeUpdate` captures the DateTime database string before `SetDateTime`, and records after a successful write, with merge key `DateTime|ID`.
+  - **Known and intended for later steps:**
+    - Restore defaults' `SetContentAndTooltip` and QuickPaste/Copy previous values reach the recorded edit path through control events, so they're currently recorded as separate "Edit <field>" steps. P1.5 groups them.
+    - Until P1.3, consecutive edits of the same field and file merge without a time or focus limit, so typing, leaving and coming back to the same field still merges.
+    - The history is never cleared yet (P1.8), and nothing applies undo yet (P1.6).
+  - **Build:** a Release build of a scratch copy succeeded with 0 warnings.
+  - **Checked in the app (2026-11-26):**
+    - Ran on the scratch 20-image test copy, after Saul added Note0, Choice0, DateTime_0 and Flag0 to its template. The script is `UndoTiming/scripts/p12check.ps1`.
+    - **Results:**
+      - Typing "Moose" gave 5 recordings, merged into one step (total cells stayed 1).
+      - Two Species choices merged into one new step.
+      - Flag0 became a new step.
+      - Two DateTime changes merged into one step.
+      - "Elk" on the next file became a new step.
+      - Total: 5 cells in 5 steps.
+    - The database values matched.
+    - **Not exercised:** DateTime_0. The automation's arrow keys didn't change its value, so nothing was written. It uses the same recording path as Note0, Species and Flag0, and hand test H1 covers it.
 
 ### P1.3 Merge keystrokes and spins
 - **What:** consecutive edits to the same field of the same target merge into the open step. The step keeps the first old value and the latest new value. A step is sealed by:
@@ -203,6 +232,24 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
 - **Risk: Medium.** This decides how undo *feels*. Sealing too early means undoing one letter at a time. Sealing too late means one undo removes more than expected. The focus-loss hook must be attached for every control type, including the multiline popup editor.
 - **Auto:** harness simulation of sequences: typing, field change, navigation, refocus.
 - **Hand:** H2.
+- **Done (2026-11-26):**
+  - **Merging itself** is already in place: P1.1's merge key with P1.2's `dataLabel|fileID` key. A different field or file never merges.
+  - **P1.3 adds sealing:**
+    - **Focus leaving a field:** `DataEntryHandler.SetDataEntryCallbacks` attaches `DataEntryControl_IsKeyboardFocusWithinChanged` to every control's `Container`. When focus leaves the whole control, not just one of its parts, it seals. The seal is posted at `DispatcherPriority.Background`, so a keystroke write still queued at `Send` priority is recorded first rather than split off.
+      - **Remaining edge:** if a bulk update holds the write semaphore at that moment, the queued write could land after the seal and become its own step. That's harmless, just one extra step.
+    - **Navigation:** `FileShow(int, bool)` and `FileShowAsync` call `FileShowSealUndoStepIfNewFile` when a different file is shown.
+  - **Overview selection changes** aren't sealed yet. Add that in P1.4, when Overview edits start being recorded.
+  - **Checked in the app** (scratch 20-image copy, script `UndoTiming/scripts/p13check.ps1`):
+
+    | Action | Result |
+    |---|---|
+    | Type "ab" in Note0 | 2 recordings merged into 1 step |
+    | Two Species choices | 1 step. Opening the drop-down doesn't seal, as WPF counts its popup as inside the control |
+    | Back to Note0, type "c" | New step |
+    | Type "d" without leaving | Merged |
+    | Next file and back, then "e" | New step |
+
+    That gave 4 steps, as expected.
 
 ### P1.4 Record multi-file edits
 - **What:**
@@ -411,4 +458,7 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
   - **Next:** Saul's go-ahead for P1.1.
   - Saul said yes. P1.1 is done and tested (details under P1.1), and uncommitted along with the `UndoTiming` folder (baseline CSV, automation scripts, model tests).
   - **Next:** commit P1.1 if Saul agrees, then his go-ahead for P1.2 (the first step that changes Timelapse's behavior: recording single-file edits).
+  - P1.1 committed as e82d3ec. P1.2 code written and built (uncommitted). The app check is pending, because Saul was using the PC and the automation takes over the keyboard and mouse.
+  - P1.2 checked in the app (after Saul added fields to the scratch template). P1.3 done and checked. Both are uncommitted.
+  - **Next:** commit P1.2 and P1.3 if Saul agrees, then P1.4 (recording multi-file edits: Overview, Copy to all, Propagate).
   - (Superseded) Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.

@@ -55,6 +55,20 @@ namespace Timelapse.DebuggingSupport
                 $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff},{RunLabel},{operation},{fileCount},{milliseconds:F3},{managedMB:F1}"));
         }
 
+        // Records a note (with no time) in the log, e.g., what the undo history recorded.
+        // Commas and line breaks in the text are replaced, so the line stays one CSV row.
+        public static void Note(string text, int count = 0)
+        {
+            if (!IsEnabled)
+            {
+                return;
+            }
+            string clean = (text ?? string.Empty).Replace(',', ';').Replace('\r', ' ').Replace('\n', ' ');
+            double managedMB = GC.GetTotalMemory(false) / (1024.0 * 1024.0);
+            Lines.TryAdd(string.Create(CultureInfo.InvariantCulture,
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff},{RunLabel},{clean},{count},0,{managedMB:F1}"));
+        }
+
         private static void WriteLines()
         {
             try

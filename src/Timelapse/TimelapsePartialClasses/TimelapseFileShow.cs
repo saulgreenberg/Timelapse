@@ -43,6 +43,7 @@ namespace Timelapse
                 GlobalReferences.TimelapseState.IsNewSelection = false;
                 return;
             }
+            FileShowSealUndoStepIfNewFile(newFileToDisplay);
             BoundingBoxes bboxes = GetBoundingBoxesForCurrentFile(imageCacheCurrent.ID);
             FileShowHelperPart2(imageCacheCurrent, newFileToDisplay, bboxes, fileIndex);
             UndoTiming.Stop(timingStart, "Show file");
@@ -56,9 +57,19 @@ namespace Timelapse
                 GlobalReferences.TimelapseState.IsNewSelection = false;
                 return;
             }
+            FileShowSealUndoStepIfNewFile(newFileToDisplay);
             BoundingBoxes bboxes = await GetBoundingBoxesForCurrentFileAsync(imageCacheCurrent.ID);
             FileShowHelperPart2(imageCacheCurrent, newFileToDisplay, bboxes, fileIndex);
             UndoTiming.Stop(timingStart, "Show file");
+        }
+
+        // Moving to another file ends the current undo step, so edits made after coming back to a file start a new step
+        private void FileShowSealUndoStepIfNewFile(bool newFileToDisplay)
+        {
+            if (newFileToDisplay)
+            {
+                DataHandler?.FileDatabase?.UndoHistory.Seal();
+            }
         }
         #endregion
 

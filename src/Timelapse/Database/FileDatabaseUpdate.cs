@@ -11,6 +11,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
+using Timelapse.Undo;
 using Timelapse.Util;
 
 namespace Timelapse.Database
@@ -68,13 +69,18 @@ namespace Timelapse.Database
         /// Async version of UpdateFile for use in async contexts (e.g. fire-and-forget update paths).
         /// Serialized with UpdateFilesCore via _fileTableWriteSemaphore to prevent concurrent
         /// DataTable access which can corrupt the UniqueConstraint's internal hash structures.
+        /// If undoName is given (only for edits the user makes), the edit is recorded in the undo history under that name.
+        /// Returns false if the edit couldn't be saved.
         /// </summary>
-        public async Task UpdateFileAsync(long fileID, string dataLabel, string value)
+        public async Task<bool> UpdateFileAsync(long fileID, string dataLabel, string value, string undoName = null)
         {
             await _fileTableWriteSemaphore.WaitAsync();
             try
             {
                 ImageRow image = this.FileTable?.Find(fileID);
+                // Read the old value here, inside the semaphore, so that rapid edits (e.g., keystrokes) each see the value
+                // left by the previous one. Without an in-memory row there is no old value, so the edit isn't recorded.
+                string oldValue = undoName != null ? image?.GetValueDatabaseString(dataLabel) : null;
                 image?.SetValueFromDatabaseString(dataLabel, value);
 
                 this.CreateBackupIfNeeded();
@@ -96,10 +102,17 @@ namespace Timelapse.Database
                         {
                             Application.Current.Shutdown();
                         }
-                        return;
+                        return false;
                     }
                     updateResult = this.Database.Update(DBTables.FileData, columnToUpdate);
                 }
+
+                if (undoName != null && image != null)
+                {
+                    // Consecutive edits to the same field of the same file merge into one step (see UndoStep.Merge)
+                    UndoRecord(new(undoName, [new CellChange(fileID, dataLabel, oldValue, value)], $"{dataLabel}|{fileID}"));
+                }
+                return true;
             }
             finally
             {
@@ -181,7 +194,8 @@ namespace Timelapse.Database
         // from the UI thread (e.g. DataEntryHandler.DateTimeUpdate on every date/time picker edit).
         // Only pass ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs from call sites confirmed
         // to run on a background thread (see SQLiteNeededFixes.md finding #7).
-        public void UpdateFiles(List<ColumnTuplesWithWhere> filesToUpdate, int busyTimeoutMs = 0)
+        // Returns false if the update couldn't be saved.
+        public bool UpdateFiles(List<ColumnTuplesWithWhere> filesToUpdate, int busyTimeoutMs = 0)
         {
             CreateBackupIfNeeded();
             SqlOperationResult updateResult = Database.Update(DBTables.FileData, filesToUpdate, busyTimeoutMs);
@@ -198,10 +212,11 @@ namespace Timelapse.Database
                     {
                         Application.Current.Shutdown();
                     }
-                    return;
+                    return false;
                 }
                 updateResult = Database.Update(DBTables.FileData, filesToUpdate, busyTimeoutMs);
             }
+            return true;
         }
 
         public void UpdateFiles(ColumnTuplesWithWhere filesToUpdate)
