@@ -58,10 +58,10 @@ Phase 1 is finished and committed on develop (last commit aa8d5e0), and not push
 - **Outside changes:** undo would have overwritten a change written to the database file while Timelapse was open. It now checks the database itself rather than Timelapse's in-memory copy.
 - **Ctrl+Z in a text field** did nothing at all, because of how those fields handle Ctrl keys.
 
-**Still needed from Saul:**
-1. **Hand tests H1–H10** (see [Hand test script](#hand-test-script)), updated for the two changes above.
-2. **The limits.** Each recorded field takes 32 bytes, about 64 MB at the 2,000,000 limit. That's enough for two 1,000,000-file Copy to all actions. Keep 100 steps and 2,000,000 fields, or lower them?
-3. **The test switches** `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING`: keep them (they do nothing unless set) or remove them?
+**Decided with Saul (2026-11-26):**
+1. **Hand tests:** Saul ran H1–H10. H11 and H12 have been added for the later changes (see [Hand test script](#hand-test-script)).
+2. **The limits stay at 100 steps and 2,000,000 fields.** Each recorded field takes about 32 bytes, so about 64 MB at the limit. Revisit the field limit in Phase 1.5, where a CSV import of 20 columns × 100,000 files already reaches it.
+3. **The test switches `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING` stay for now.** Phase 1.5 and Phase 2 need timing tests: reading old values from the database adds cost to bulk dialogs and CSV import, and is measured with undo on and off in the same build. Remove both switches once the last of those timing tests has been run.
 
 **Test copies made** (originals untouched):
 - `C:\Users\saulg\Desktop\TestSets\UndoTiming100k`
@@ -615,6 +615,16 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
   - Pressing Ctrl+Z or Ctrl+Y then shows "Operation is not undoable" briefly beside the cursor, and nothing changes.
 - **H9, limits:** Copy to all on more than 2,000,000 cells (or a temporarily lowered limit) says it can't be undone, and the history is cleared.
 - **H10, markers** (updated in P1.8 to follow Saul's rule): make an edit, then place a marker (the counter goes up). Undo is now greyed out, and Ctrl+Z shows "Operation is not undoable" and changes nothing, so the marker and counter stay as they are.
+- **H11, typed text is saved when the edit is complete** (added with d4c9ecb):
+  - Type in a Note field, then end the edit in each of these ways: Tab, Enter, a menu, Ctrl+→, PageDown, the slider, Ctrl+scroll into the Overview, and hovering over Copy Previous (the preview shows the new text). Each time the text is kept, and the Undo Stack shows one step per edit.
+  - In the Overview, type into a field with several files selected, then click another thumbnail. The text goes to the files that were selected while typing.
+  - Type, then Ctrl+Z: the whole typed edit is undone as one step.
+- **H12, Undo Stack window** (added with d4c9ecb):
+  - Undo and Redo step through the list.
+  - Clear empties the list, and greys out Undo in the Edit menu.
+  - Close or Escape closes the window, and unchecks Options → Show Undo Stack.
+
+**Saul ran H1–H10 on 2026-11-26, with no problems reported.**
 
 ## Questions for Saul
 
