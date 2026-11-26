@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Media;
 using Timelapse.Constant;
 using Timelapse.ControlsDataEntry;
@@ -46,6 +47,10 @@ namespace Timelapse
             // An existing marker has been deleted.
             DataEntryCounter counter = (DataEntryCounter)DataEntryControls.ControlsByDataLabelThatAreVisible[e.Marker.DataLabel];
 
+            // The counter's change and the marker's removal are undone together as one step
+            bool isUndoGroup = DataHandler.UndoBeginGroup($"Remove marker: {counter.Label}");
+            Task counterWrite = Task.CompletedTask;
+
             // Part 1. Decrement the counter only if there is a number in it
             string oldCounterData = counter.Content;
             if (!string.IsNullOrEmpty(oldCounterData))
@@ -63,7 +68,7 @@ namespace Timelapse
                     DataHandler.IsProgrammaticControlUpdate = false;
                     // Fire-and-forget: avoids blocking the UI thread on a database write while tagging
                     // (this event handler fires synchronously on every marker add/delete).
-                    _ = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, newCounterData);
+                    counterWrite = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, newCounterData, $"Edit {counter.Label}");
                 }
             }
 
@@ -100,7 +105,25 @@ namespace Timelapse
                     DataHandler.FileDatabase.MarkersUpdateMarkerRow(DataHandler.ImageCache.Current.ID, markersForCounter);
                 }
             }
+            if (isUndoGroup)
+            {
+                MarkerUndoEndGroupAfter(counterWrite);
+            }
             MarkableCanvas_UpdateMarkers(); // Refresh the Markable Canvas, where it will also delete the markers at the same time
+        }
+
+        // End a marker's undo group once its counter write (which isn't awaited, so as not to block marking) has been saved and recorded
+        private async void MarkerUndoEndGroupAfter(Task counterWrite)
+        {
+            try
+            {
+                await counterWrite;
+            }
+            catch (Exception exception)
+            {
+                TracePrint.CatchException(exception.Message);
+            }
+            DataHandler?.FileDatabase?.UndoHistory.EndGroup();
         }
         #endregion
 
@@ -118,6 +141,8 @@ namespace Timelapse
                 return;
             }
 
+            bool isUndoGroup = false;
+            Task counterWrite = Task.CompletedTask;
             try // Make this a noop to handle the rare bug 'Object reference not set to an instance of an object.' as not sure which object was the problematic one
             {
                 if (counter == null || marker == null)
@@ -138,10 +163,13 @@ namespace Timelapse
                 ++count;
 
                 string counterContent = count.ToString();
+
+                // The counter's change and the new marker are undone together as one step
+                isUndoGroup = DataHandler.UndoBeginGroup($"Add marker: {counter.Label}");
                 DataHandler.IsProgrammaticControlUpdate = true;
                 // Fire-and-forget: avoids blocking the UI thread on a database write while tagging
                 // (this event handler fires synchronously on every marker add/delete).
-                _ = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, counterContent);
+                counterWrite = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, counterContent, $"Edit {counter.Label}");
                 counter.SetContentAndTooltip(counterContent);
                 DataHandler.IsProgrammaticControlUpdate = false;
 
@@ -198,6 +226,13 @@ namespace Timelapse
             catch
             {
                 TracePrint.CatchException("In MarkableCanvas_AddMarker / Catch. Converted to a no-op due to problem.");
+            }
+            finally
+            {
+                if (isUndoGroup)
+                {
+                    MarkerUndoEndGroupAfter(counterWrite);
+                }
             }
         }
         #endregion

@@ -474,13 +474,13 @@ namespace Timelapse.Database
             }
         }
 
-        public void UpdateSyncMarkerToDatabase(MarkerRow marker)
+        // Write a file's whole Markers row. Returns false if it couldn't be saved (the user gave up retrying).
+        // The caller records the change for undo (see MarkersUpdateMarkerRow).
+        public bool UpdateSyncMarkerToDatabase(MarkerRow marker)
         {
             // Check the arguments for null
             ThrowIf.IsNullArgument(marker, nameof(marker));
 
-            // Marker changes aren't undoable, so earlier edits can no longer be undone safely
-            UndoHistory.Clear("Markers were changed");
             CreateBackupIfNeeded();
             SqlOperationResult updateResult = Database.Update(DBTables.Markers, marker.CreateColumnTuplesWithWhereByID());
             while (!updateResult.Success)
@@ -488,14 +488,16 @@ namespace Timelapse.Database
                 bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "save your marker changes", updateResult, this.FilePath);
                 if (retryChoice != true)
                 {
+                    UndoHistory.Clear("A marker change could not be saved");
                     if (retryChoice == false)
                     {
                         Application.Current.Shutdown();
                     }
-                    return;
+                    return false;
                 }
                 updateResult = Database.Update(DBTables.Markers, marker.CreateColumnTuplesWithWhereByID());
             }
+            return true;
         }
         #endregion
 

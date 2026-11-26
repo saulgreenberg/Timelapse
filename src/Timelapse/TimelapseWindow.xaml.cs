@@ -857,6 +857,11 @@ namespace Timelapse
             {
                 DisplayEpisodeTextInImageIfWarranted(DataHandler.ImageCache.CurrentRow);
                 this.MarkableCanvas.RefreshBoundingBoxesIfNeeded();
+
+                // Reload and redraw the shown file's markers, as they may have changed while the Overview was shown
+                // (e.g., a marker undone there). Markers are drawn to the image's size, which is only known again once
+                // the image has been laid out, so this waits until then.
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(UndoRefreshMarkersOfShownFile));
             }
         }
 

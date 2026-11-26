@@ -2039,7 +2039,6 @@ namespace Timelapse.Database
                 // There should already be a row for this, so don't create one
                 return false;
             }
-            UndoHistory.Clear("Markers were changed");
             List<ColumnTuple> columns = [new(DatabaseColumn.ID, imageID.ToString())];
 
             // Set each marker value to its default
@@ -2058,6 +2057,7 @@ namespace Timelapse.Database
                 bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "add a marker", insertMarkerResult, this.FilePath);
                 if (retryChoice != true)
                 {
+                    UndoHistory.Clear("A marker change could not be saved");
                     if (retryChoice == false)
                     {
                         Application.Current.Shutdown();
@@ -2066,6 +2066,8 @@ namespace Timelapse.Database
                 }
                 insertMarkerResult = Database.Insert(DBTables.Markers, insertionStatements);
             }
+            // Recorded for undo: the new row (see UndoRecordMarkerRowChange)
+            UndoRecordMarkerRowChange(imageID, null, columns.ToDictionary(column => column.Name, column => column.Value));
 
             // PERFORMANCE: This is inefficient, as it rereads the entire Markers table from the database
             MarkersLoadRowsFromDatabase(); // Update the markers list to include this new row
@@ -2092,8 +2094,16 @@ namespace Timelapse.Database
             // Update the database and datatable
             // Note that I repeated the null check here, as for some reason it was still coming up as a CA1062 warning
             ThrowIf.IsNullArgument(markersForCounter, nameof(markersForCounter));
-            marker[markersForCounter.DataLabel] = markersForCounter.GetPointList();
-            UpdateSyncMarkerToDatabase(marker);
+            string oldPointList = marker[markersForCounter.DataLabel];
+            string newPointList = markersForCounter.GetPointList();
+            marker[markersForCounter.DataLabel] = newPointList;
+            if (UpdateSyncMarkerToDatabase(marker))
+            {
+                // Recorded for undo: only this counter's point list changed, although the whole row is written
+                UndoRecordMarkerRowChange(imageID,
+                    new() { [markersForCounter.DataLabel] = oldPointList },
+                    new() { [markersForCounter.DataLabel] = newPointList });
+            }
         }
 
         /// <summary>
@@ -2108,7 +2118,12 @@ namespace Timelapse.Database
                 TracePrint.PrintMessage($"Image ID {imageID} missing in markers table.");
                 return;
             }
-            UndoHistory.Clear("Markers were changed");
+            // Recorded for undo once removed: the whole row as it was
+            Dictionary<string, string> removedRow = new() { [DatabaseColumn.ID] = imageID.ToString() };
+            foreach (string dataLabel in marker.DataLabels)
+            {
+                removedRow[dataLabel] = marker[dataLabel];
+            }
             Markers.RemoveAt(Markers.IndexOf(marker));
             // Update the database and datatable
             // Note that I repeated the null check here, as for some reason it was still coming up as a CA1062 warning
@@ -2119,6 +2134,7 @@ namespace Timelapse.Database
                 bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "remove a marker", deleteMarkerResult, this.FilePath);
                 if (retryChoice != true)
                 {
+                    UndoHistory.Clear("A marker change could not be saved");
                     if (retryChoice == false)
                     {
                         Application.Current.Shutdown();
@@ -2127,6 +2143,7 @@ namespace Timelapse.Database
                 }
                 deleteMarkerResult = Database.Delete(DBTables.Markers, whereClauses);
             }
+            UndoRecordMarkerRowChange(imageID, removedRow, null);
         }
         #endregion
 

@@ -248,10 +248,10 @@ namespace Timelapse.Dialog
                 lines.Add($"    From:   {changeFrom}");
                 lines.Add($"    To:      {changeTo}");
             }
-            if (step.CellCount > summary.SampleChanges.Count)
+            if (step.Changes.Count > summary.SampleChanges.Count)
             {
                 lines.Add(string.Empty);
-                lines.Add($"… and {step.CellCount - summary.SampleChanges.Count:N0} more changes");
+                lines.Add($"… and {step.Changes.Count - summary.SampleChanges.Count:N0} more changes");
             }
 
             return new(step.Name, fields, from, to, files, string.Join(Environment.NewLine, lines), isRedo, isNext, false);

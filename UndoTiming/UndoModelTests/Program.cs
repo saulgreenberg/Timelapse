@@ -156,6 +156,41 @@ static class P
         Check(gById[(1, "A")].OldValue == "a" && gById[(2, "A")].OldValue == "c" && gById[(2, "A")].NewValue == "e" && gById[(3, "B")].NewValue == "y", "11 group keeps first old and last new values");
         Check(g.ReselectAfterApplying, "11 group reselects when a step in it does");
 
+        // 12 row changes (P2.0): combining changes to the same row, counting, and groups with field and row changes
+        static Dictionary<string, string> Row(params (string c, string v)[] cols) => cols.ToDictionary(x => x.c, x => x.v);
+        // Adding a file's first marker: insert its Markers row with defaults, then set a point list
+        RowChange insert = new("MarkersTable", "Id", "7", null, Row(("Id", "7"), ("Count", "[]"), ("Birds", "[]")));
+        RowChange setPoints = new("MarkersTable", "Id", "7", Row(("Count", "[]")), Row(("Count", "0.1,0.2")));
+        RowChange both = insert.Then(setPoints);
+        Check(both.IsInsert && both.After["Count"] == "0.1,0.2" && both.After["Birds"] == "[]" && both.After["Id"] == "7", "12 insert then update is an insert with the new values");
+        // Removing a file's last marker: set the point list empty, then remove the row
+        RowChange clear = new("MarkersTable", "Id", "7", Row(("Count", "0.1,0.2")), Row(("Count", "[]")));
+        RowChange remove = new("MarkersTable", "Id", "7", Row(("Id", "7"), ("Count", "[]"), ("Birds", "[]")), null);
+        RowChange gone = clear.Then(remove);
+        Check(gone.IsRemove && gone.Before["Count"] == "0.1,0.2" && gone.Before["Birds"] == "[]", "12 update then remove is a remove of the original row");
+        Check(insert.Then(remove) == null, "12 insert then remove is no change");
+        RowChange upd2 = new("MarkersTable", "Id", "7", Row(("Birds", "[]")), Row(("Birds", "0.5,0.5")));
+        RowChange two = setPoints.Then(upd2);
+        Check(!two.IsInsert && !two.IsRemove && two.Before.Count == 2 && two.After["Count"] == "0.1,0.2" && two.After["Birds"] == "0.5,0.5", "12 two updates combine their columns");
+        Check(new RowChange("T", "Id", "1", Row(("A", "x")), Row(("A", "x"))).IsNoChange, "12 unchanged update is no change");
+        bool threwRow = false; try { insert.Then(new RowChange("MarkersTable", "Id", "8", null, Row(("Id", "8")))); } catch (ArgumentException) { threwRow = true; }
+        Check(threwRow, "12 combining different rows throws");
+
+        // A marker step: the counter's field change plus the Markers row change, recorded in a group (as P2.2 will)
+        h = new();
+        h.BeginGroup("Add marker: Count");
+        h.Record(Step("Edit Count", null, (7, "Count", "0", "1")));
+        h.Record(new UndoStep("Markers", [], null, [insert]));
+        h.Record(new UndoStep("Markers", [], null, [setPoints]));
+        h.EndGroup();
+        UndoStep ms = h.PeekUndo();
+        Check(ms.Name == "Add marker: Count" && ms.Changes.Count == 1 && ms.RowChanges.Count == 1 && ms.RowChanges[0].IsInsert && ms.RowChanges[0].After["Count"] == "0.1,0.2", "12 marker group holds the counter and one combined row change");
+        Check(ms.CellCount == 1 + 3 && h.TotalCells == 4, $"12 cell count includes row values ({ms.CellCount}, total {h.TotalCells})");
+        Check(new UndoStep("x", [], null, [insert, remove]).CellCount == 0 && !h.Record(new UndoStep("x", [], null, [insert, remove])), "12 a step whose row changes cancel out is empty and not recorded");
+        // A row-only step can be undone and redone
+        h.UndoApplied(ms); Check(h.RedoName == "Add marker: Count", "12 row step undone");
+        h.RedoApplied(h.PeekRedo()); Check(h.UndoName == "Add marker: Count", "12 row step redone");
+
         Console.WriteLine($"{pass} passed, {fail} failed");
 
         // 10 memory and speed for 1,000,000 cells

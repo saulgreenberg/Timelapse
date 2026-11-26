@@ -25,11 +25,12 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P1.8 | Clearing the history after operations that aren't recorded | Done; checked in the app 2026-11-26 | f11392c |
 | P1.9 | After-timing, hand tests, cleanup of temporary switches | Done 2026-11-26. Saul ran H1–H10; limits kept; switches kept until Phase 1.5 and 2 timing is done | aa8d5e0, 5f6e73a |
 | — | Undo Stack window; typed text saved when the edit is complete | Done 2026-11-26 | 7630759, d4c9ecb |
-| B0 | Bulk timing instrumentation and CSV baseline | Done 2026-11-26 | (not yet committed) |
-| B1 | Identify the rows of a bulk update | Done 2026-11-26 | (not yet committed) |
-| B2–B5 | Capture and record; populate dialogs, recognitions, CSV import, date corrections | Done 2026-11-26; CSV import checked by automation (undo and redo restore the data exactly) | (not yet committed) |
-| B6 | After-timing and hand tests | CSV timing done (+8%, within target). **Waiting on Saul:** hand tests H13–H15 | |
-| P2 | Markers, folder metadata, duplicate records | Later | |
+| B0 | Bulk timing instrumentation and CSV baseline | Done 2026-11-26 | bd346d5 |
+| B1 | Identify the rows of a bulk update | Done 2026-11-26 | bd346d5 |
+| B2–B5 | Capture and record; populate dialogs, recognitions, CSV import, date corrections | Done 2026-11-26; CSV import checked by automation (undo and redo restore the data exactly) | 36d21f0 |
+| B6 | After-timing and hand tests | Done 2026-11-26: CSV timing +8% (within target); Saul's hand tests H13–H15 passed, and the busy indicators worked | 36d21f0 |
+| P2.0–P2.2 | Row changes (model and applying); markers undoable | Done 2026-11-26; automated marker check passed; Saul checked markers by hand, including undo in the Overview | (this commit) |
+| P2.3–P2.6 | Folder data, duplicates and extract frame, Delete data, wrap-up | **In progress** (go-ahead 2026-11-26) | |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
 ## Phase 1 summary for review (2026-11-26)
@@ -664,6 +665,164 @@ Written 2026-11-26, after a survey of the code. The steps are numbered B0–B6, 
 - **H15, CSV import** (the automated check above covers undo and redo on 100,000 files; this checks it by eye):
   - Export a CSV, change two columns in a spreadsheet, import it, then undo: the data is back as it was, including in files outside the current selection. Redo reapplies it.
   - An import too large to undo says so in the status bar, and Undo is greyed out.
+
+## Phase 2 plan: markers, folder data, duplicate records, extract frame, Delete data
+
+Written 2026-11-26 after a survey of the code.
+
+**Saul's answers (2026-11-26):**
+1. One undo step per marker.
+2. Extract frame: (a), so undo moves the .jpg to the DeletedFiles folder and redo moves it back.
+3. Deleting files: leave it for now, and try it at the end.
+4. Folder data typing saves when the edit is complete.
+5. Follow the plan as suggested: markers first (P2.0–P2.2), then check in with Saul before P2.3–P2.5.
+
+### What is different from Phases 1 and 1.5
+Everything undoable so far is a list of field changes in the main data table, keyed by file ID (`CellChange`). Phase 2 needs two more things:
+- **Other tables:**
+  - the Markers table (one row per file, one point-list column per counter);
+  - the folder-level tables (one table per folder level, keyed by the folder path, not an ID);
+  - for Delete data and duplicates, the recognition tables (Detections, DetectionsVideo, Classifications).
+- **Rows that appear or disappear:**
+  - the first marker on a file adds its Markers row, and removing the last marker deletes it;
+  - a duplicate record or extracted frame adds a data row;
+  - Delete data removes data rows, and the database then deletes their markers and recognitions too (`ON DELETE CASCADE` on Detections; `DeleteFilesAndMarkers` deletes Markers rows itself).
+
+### Survey: how each operation writes now
+
+| Operation | Writes | Now |
+|---|---|---|
+| **Add a marker** (`MarkableCanvas_AddMarker`) | the counter field (`UpdateFileAsync`, not awaited); the Markers row, inserted if it's the file's first marker (`MarkersTryInsertNewMarkerRow`), then its point list for that counter (`MarkersUpdateMarkerRow` → `UpdateSyncMarkerToDatabase`) | clears the history |
+| **Remove a marker** (`MarkableCanvas_RaiseMarkerEvent`) | the counter field, decremented; the point list, or the whole Markers row when it was the file's last marker (`MarkersRemoveMarkerRow`) | clears the history |
+| **Folder data edit** (`MetadataDataEntryHandler`, `MetadataTablesAndDatabaseUpdateValue`) | one field of a folder-level table, `WHERE FolderDataPath = ...` | clears the history |
+| **Duplicate record** (`TimelapseDuplicates.DuplicateCurrentRecord`) | a new data row (`AddFiles`), inserted into the in-memory table after the original; copies of the original's detections and classifications | clears the history (via `AddFiles`) |
+| **Extract video frame and create record** | a new .jpg file next to the video, then the same as a duplicate record | as above |
+| **Delete data** ("Only the data associated with...", `DeleteImages` → `DeleteFilesAndMarkers`) | deletes data rows and Markers rows in one transaction; recognitions cascade; then VACUUM | clears the history |
+
+### Design
+- **A second kind of change, `RowChange`** (new file `Undo/RowChange.cs`, no WPF):
+  - **Fields:** `Table`, `KeyColumn`, `Key` (an ID or a folder path, as text), `Before` and `After`.
+  - **Before and After** are each a dictionary of column → value, or null. **Before = null** means the row didn't exist (an insert), and **After = null** means it was removed (a delete). For an update, they hold only the columns changed.
+  - **Undo:** removes inserted rows, re-inserts removed rows with their original IDs, and sets updated columns back.
+  - **Redo** does the opposite.
+  - The check before applying (as now) compares the row's current values with After for undo, or Before for redo. A row that should be missing must be missing.
+- **`UndoStep` gets an optional list of row changes** alongside its field changes. The field changes stay a compact list, as most steps have no row changes, so typing and Copy to all are unaffected.
+- **Limits:** each column value in a row change counts as one field towards the 2,000,000 limit.
+- **Applying:**
+  - Field changes and row changes are written in one transaction.
+  - Undo applies a step's row changes in reverse order. On re-insert, parent rows (data) come before child rows (markers, detections, then classifications). On removal, children come first.
+  - The in-memory tables are then brought in line: the Markers list is reloaded, and for added or removed data rows the files are reselected (`ReselectAfterApplying`, as in Phase 1.5).
+- **Recording:** each operation captures what it is about to change, from memory where that's reliable (the Markers list) or from the database (full rows for Delete data). It records one step after its writes succeed, using the existing undo groups where the writes are spread out (markers: counter plus point list).
+
+### Steps
+
+#### P2.0 Model: `RowChange`, and `UndoStep` holding row changes
+- **What:** the class, merging rules, and counting towards the limits. Merging: steps with row changes don't merge, except folder-data typing (P2.3). No callers yet.
+- **Risk: low.**
+- **Auto:** model tests for counting, limits, groups with mixed changes, and undo/redo bookkeeping.
+
+#### P2.1 Applying row changes
+- **What:** `UndoApplyAsync` checks and writes row changes in the same transaction as field changes, ordered as above, with the busy indicator for large steps. Reload Markers, or reselect, afterwards.
+- **Risk: medium.**
+  - **Re-inserting rows with their original IDs:** IDs aren't reused by SQLite unless the highest ID was deleted. A re-insert can still fail if another row has taken that ID since; then the undo is refused, as with any change made since.
+  - **Foreign keys:** detections need their data row present first.
+- **Auto:** on a scratch copy, a hand-built step that deletes and re-inserts a data row with markers and detections. The database before and after is compared table by table.
+
+#### P2.2 Markers
+- **What:**
+  - Adding or removing a marker becomes one undo step: "Add marker: <counter>" or "Remove marker: <counter>", made of the counter's field change plus the Markers row change, including inserting or deleting that row.
+  - Uses an undo group, so the counter write, which isn't awaited, is included. Recorded from the in-memory Markers row, so there's no extra database read per click.
+  - After undo or redo, the markers and counter are redrawn. Undo goes back to the file first (option A).
+  - Saul's rule changes for markers: they would no longer grey out Undo.
+- **Risk: medium.**
+  - Marking is fast and frequent, so recording must add nothing noticeable per click. It only copies the row's point lists, which are short.
+  - The counter write and the marker write are separate today, so a step must wait for both.
+- **Hand test:** H16.
+
+#### P2.0–P2.2 as done (2026-11-26)
+- **Model:**
+  - New `Undo/RowChange.cs`: Table, KeyColumn, Key, Before and After, with insert, remove and update meaning as designed.
+  - `Then` combines two changes to the same row. Insert then update gives an insert with the new values; update then remove gives a remove of the original row; insert then remove gives no change.
+  - `UndoStep` has an optional `RowChanges` list. It's combined per row when steps merge or are grouped, and its values count in `CellCount`, so the limits and the busy-indicator threshold cover them.
+  - The two places that meant "field changes" now use `Changes.Count`: the Undo Stack tooltip, and showing a step's file.
+  - Model tests: 55 pass, 11 of them new.
+- **Applying:**
+  - `UndoApplyAsync` now also checks row changes, each row with its own query: a row expected missing must be missing, and the columns set must hold the step's values.
+  - It writes them in the same transaction as field changes. Undo does field changes first, then row changes in reverse; redo does row changes in order, then field changes. Each row becomes a DELETE, an INSERT (with its key) or an UPDATE of the columns changed.
+  - After a step that touched the Markers table, it reloads the Markers list.
+- **Markers:**
+  - `MarkersTryInsertNewMarkerRow`, `MarkersUpdateMarkerRow` and `MarkersRemoveMarkerRow` record row changes, via `UndoRecordMarkerRowChange`, instead of clearing the history. An update records only the one counter's point list. `UpdateSyncMarkerToDatabase` now returns whether it saved.
+  - If a marker write can't be saved, the history is cleared.
+  - In `TimelapseMarkingAndCounting`, adding or removing a marker is an undo group, "Add marker: <counter>" or "Remove marker: <counter>". The counter write passes an undo name (`Edit <counter>`), and the group ends once that write, which isn't awaited, completes.
+  - **Saul's rule (H10) no longer applies to markers:** they're undoable now, so they no longer grey out Undo.
+  - Undo goes to the changed file (option A), also when a step changed only a Markers row.
+- **Automated check** (`markercheck.ps1` and `markerdb.py`, on the Rundelview copy, Counter0, file 1), checking the database after each action. The counter started at 2, with no markers:
+  - Placing 3 markers: counter 5, 3 markers.
+  - Ctrl+Z ×3: (4, 2), (3, 1), then (2, 0) with the Markers row removed.
+  - Ctrl+Y ×3: back to (5, 3), with the row re-inserted.
+  - Right-click removal: (4, 2); Ctrl+Z restores (5, 3).
+  - Three final undos left the copy as it started.
+- **Not checked by the script:** whether the markers are redrawn correctly on screen. That's hand test H16.
+- **Fix after Saul's test (2026-11-26):**
+  - **Problem:** he added a marker, switched to the Overview, undid it, then returned to the full-size image, and the undone marker was still drawn until he navigated away and back.
+  - **Cause:** in the Overview, undo only refreshed the fields. The shown file's own marker list (`markersOnCurrentFile`) wasn't reloaded, and returning to the same file doesn't reload it.
+  - **Fix:** after any undo or redo that touched the Markers table, `UndoRefreshMarkersOfShownFile` reloads the shown file's markers and redraws them, in either view.
+  - **That fix alone made things worse:** in the Overview the hidden image has no size, so the reloaded markers were drawn at zero size and never redrawn, and none showed on returning.
+  - **Final fix:** `SwitchedToSingleImagesView` also reloads and redraws the shown file's markers once the image is laid out again (`Dispatcher.BeginInvoke` at Loaded priority).
+  - **Checked:** a screenshot check (`overviewmarker.ps1`), then Saul by hand: "Works".
+
+#### P2.3 Folder data edits
+- **What:**
+  - An edit of a folder-level field becomes a row change: the table, `FolderDataPath`, and the one column.
+  - Typing merges into one step, as for file fields.
+  - "Populate folder data" (`MetadataTablesAndDatabaseUpdateValue`) is recorded the same way.
+  - Renaming or moving folders (`MetadataUpdateFolderDataPath`) stays not undoable.
+- **Risk: low to medium.** The folder-data panel writes on every change, as the file fields did before d4c9ecb. Saving typed text when the edit is complete is a separate question (see question 4).
+- **Hand test:** H17.
+
+#### P2.4 Duplicate record and extract frame
+- **What:** recorded as row inserts: the new data row, its copied detections and classifications, and its markers row if any. Undo removes them and reselects; redo re-inserts them.
+- **The extracted .jpg** is handled as Saul decides (question 2).
+- **Risk: medium.** The duplicate is inserted into the in-memory table at a particular position (after the original). Reselecting rebuilds that order, which needs checking with duplicate-aware sorting.
+- **Hand test:** H18.
+
+#### P2.5 Delete data
+- **What:**
+  - Before deleting, capture the full rows being removed: data rows, Markers rows, and Detections, DetectionsVideo and Classifications rows for those files, read from the database.
+  - Undo re-inserts them with their original IDs, then reselects.
+  - A Delete data run too large for the field limit stays not undoable, with the status-bar note.
+- **Risk: medium to high.**
+  - The most tables, and the largest steps: a full data row has about 40 columns.
+  - The VACUUM that follows a delete doesn't change IDs, so re-inserting is safe. `ResetIDsAndVacuum` only runs when an image set is opened, and opening starts a new history.
+- **Timing:** the capture adds a database read before the delete. Time it once, on deleting the data of 10,000 files on the 100k copy, since this is the one uncertain cost.
+- **Hand test:** H19.
+
+#### P2.6 Wrap-up
+- Saul's hand tests H16–H20.
+- Remove the `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING` switches.
+- Revisit the 2,000,000-field limit, given Delete data's full rows and wide CSV imports.
+
+### Hand tests for Phase 2 (proposed)
+- **H16, markers:**
+  - Add 3 markers to a counter, then Ctrl+Z three times. Each removes one marker, and the counter goes down by one each time.
+  - Ctrl+Y adds them back at the same places.
+  - Remove a file's only marker, then undo: the marker comes back.
+  - Mark on file 5, go to file 50, then Ctrl+Z: Timelapse returns to file 5.
+- **H17, folder data:** edit a folder-level field, then undo and redo. Type a word: one undo step.
+- **H18, duplicates:** duplicate a record, then undo: the duplicate is gone, and the original keeps its data, markers and recognitions. Redo brings it back. Do the same with Extract video frame.
+- **H19, Delete data:**
+  - Mark files for deletion, choose "Only the data associated with...", then undo. The files' data, markers and recognitions are back.
+  - Redo removes them again.
+- **H20, mixed:** a sequence of a marker, a CSV import, a duplicate and a delete, undone all the way back, then redone forward.
+
+### Questions for Saul
+1. **Markers:** one undo step per marker (Ctrl+Z removes the last marker placed), or merge consecutive markers on the same file and counter into one step? **Recommended: one per marker.** At 100 steps, a long marking session keeps the last 100 markers undoable.
+2. **Extract frame:** on undo, what happens to the extracted .jpg?
+   - **(a) Move it to the DeletedFiles folder, and back on redo.** Recommended: it matches how Timelapse deletes files.
+   - **(b) Leave it where it is.** But then "Add files to image set" would pick it up later.
+3. **Deleting files** (not only their data) moves image files to DeletedFiles, as well as removing their rows. It could be made undoable too, by moving the files back and re-inserting the rows, but files on disk add risk. Include it in Phase 2, or leave it not undoable?
+4. **Folder data typing** writes on every keystroke, as the file fields did. Should it also save when the edit is complete (the d4c9ecb approach), as part of P2.3?
+5. **Order:** start with markers (P2.0–P2.2), since they bring the most everyday benefit, and check in with you before P2.3–P2.5?
 
 ## Timing tests
 

@@ -69,6 +69,19 @@ namespace Timelapse.Database
         }
         #endregion
 
+        #region Recording marker changes (Phase 2)
+        /// <summary>
+        /// Record a change to a file's Markers row: inserted (before is null), removed (after is null), or a point list changed.
+        /// Called by the marker methods once the change is saved. Adding or removing a marker wraps its writes (the counter and
+        /// the Markers row) in an undo group (see TimelapseWindow's marker handlers), so this joins the counter's change as one step.
+        /// </summary>
+        private void UndoRecordMarkerRowChange(long imageID, Dictionary<string, string> before, Dictionary<string, string> after)
+        {
+            UndoRecord(new("Edit markers", [], null,
+                [new RowChange(DBTables.Markers, DatabaseColumn.ID, imageID.ToString(System.Globalization.CultureInfo.InvariantCulture), before, after)]));
+        }
+        #endregion
+
         #region Recording bulk updates (Phase 1.5: populate dialogs, CSV import, date corrections, Delete data)
         // The bulk update methods record an update this way:
         //   List<CellChange> changes = UndoCaptureBulk(updates, undo);   // just before writing: reads the old values
@@ -251,7 +264,9 @@ namespace Timelapse.Database
             {
                 // Check, then build the statements, on a background thread, as a large step (e.g., Copy to all) can have many fields
                 reportStage?.Invoke(UndoApplyStage.Checking);
-                List<string> statements = await Task.Run(() => UndoCellsHoldExpectedValues(step, isUndo) ? UndoBuildUpdateStatements(step, isUndo) : null);
+                List<string> statements = await Task.Run(() => UndoCellsHoldExpectedValues(step, isUndo) && UndoRowsHoldExpectedValues(step, isUndo)
+                    ? UndoBuildStatements(step, isUndo)
+                    : null);
                 if (statements == null)
                 {
                     return UndoApplyResult.Changed;
@@ -284,6 +299,7 @@ namespace Timelapse.Database
                         FileTable?.Find(change.Id)?.SetValueFromDatabaseString(change.DataLabel, isUndo ? change.OldValue : change.NewValue);
                     }
                 });
+                UndoReloadInMemoryTables(step);
 
                 if (isUndo)
                 {
@@ -320,6 +336,102 @@ namespace Timelapse.Database
                 }
             }
             return true;
+        }
+
+        // Whether every row the step changed is still as the step left it: as its After for an undo, as its Before for a redo.
+        // A row the step left missing (removed, or not yet inserted) must still be missing, and the columns the step set must hold its values.
+        // Steps have few row changes (e.g., a marker step has one), so each row is read with its own query.
+        private bool UndoRowsHoldExpectedValues(UndoStep step, bool isUndo)
+        {
+            foreach (RowChange change in step.RowChanges)
+            {
+                IReadOnlyDictionary<string, string> expected = isUndo ? change.After : change.Before;
+                string where = $"{change.KeyColumn} = {Sql.Quote(change.Key)}";
+                if (expected == null)
+                {
+                    DataTable count = Database.GetDataTableFromSelect($"SELECT COUNT(*) FROM {change.Table} WHERE {where}");
+                    if (count == null || count.Rows.Count == 0 || Convert.ToInt64(count.Rows[0][0]) != 0)
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                List<string> columns = [.. expected.Keys];
+                DataTable table = Database.GetDataTableFromSelect(
+                    $"SELECT {string.Join(", ", columns.Select(column => $"CAST({column} AS TEXT)"))} FROM {change.Table} WHERE {where}");
+                if (table == null || table.Rows.Count != 1)
+                {
+                    return false;
+                }
+                for (int i = 0; i < columns.Count; i++)
+                {
+                    string current = table.Rows[0][i] == DBNull.Value ? null : Convert.ToString(table.Rows[0][i]);
+                    if (!UndoIsSameValue(current, expected[columns[i]]))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // The statements that undo or redo the step, written in one transaction.
+        // A step's changes are undone in the reverse of the order they were made, and redone in that order:
+        // e.g., removing a file's data removes its markers and detections before the file's row, so undoing it re-inserts the file's row first.
+        // Row changes are recorded in the order they were made; field changes come after any rows they need (e.g., a re-inserted row).
+        private static List<string> UndoBuildStatements(UndoStep step, bool isUndo)
+        {
+            List<string> statements = [];
+            if (isUndo)
+            {
+                statements.AddRange(UndoBuildUpdateStatements(step, isUndo));
+                for (int i = step.RowChanges.Count - 1; i >= 0; i--)
+                {
+                    statements.Add(UndoBuildRowStatement(step.RowChanges[i], isUndo));
+                }
+            }
+            else
+            {
+                foreach (RowChange change in step.RowChanges)
+                {
+                    statements.Add(UndoBuildRowStatement(change, isUndo));
+                }
+                statements.AddRange(UndoBuildUpdateStatements(step, isUndo));
+            }
+            return statements;
+        }
+
+        // The statement that takes a row from the values the change left (undo) or found (redo) to the others:
+        // a DELETE if the row is to be missing, an INSERT if it is missing now, or else an UPDATE of the columns changed
+        private static string UndoBuildRowStatement(RowChange change, bool isUndo)
+        {
+            IReadOnlyDictionary<string, string> target = isUndo ? change.Before : change.After;
+            IReadOnlyDictionary<string, string> current = isUndo ? change.After : change.Before;
+            string where = $"{change.KeyColumn} = {Sql.Quote(change.Key)}";
+            if (target == null)
+            {
+                return $"DELETE FROM {change.Table} WHERE {where}";
+            }
+            if (current == null)
+            {
+                return $"INSERT INTO {change.Table} ({string.Join(", ", target.Keys)}) VALUES ({string.Join(", ", target.Values.Select(UndoSqlValue))})";
+            }
+            return $"UPDATE {change.Table} SET {string.Join(", ", target.Select(column => $"{column.Key} = {UndoSqlValue(column.Value)}"))} WHERE {where}";
+        }
+
+        private static string UndoSqlValue(string value)
+        {
+            return value == null ? Sql.Null.Trim() : Sql.Quote(value);
+        }
+
+        // Bring in-memory copies of the tables a step's row changes touched in line with the database.
+        // Data rows added or removed are handled by reselecting the files (UndoStep.ReselectAfterApplying), done by the caller.
+        private void UndoReloadInMemoryTables(UndoStep step)
+        {
+            if (step.RowChanges.Any(change => change.Table == DBTables.Markers))
+            {
+                MarkersLoadRowsFromDatabase();
+            }
         }
 
         // One UPDATE statement per field and value, for up to UndoIdsPerStatement files each.

@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using Timelapse.Constant;
 using Timelapse.Controls;
 using Timelapse.Database;
 using Timelapse.DataTables;
@@ -149,6 +153,10 @@ namespace Timelapse
                         {
                             UndoRefreshDisplay();
                         }
+                        if (step.RowChanges.Any(change => change.Table == DBTables.Markers))
+                        {
+                            UndoRefreshMarkersOfShownFile();
+                        }
                         StatusBar.SetMessage($"{(isUndo ? "Undid" : "Redid")}: {step.Name}");
                         break;
                     case UndoApplyResult.Changed:
@@ -172,26 +180,43 @@ namespace Timelapse
             }
         }
 
-        // In the single-file view, show the file a step changed, if it changed only one file, and that file is in the selection but not shown
+        // In the single-file view, show the file a step changed, if it changed only one file, and that file is in the selection but not shown.
+        // The files are those of its field changes, and of any Markers rows it changed (e.g., removing a marker from a counter already at 0).
         private void UndoShowStepFileIfNeeded(FileDatabase fileDatabase, UndoStep step)
         {
-            if (MarkableCanvas.IsThumbnailGridVirtualizedVisible || step.CellCount == 0)
+            if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
             {
                 return;
             }
-            long id = step.Changes[0].Id;
-            foreach (CellChange change in step.Changes)
+            IEnumerable<long> ids = step.Changes.Select(change => change.Id)
+                .Concat(step.RowChanges.Where(change => change.Table == DBTables.Markers).Select(change => long.Parse(change.Key, CultureInfo.InvariantCulture)));
+            long id = -1;
+            foreach (long changedId in ids)
             {
-                if (change.Id != id)
+                if (id >= 0 && changedId != id)
                 {
                     return;
                 }
+                id = changedId;
             }
-            if (DataHandler.ImageCache.Current?.ID == id || fileDatabase.FileTable?.Find(id) is not ImageRow row)
+            if (id < 0 || DataHandler.ImageCache.Current?.ID == id || fileDatabase.FileTable?.Find(id) is not ImageRow row)
             {
                 return;
             }
             FileShow(fileDatabase.FileTable.IndexOf(row));
+        }
+
+        // Reload and redraw the markers of the file shown in the single-image view: after an undo or redo changed markers, and
+        // when returning from the Overview (see SwitchedToSingleImagesView). In the Overview, an undo only refreshes the fields, and
+        // the image is hidden there, so its markers are redrawn once it is shown again at its size.
+        private void UndoRefreshMarkersOfShownFile()
+        {
+            if (DataHandler?.ImageCache?.Current == null)
+            {
+                return;
+            }
+            markersOnCurrentFile = DataHandler.FileDatabase.MarkersGetMarkersForCurrentFile(DataHandler.ImageCache.Current.ID);
+            MarkableCanvas_UpdateMarkers();
         }
 
         // Show the values now in the data: the shown file's fields, or in the Overview, the fields of the selected files
