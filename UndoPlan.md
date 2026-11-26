@@ -19,9 +19,9 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Done; checked in the app 2026-11-26 | a138f10 |
 | P1.3 | Merging keystrokes and spins into one step | Done; checked in the app 2026-11-26 | a138f10 |
 | P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Done; checked and timed in the app 2026-11-26 | b4181e8 |
-| P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Done; checked in the app 2026-11-26 | (next commit) |
-| P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Not started | |
-| P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Not started | |
+| P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Done; checked in the app 2026-11-26 | 6f46e91 |
+| P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Done; checked in the app 2026-11-26 | (next commit) |
+| P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Done; checked in the app 2026-11-26 | (next commit) |
 | P1.8 | Clearing the history after operations that aren't recorded | Not started | |
 | P1.9 | After-timing, hand tests, cleanup of temporary switches | Not started | |
 | P1.5x | Phase 1.5: bulk dialogs, CSV import, date corrections | Later | |
@@ -327,6 +327,32 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
   - On a copy of a test `.ddb`, run random sequences of recorded edits, undos and redos (1,000 operations). After each, compare the database with a simple model of the expected values.
   - Mismatch test: change a cell directly, then confirm undo refuses.
 - **Hand:** H5 and H6.
+- **Done (2026-11-26), together with P1.7:**
+  - **Data side, in `Database/FileDatabaseUndo.cs`:** `UndoApplyAsync(step, isUndo)` returns `UndoApplyResult` (Applied, Changed or Failed), and runs under `_fileTableWriteSemaphore`.
+    1. **Check:** `UndoCellsHoldExpectedValues` reads every cell from the **database**, with `SELECT Id, CAST(<field> AS TEXT) … WHERE Id IN (…)` in chunks of 500. Each must equal the step's new value (for undo) or old value (for redo), with null treated as empty; a missing row counts as changed.
+      - **Changed from the plan:** the check originally read rows in memory from `FileTable`. Testing showed that misses changes written to the file from outside, and the in-app test overwrote such a change, so it now always reads the database. `CAST` is needed because the DateTime column is declared `DATETIME`, which the SQLite library would otherwise convert to a date.
+    2. **Write:** `UndoBuildUpdateStatements` makes one `UPDATE DataTable SET <field> = '<value>' WHERE Id IN (…)` per field and value, in chunks of 500. All statements run in one `ExecuteNonQueryWithRollback` transaction, with the usual retry dialog.
+    3. **In memory:** for each cell, `FileTable.Find(id)?.SetValueFromDatabaseString(...)`.
+    4. **History:** `UndoHistory.UndoApplied` or `RedoApplied`.
+  - **Window side, in the new `TimelapsePartialClasses/TimelapseUndo.cs`:** `UndoOrRedoAsync(isUndo)`.
+    - It does nothing while busy or while another undo is running.
+    - It waits for queued edits (`DataHandler.UndoWaitForPendingEditsAsync`), then seals.
+    - With nothing to undo or redo, it shows "Operation is not undoable" beside the cursor (`ToastNotifier.ShowInformationByCursor`).
+    - Option A: a single-file step in the single view shows that file first (`UndoShowStepFileIfNeeded`).
+    - After applying, it refreshes: `FileShow(currentRow, true)` in the single view, or `DataEntryControls.SetEnableState(MultipleImageView, selectedCount)` in the Overview. The status bar says "Undid: <name>" or "Redid: <name>".
+    - **If Changed:** it clears the history, shows the notice, and explains in the status bar.
+    - **If Failed:** it clears the history and explains in the status bar.
+  - **Checked in the app:** script `p16check.ps1` gave 13 of 13 PASS on the scratch copy, and `p16overview.ps1` passed.
+    - The empty history shows the notice, and the menu items are greyed out.
+    - Species, then the typed note, are undone in turn; the note is undone as one step and shown on screen.
+    - Ctrl+Y and Ctrl+Shift+Z redo.
+    - Undo from file 10 went back to file 5.
+    - Undo of Copy to all restored every file's own value.
+    - A change written to the file from outside made undo refuse, changing nothing, with the notice, the status message, and the history cleared.
+    - Ctrl+Z while typing in Note0 undid the typed text.
+    - The DateTime picker edit was undone.
+    - The Overview undo of a 4-file Species change restored each file's own value.
+    - **Not checked automatically:** the Overview's Species box display after undo (its value isn't readable through UI Automation). Covered by hand test H3.
 
 ### P1.7 Menu and shortcuts
 - **What:**
@@ -340,6 +366,16 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
 - **Risk: Medium.** Possible key conflicts with existing shortcuts (Ctrl+D is already duplicate, and Ctrl+Z, Y and Shift+Z are currently free). Also the focus rule inside the toolkit's controls, such as the IntegerUpDown text part and the combo boxes.
 - **Auto:** build and check the shortcut table for clashes.
 - **Hand:** H7.
+- **Done (2026-11-26):**
+  - **`TimelapseWindow.xaml`:** `MenuItemUndo` ("_Undo", Ctrl+Z), `MenuItemRedo` ("Re_do", Ctrl+Y, since R is taken by Restore defaults) and a separator, at the top of the Edit menu.
+  - **`Edit_SubmenuOpening` calls `UndoSetMenuItems`,** which names the step ("Undo Edit Species", with underscores doubled) and greys out the items when there's nothing to act on, while busy, or while an undo is running.
+  - **Shortcuts:** `Handle_PreviewKeyDown` handles Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
+    - **Focus rule, changed from the plan:** the data entry fields already pass every Ctrl key to `Handle_PreviewKeyDown` and mark it handled (`DataEntryControl.Do_PreviewKeyDown`). So their own text undo has never been reachable, and the planned "leave Ctrl+Z to the text box" rule made Ctrl+Z do nothing there.
+    - Now, in data entry fields (`forceSendToMainWindow || DataEntryControls.IsKeyboardFocusWithin`), Ctrl+Z is always Timelapse's undo. Typing is merged, so that undoes the typed value.
+    - Elsewhere, e.g. the Find box, a text box that can undo keeps the key.
+    - **H7 is updated accordingly:** in a data entry field, Ctrl+Z undoes the field's typed value as a whole.
+  - **No shortcut clashes:** the existing Ctrl shortcuts are F, D, Shift+D, Space and the QuickPaste digits.
+  - **Status-bar note for a step too large to undo** (Saul's choice over a dialog): `FileDatabase.UndoRecord` shows it when `Record` rejects a step larger than `MaximumCells`. A group that overflows isn't reported, as it would need an Overview QuickPaste over more than 2 million cells.
 
 ### P1.8 Clear the history after operations that aren't recorded
 - **What:** call `UndoHistory.Clear(reason)` when each of these finishes:

@@ -34,6 +34,8 @@ namespace Timelapse
         {
             FilePlayer_Stop(); // In case the FilePlayer is going
 
+            UndoSetMenuItems();
+
             // Enable / disable various edit menu items depending on whether we are looking at the single image view or overview
             bool state = IsDisplayingSingleImage();
             MenuItemCopyPreviousValues.IsEnabled = state;

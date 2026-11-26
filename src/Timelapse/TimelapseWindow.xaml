@@ -240,6 +240,13 @@
                 <!-- Edit Menu -->
                 <MenuItem Name="MenuItemEdit" Header="_Edit" IsEnabled="false" IsTabStop="false" SubmenuOpened="Edit_SubmenuOpening" >
 
+                    <!-- Undo / Redo. Their headers name the edit they would undo or redo, and are set in Edit_SubmenuOpening -->
+                    <MenuItem Name="MenuItemUndo" Header="_Undo" Click="MenuItemUndo_Click" InputGestureText="Ctrl+Z"
+                              ToolTip="Undo your last data edit"/>
+                    <MenuItem Name="MenuItemRedo" Header="Re_do" Click="MenuItemRedo_Click" InputGestureText="Ctrl+Y"
+                              ToolTip="Redo the data edit you last undid"/>
+                    <Separator Name="MenuSUndo"/>
+
                     <!-- Find image -->
                     <MenuItem Name="MenuItemFindImage" Header="_Find file" Click="MenuItemFindByFileName_Click" ToolTip="Find an image or video file whose filename contains your case-insensitive search term" 
                               InputGestureText="control-F"/>

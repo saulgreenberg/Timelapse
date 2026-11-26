@@ -1,0 +1,140 @@
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Windows;
+using Timelapse.Controls;
+using Timelapse.Database;
+using Timelapse.DataTables;
+using Timelapse.Enums;
+using Timelapse.Undo;
+
+// ReSharper disable once CheckNamespace
+namespace Timelapse
+{
+    // Undo and redo of data edits (see UndoPlan.md): the Edit menu items, their shortcuts (in TimelapseKeyboardShortcuts),
+    // and showing the result. Recording the edits is done where they are made; applying an undo to the data is in FileDatabaseUndo.
+    public partial class TimelapseWindow
+    {
+        #region Private variables
+        // Shown beside the cursor when there is nothing that can be undone or redone, e.g., after an operation that isn't undoable
+        private const string UndoNotAvailableMessage = "Operation is not undoable";
+
+        private bool isUndoOrRedoInProgress;
+        #endregion
+
+        #region Menu callbacks
+        private void MenuItemUndo_Click(object sender, RoutedEventArgs e)
+        {
+            UndoOrRedoAsync(true).ContinueWith(t => Trace.WriteLine(t.Exception), TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        private void MenuItemRedo_Click(object sender, RoutedEventArgs e)
+        {
+            UndoOrRedoAsync(false).ContinueWith(t => Trace.WriteLine(t.Exception), TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        // Called when the Edit menu opens: name the edit that Undo and Redo would act on, and grey them out when there is none
+        private void UndoSetMenuItems()
+        {
+            UndoHistory history = DataHandler?.FileDatabase?.UndoHistory;
+            bool isAvailable = history != null && !isUndoOrRedoInProgress && !BusyCancelIndicator.IsBusy;
+            string undoName = isAvailable ? history.UndoName : null;
+            string redoName = isAvailable ? history.RedoName : null;
+            MenuItemUndo.IsEnabled = undoName != null;
+            MenuItemRedo.IsEnabled = redoName != null;
+            // Underscores in a step's name (e.g., from a field's label) are doubled, so they aren't taken as access keys
+            MenuItemUndo.Header = undoName != null ? $"_Undo {undoName.Replace("_", "__")}" : "_Undo";
+            MenuItemRedo.Header = redoName != null ? $"Re_do {redoName.Replace("_", "__")}" : "Re_do";
+        }
+        #endregion
+
+        #region Undo or redo
+        /// <summary>
+        /// Undo the latest edit (isUndo) or redo the latest undone one, then show the result.
+        /// If there's nothing to undo or redo, a brief notice is shown beside the cursor instead.
+        /// </summary>
+        private async Task UndoOrRedoAsync(bool isUndo)
+        {
+            FileDatabase fileDatabase = DataHandler?.FileDatabase;
+            if (fileDatabase == null || isUndoOrRedoInProgress || BusyCancelIndicator.IsBusy)
+            {
+                return;
+            }
+            isUndoOrRedoInProgress = true;
+            try
+            {
+                // Let any edit still being saved (e.g., the last keystroke) finish first, and end its step, so that it is the one undone
+                await DataHandler.UndoWaitForPendingEditsAsync();
+                UndoHistory history = fileDatabase.UndoHistory;
+                history.Seal();
+                UndoStep step = isUndo ? history.PeekUndo() : history.PeekRedo();
+                if (step == null)
+                {
+                    ToastNotifier.ShowInformationByCursor(UndoNotAvailableMessage);
+                    return;
+                }
+
+                // If the step changed a single file that isn't the one shown, show that file first, so the change can be seen
+                UndoShowStepFileIfNeeded(fileDatabase, step);
+
+                UndoApplyResult result = await fileDatabase.UndoApplyAsync(step, isUndo);
+                switch (result)
+                {
+                    case UndoApplyResult.Applied:
+                        UndoRefreshDisplay();
+                        StatusBar.SetMessage($"{(isUndo ? "Undid" : "Redid")}: {step.Name}");
+                        break;
+                    case UndoApplyResult.Changed:
+                        history.Clear("The data was changed in another way after the edit was made");
+                        ToastNotifier.ShowInformationByCursor(UndoNotAvailableMessage);
+                        StatusBar.SetMessage($"Could not {(isUndo ? "undo" : "redo")} '{step.Name}', as its data was since changed in another way. Nothing was changed. Undo is no longer available for earlier edits.");
+                        break;
+                    case UndoApplyResult.Failed:
+                        history.Clear($"The {(isUndo ? "undo" : "redo")} could not be saved");
+                        StatusBar.SetMessage($"Could not {(isUndo ? "undo" : "redo")} '{step.Name}', as it could not be saved. Nothing was changed.");
+                        break;
+                }
+            }
+            finally
+            {
+                isUndoOrRedoInProgress = false;
+            }
+        }
+
+        // In the single-file view, show the file a step changed, if it changed only one file, and that file is in the selection but not shown
+        private void UndoShowStepFileIfNeeded(FileDatabase fileDatabase, UndoStep step)
+        {
+            if (MarkableCanvas.IsThumbnailGridVirtualizedVisible || step.CellCount == 0)
+            {
+                return;
+            }
+            long id = step.Changes[0].Id;
+            foreach (CellChange change in step.Changes)
+            {
+                if (change.Id != id)
+                {
+                    return;
+                }
+            }
+            if (DataHandler.ImageCache.Current?.ID == id || fileDatabase.FileTable?.Find(id) is not ImageRow row)
+            {
+                return;
+            }
+            FileShow(fileDatabase.FileTable.IndexOf(row));
+        }
+
+        // Show the values now in the data: the shown file's fields, or in the Overview, the fields of the selected files
+        private void UndoRefreshDisplay()
+        {
+            if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+            {
+                DataEntryControls.SetEnableState(ControlsEnableStateEnum.MultipleImageView, MarkableCanvas.ThumbnailGridVirtualized.SelectedCount());
+            }
+            else if (DataHandler.ImageCache.CurrentRow >= 0)
+            {
+                FileShow(DataHandler.ImageCache.CurrentRow, true);
+            }
+        }
+        #endregion
+    }
+}
