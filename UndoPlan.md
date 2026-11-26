@@ -14,8 +14,8 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | Step | What | Status | Commit |
 |---|---|---|---|
 | A | Analysis of all update operations | Done 2026-11-26 | — |
-| P1.0 | Timing instrumentation and baseline measurements | Instrumentation done and checked; awaiting commit and Saul's baseline run | |
-| P1.1 | Undo model: steps, history, limits (no UI) | Not started | |
+| P1.0 | Timing instrumentation and baseline measurements | Done. Baseline recorded 2026-11-26 (see Baseline results) | a8e435b |
+| P1.1 | Undo model: steps, history, limits (no UI) | Done and tested 2026-11-26; awaiting commit | |
 | P1.2 | Recording single-file edits (typing, choices, flags, numbers, dates) | Not started | |
 | P1.3 | Merging keystrokes and spins into one step | Not started | |
 | P1.4 | Recording multi-file edits: Overview, Copy to all, Propagate (both) | Not started | |
@@ -154,6 +154,31 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
   - same-value compression,
   - recording from several threads at once,
   - memory per 1 million recorded cells, both identical and distinct values.
+- **Done (2026-11-26):**
+  - **New files** in `src/Timelapse/Undo/`:
+    - `CellChange.cs`: a readonly struct of `Id`, `DataLabel`, `OldValue`, `NewValue`, with `IsNoChange`.
+    - `UndoStep.cs`: `Name`, `MergeKey`, `IsSealed` and `Changes`. No-op cells are dropped when it's built. `Merge` keeps each cell's first old value and latest new value, matching position by position when the cells are the same (the typing case) and by dictionary otherwise.
+    - `UndoHistory.cs`:
+      - `Record`, `Seal`, `BeginGroup`/`EndGroup`/`IsGroupOpen`, `PeekUndo`/`UndoApplied`, `PeekRedo`/`RedoApplied`, `Clear(reason)`.
+      - `CanUndo`/`CanRedo`, `UndoName`/`RedoName`, `TotalCells`, `LastClearReason`.
+      - Limits of 100 steps and 2,000,000 cells (constructor parameters for tests).
+      - The static `IsRecordingEnabled` is false when `TIMELAPSE_UNDO=0`.
+      - All methods are thread-safe through one `Lock`.
+  - **Behavior decisions made here:**
+    - An oversized step, or a group that grows oversized, clears the whole history and returns false. A group that overflows stays open but discards the rest of its steps until `EndGroup`, so they aren't recorded separately.
+    - Steps with a null merge key never merge.
+    - A recorded step seals the previous one.
+    - Undo seals the step it undoes.
+    - A new record clears redo.
+    - Trimming drops the oldest steps but always keeps the newest.
+    - `UndoApplied`/`RedoApplied` throw if given a step other than the one peeked, which catches caller bugs.
+  - **Nothing calls it yet,** and the Timelapse Release build succeeded with 0 warnings.
+  - **Tests:** `UndoTiming/UndoModelTests` is a console project that compiles the Undo files directly. Run it with `dotnet run -c Release` from that folder; with `TIMELAPSE_UNDO=0` and the argument `disabled`, it checks the off switch.
+    - **30 of 30 checks pass:** order and names, redo cleared by a new record, merging (keystrokes, sealed, different keys, null key, dictionary path), no-op cells, step and cell limits, oversized step, groups (collect, empty, nested refused, oversized, resume afterwards), misuse throws, clear, and 8 threads recording 160,000 steps at once with consistent totals. The off switch is checked too.
+    - **Measured:**
+      - **32 bytes per recorded cell** (target ≤ 40): 2 million cells is about 64 MB.
+      - **Capture 0.003 µs and building the step 0.013 µs per cell,** together about 0.2% of the existing 9 µs-per-row loop (target < 5%).
+  - **Note for P1.4:** building an `UndoStep` copies the capture list, so for a moment both exist (about 32 MB extra per million cells). That's acceptable. If memory turns out tight at 1,000,000 files, let the step take over the list instead of copying it.
 
 ### P1.2 Record single-file edits
 - **What:**
@@ -292,6 +317,46 @@ The aim is to show that **having undo available** costs nothing noticeable in ro
 10. **T8:** reselect all files 5 times (Select → Reselect).
 11. Close Timelapse and send me the CSV, or tell me where it is. I'll compare the three runs and add the results below.
 
+## Baseline results (2026-11-26, before any undo code)
+
+**How it was run:**
+- Claude drove the P1.0 Release build (commit a8e435b) through UI Automation, with `TIMELAPSE_UNDO_TIMING=1`.
+- Raw data: `UndoTiming/baseline-2026-11-26.csv`.
+- The automation scripts are in `UndoTiming/scripts`, to repeat the identical run after undo is added. They include `common.ps1` and `t1`, `t1choice`, `t2`, `t3`, `t4t8`, `t5t6`, `t7`, `t7qp`; the rest are exploration helpers. They need adjusting if the window layout or screen differs.
+
+**Sets:**
+- `D:\Rundelview` (5,092 files, HDD) for T1, T2, T3, T5, T6, T7. Saul has a backup of its database, since the run changed its data.
+- `TestSets\UndoTiming100k` (100,000 files, no images) for T4 and T8.
+
+**Deviations from the script:**
+- T2 used Rundelview, because the Overview can't open on a set with no images. It used 104 selected files.
+- T3 used all 5,092 Rundelview files instead of about 10,000.
+- QuickPaste used Rundelview's existing item "QuickPaste #1".
+
+**Results:**
+
+| Test | Operation (files) | n | Median ms | Notes |
+|---|---|---|---|---|
+| T1 | Edit, single file (keystrokes, choices, flag; also the deferred writes from T7) | 416 | 111 | Almost all database write time on the HDD; range 0.4–1,880 |
+| T5 | Date/time edit | 20 | 130 | |
+| T6 | Show file (navigation) | 269 | 1.3 | p90 3.3 |
+| T7 | QuickPaste (setting controls only) | 20 | 0.9 | Its writes are counted as Edits |
+| T7 | Copy previous values (setting controls only) | 20 | 0.3 | Its writes are counted as Edits |
+| T7 | Restore defaults | 21 | 712 | Writes each field one after another |
+| T2 | Edit in Overview (104) | 20 | 260 | In-memory loop 0.56 ms; the rest is the database write |
+| T3 | Copy to all (5,092) | 5 | 396 | In-memory loop 31.6 ms; database write 121–1,044 |
+| T3 | Propagate forward (5,091) | 5 | 173 | In-memory loop 30.6 ms |
+| T4 | Copy to all (100,000) | 3 | 1,103 | **In-memory loop 898 ms (about 9 µs per row)**; database write 204 ms |
+| T8 | Select and show (100,000) | 6 | 1,028 | First load 2,056 |
+| T8 | Select and show (5,092) | 2 | 382 | |
+
+**Memory:** private memory was 393 MB before T4 and 453 MB after it, on 100,000 files.
+
+**What this means for undo:**
+- **Database writes dominate and vary a lot** (HDD: 100–1,000 ms for the same operation). So compare the stable numbers: the **UpdateFilesCore in-memory loop** (about 9 µs per row), and the medians of Show file, QuickPaste and Copy previous values.
+- **The loop is where recording old values adds cost** (P1.4). At about 9 µs per row now, the target of under 5% means under about 0.45 µs per row for the capture.
+- For **single edits**, undo's added cost (well under 0.2 ms) is tiny next to the 111 ms write. The risk is near zero, but it will still be measured.
+
 ## Hand test script
 
 Use a **copy** of a test image set. Each test also needs: no error dialogs, and the values still correct after closing and reopening the image set.
@@ -336,4 +401,14 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
   - Saul's rule added to P1.7: Undo/Redo greyed out when unavailable, and the shortcuts show "Operation is not undoable" beside the cursor through the existing `ToastNotifier.ShowInformationByCursor`.
   - Saul answered all five questions (recorded under Questions). For question 4 he chose A: go back to the changed file.
   - Saul said "Start P1.0". The instrumentation was added, built and checked (details under P1.0). It's uncommitted, pending Saul's OK.
-  - **Next:** commit P1.0 as a checkpoint if Saul agrees. Then Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.
+  - P1.0 committed as a8e435b (with this plan). This status update is uncommitted.
+  - **Test sets for timing:**
+    - **`C:\Users\saulg\Desktop\TestSets\UndoTiming100k`** is a copy of Gracia's TacInfra_ORPI (CamtrapDP, 43 fields), trimmed to exactly 100,000 files, with no images. Use it for T2, T3, T4 and T8.
+    - **`D:\Rundelview`** has 5,092 files with real images on an HDD. Saul made his own backup of its database. Use it for T1, T5, T6 and T7.
+    - The 1,000,000-file final test will be a trimmed copy of Chloe's 5,967,712-file SPEC_Lion set (`TestSets\Chloe\CMN_troubleshootingTimeLapse 1\…`).
+    - Audrey's master set (773,982 files) is the alternative.
+  - At Saul's request, Claude ran the baseline itself by UI automation (Saul's own first attempt recorded nothing, because `set` in PowerShell doesn't set an environment variable). Results are under Baseline results. **P1.0 is complete.**
+  - **Next:** Saul's go-ahead for P1.1.
+  - Saul said yes. P1.1 is done and tested (details under P1.1), and uncommitted along with the `UndoTiming` folder (baseline CSV, automation scripts, model tests).
+  - **Next:** commit P1.1 if Saul agrees, then his go-ahead for P1.2 (the first step that changes Timelapse's behavior: recording single-file edits).
+  - (Superseded) Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.
