@@ -119,6 +119,29 @@ static class P
         Check(steps <= 100 && steps > 0, $"9 steps within limit ({steps})");
         Check(h.TotalCells == cells, $"9 total cells consistent ({h.TotalCells} vs {cells})");
 
+        // 10 finding the rows of a bulk update (B1): by ID, by File and RelativePath, by File alone (duplicates), no match, unidentifiable
+        (long, string, string)[] table =
+        [
+            (1, "a.jpg", "cam1"), (2, "a.jpg", "cam2"), (3, "b.jpg", "cam1"), (4, "b.jpg", "cam1"),  // 3 and 4 are duplicates
+            (5, "A.jpg", "cam1"), (6, null, "cam1"), (7, "c.jpg", null),
+        ];
+        int reads = 0;
+        IEnumerable<(long, string, string)> ReadAll() { reads++; return table; }
+        List<long[]> m = UndoRowMatcher.Match([(9, null, null), (null, "a.jpg", "cam1"), (null, "b.jpg", null), (null, "a.jpg", null),
+                                               (null, "x.jpg", null), (null, "c.jpg", "cam1"), (null, "c.jpg", null)], ReadAll);
+        Check(m != null && m.Count == 7, "10 one result per update");
+        Check(m[0].SequenceEqual([9L]), "10 by ID, taken as given");
+        Check(m[1].SequenceEqual([1L]), "10 by File and RelativePath (case-sensitive, so not A.jpg)");
+        Check(m[2].SequenceEqual([3L, 4L]), "10 by File alone matches both duplicates");
+        Check(m[3].SequenceEqual([1L, 2L]), "10 by File alone matches every folder");
+        Check(m[4].Length == 0, "10 no matching file");
+        Check(m[5].Length == 0, "10 a NULL RelativePath never matches");
+        Check(m[6].SequenceEqual([7L]), "10 by File alone matches a row with NULL RelativePath");
+        Check(reads == 1, $"10 rows read once ({reads})");
+        reads = 0;
+        Check(UndoRowMatcher.Match([(1, null, null), (2, null, null)], ReadAll) != null && reads == 0, "10 ID-only updates don't read the table");
+        Check(UndoRowMatcher.Match([(1, null, null), (null, null, "cam1")], ReadAll) == null, "10 an update with neither ID nor File can't be identified");
+
         Console.WriteLine($"{pass} passed, {fail} failed");
 
         // 10 memory and speed for 1,000,000 cells

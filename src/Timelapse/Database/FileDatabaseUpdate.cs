@@ -212,7 +212,9 @@ namespace Timelapse.Database
                 UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
             }
             CreateBackupIfNeeded();
+            long timingStart = UndoTiming.Start();
             SqlOperationResult updateResult = Database.Update(DBTables.FileData, filesToUpdate, busyTimeoutMs);
+            UndoTiming.Stop(timingStart, "Bulk update database write", filesToUpdate.Count);
             // Database.Update already retried automatically before reporting failure. Keep offering
             // Retry/Restart/Shut Down for as long as it keeps failing. Safe to call regardless of
             // which thread this runs on - TimelapseOperationRetryDialog self-marshals to the UI
@@ -607,7 +609,9 @@ namespace Timelapse.Database
                 CreateBackupIfNeeded();
                 // All four callers confirmed to run on a background thread (inside Task.Run) — see
                 // SQLiteNeededFixes.md finding #7 — so it's safe to opt into the extended budget.
+                long timingStart = UndoTiming.Start();
                 SqlOperationResult updateResult = Database.Update(DBTables.FileData, imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                UndoTiming.Stop(timingStart, "Date correction database write", imagesToUpdate.Count);
                 // Database.Update already retried automatically (extended background budget) before
                 // reporting failure. Keep offering Retry/Restart/Shut Down for as long as it keeps
                 // failing. TimelapseOperationRetryDialog self-marshals to the UI thread, so it's safe
@@ -671,7 +675,9 @@ namespace Timelapse.Database
                 CreateBackupIfNeeded();
                 // Sole caller (DateTimeCorrectAmbiguous.xaml.cs) confirmed to run on a background
                 // thread (inside Task.Run) — see SQLiteNeededFixes.md finding #7.
+                long timingStart = UndoTiming.Start();
                 SqlOperationResult updateResult = Database.Update(DBTables.FileData, imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                UndoTiming.Stop(timingStart, "Swap day and month database write", imagesToUpdate.Count);
                 while (!updateResult.Success)
                 {
                     bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, $"swap the day and month for {imagesToUpdate.Count} file(s)", updateResult, this.FilePath);

@@ -23,8 +23,11 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Done; checked in the app 2026-11-26 | ed48969 |
 | P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Done; checked in the app 2026-11-26 | ed48969 |
 | P1.8 | Clearing the history after operations that aren't recorded | Done; checked in the app 2026-11-26 | f11392c |
-| P1.9 | After-timing, hand tests, cleanup of temporary switches | Timing done 2026-11-26 (no measurable cost). **Waiting on Saul:** hand tests H1–H10, the limits question, and whether to keep the switches | (next commit) |
-| P1.5x | Phase 1.5: bulk dialogs, CSV import, date corrections | Later | |
+| P1.9 | After-timing, hand tests, cleanup of temporary switches | Done 2026-11-26. Saul ran H1–H10; limits kept; switches kept until Phase 1.5 and 2 timing is done | aa8d5e0, 5f6e73a |
+| — | Undo Stack window; typed text saved when the edit is complete | Done 2026-11-26 | 7630759, d4c9ecb |
+| B0 | Bulk timing instrumentation and CSV baseline | Done 2026-11-26 | (not yet committed) |
+| B1 | Identify the rows of a bulk update | Done 2026-11-26 | (not yet committed) |
+| B2–B6 | Capture and record; populate dialogs, CSV import, date corrections, Delete data; after-timing (see [Phase 1.5 plan](#phase-15-plan-bulk-dialogs-csv-import-date-corrections)) | **Next, waiting for Saul's go-ahead** | |
 | P2 | Markers, folder metadata, duplicate records | Later | |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
@@ -465,6 +468,144 @@ Each step lists its risk, rechecked against the code, and its tests. "Auto" test
   - Run every hand test.
   - Remove the switches or make them debug-only, and update this file.
 - **Risk: Low.**
+
+## Phase 1.5 plan: bulk dialogs, CSV import, date corrections
+
+Written 2026-11-26, after a survey of the code. The steps are numbered B0–B6, so they don't clash with the earlier P1.5 (grouped actions).
+
+### What is covered
+
+| Operation | Where it writes | How its rows are identified |
+|---|---|---|
+| Populate fields from metadata (all fields, and dates only) | `FileMetadataPopulateAll`, `FileMetadataPopulateDatesOnly` → `UpdateFiles(List<ColumnTuplesWithWhere>)` | ID |
+| Populate a field with episode data | `PopulateFieldWithEpisodeData` → same | ID |
+| Populate a field with GUIDs | `PopulateFieldWithGUID` → same | ID |
+| Dark image classification | `DarkImagesThreshold` → same | ID |
+| CamtrapDP data fields | `PopulateCamtrapDataFields` → same | ID |
+| Reread dates from files | `DateTimeRereadFromFiles` → same | ID |
+| CSV import | `CsvReaderWriter.TryImportFromCsv` → same | **File and RelativePath, or File only** (one CSV row can match several database rows) |
+| CSV import of duplicate records | `CsvReaderWriter.UpdateDuplicatesInDatabase` → same | ID |
+| Date corrections: fixed, linear, daylight saving | `UpdateAdjustedFileDates` (its own `Database.Update`) | ID |
+| Date correction: swap day and month | `UpdateExchangeDayAndMonthInFileDates` (its own `Database.Update`) | ID |
+| Populate a field with recognition data, detection counts, categories or bounding boxes (found during B1) | `PopulateFieldWithRecognitionData` → `RecognitionsWriteFieldData` → `UpdateFiles(List<ColumnTuplesWithWhere>)` | ID |
+| Delete data: only the data of the current file, or of the files marked for deletion (added by Saul, 2026-11-26) | `DeleteImages` → same | ID |
+
+**Still not recorded** (they keep clearing the history, as decided in the analysis):
+- deleting files (as opposed to only their data),
+- locating missing files (`TimelapseMenuEdit`, matched by RelativePath and File),
+- folder checks (`TimelapseCheckAndCorrectFolders`),
+- recognition imports (`FileDatabasePopulateRecognitions`).
+
+### Design
+- **Old values are read from the database, not from memory.** There are two reasons:
+  - many callers change the in-memory row before building the update (for example, the date corrections call `image.SetDateTime` first);
+  - CSV import can change rows outside the current selection, which aren't in memory.
+- **How the reading is done:** read immediately before the write, in batches of 500 IDs, with `SELECT ID, CAST(col AS TEXT) … WHERE ID IN (…)`. This is the same form the undo check already uses.
+- **New values** are recorded as `ColumnTuple.Value`, which is the exact text written to the database. This needs confirming for DateTime, Boolean and numeric tuples in B2.
+- **Updates matched by File and RelativePath** (CSV import) are first resolved to IDs. One query of `ID, File, RelativePath` over the whole table builds a lookup, which also finds every row a File-only match changes.
+- **One step per dialog run,** named e.g. "Populate from metadata: Species (4,210 files)", "CSV import (12 fields, 48,000 files)" or "Date correction: daylight saving (3,100 files)".
+- **Recording happens only after a successful write.** A cancelled or failed write records nothing, but the history is still cleared, as now.
+- **Too large to undo:** a step over the 2,000,000-field limit isn't recorded, and the history is cleared with the existing status-bar note. Nothing is read in that case: the field count is known before reading.
+- **Undoing a bulk step reselects the files** (`FilesSelectAndShowAsync`), as the dialogs themselves do afterwards. Their changes can affect which files are selected and their sort order, which a plain refresh of the current file wouldn't show.
+- **Background threads:** these writes run inside `Task.Run`. The history is already thread-safe, but the status-bar note and the undo timing must be marshalled to the UI thread.
+
+### B0. Timing instrumentation and baseline for bulk operations
+- **What:** add `UndoTiming` around `UpdateFiles(List<ColumnTuplesWithWhere>)`, `UpdateAdjustedFileDates` and `UpdateExchangeDayAndMonthInFileDates`, timing the write and, later, the capture separately. Then run a baseline with no recording on the 100,000-file copy:
+  - CSV import of 1 field and of 10 fields,
+  - Populate with GUIDs,
+  - a fixed date correction.
+  
+  Do the same with CSV import (1 field) on the 1,000,000-file copy.
+- **Who runs it:** I can drive CSV import by automation. The dialogs are easier for Saul to run by hand, using the timing switch.
+- **Risk: low.** Timing only, with no effect unless the switch is set.
+- **Done (2026-11-26):**
+  - **Timing lines:** "Bulk update database write" in `UpdateFiles(List<ColumnTuplesWithWhere>)`, "Date correction database write" and "Swap day and month database write". Each covers the first attempt only, as in P1.0.
+  - **Automation:** new scripts in `UndoTiming/scripts`:
+    - `launch.ps1` opens a test copy in a build, answers the start-up dialogs, runs a step script and closes;
+    - `bulk.ps1` has helpers for menus, dialogs and combo boxes;
+    - `csvrun.ps1` runs CSV imports;
+    - `explore_bulk.ps1` lists a dialog's controls.
+    
+    The GUID, episode and fixed-correction dialogs were opened and their controls listed. Driving them fully looks feasible, but wasn't needed (see below).
+  - **Test CSVs:** `C:\Users\saulg\Desktop\TestSets\UndoTimingCsv\`. They change 1 field (`csv1field_A/B`) or 10 Note fields (`csv10fields_A/B`) in all 100,000 files of the 100k copy. A and B have different values, so alternating them always changes the data.
+  - **Baseline, undo off** (`TIMELAPSE_UNDO=0`), 100k copy on the SSD:
+
+    | CSV import | Overall (menu to "CSV file imported") | Database write |
+    |---|---|---|
+    | 1 field, 100,000 files | 15.1, 14.9, 14.9 s | 1,202, 1,170, 1,039, 1,026 ms (four runs) |
+    | 10 fields, 100,000 files (1,000,000 values) | 16.1, 16.6, 16.7 s | 1,049, 1,050, 1,070 ms |
+
+    Most of the overall time is reading and checking the CSV, then reselecting. The write is about 1 s.
+  - **Decision (Saul, 2026-11-26):** skip the other baselines unless the timing is genuinely uncertain. All bulk operations share the new capture code, and CSV import is its worst case (the most values, plus resolving rows by File). So only CSV import is timed again in B6, on these same files.
+
+### B1. Identify the rows of an update
+- **What:**
+  - `ColumnTuplesWithWhere` keeps the ID when its where clause is built from one (`SetWhere(long)` and the ID constructor).
+  - A helper resolves File/RelativePath matches to IDs with one query.
+  - No behavior change.
+- **Risk: low.** An update whose rows can't be identified isn't recorded, and clears the history as before.
+- **Auto test:** the model test project checks ID capture and resolution, including a File-only match that hits two rows (duplicates).
+- **Done (2026-11-26):**
+  - **Recording which rows a Where clause selects:** `ColumnTuplesWithWhere` now has `WhereId`, `WhereFile` and `WhereRelativePath`, set by each `SetWhere`. They are null for Where clauses that select by other columns.
+  - **New `Undo/UndoRowMatcher.cs`,** with no WPF dependencies. Its `Match` turns each update into the IDs it changes:
+    - By ID, the ID is used as given.
+    - By File (and RelativePath), rows are matched by ordinal comparison, as SQLite's `=` does on text. NULL never matches.
+    - The whole table's ID, File and RelativePath are read once, and only if needed.
+    - An update with neither an ID nor a File makes the whole result null, meaning "can't record".
+  - **`FileDatabase.UndoResolveRows`** supplies that table read.
+  - **Model tests:** 11 new checks, 41 in all, passed. They cover ID, File plus RelativePath, case sensitivity, File-only duplicates, File-only across folders, no match, NULL RelativePath, a single read, no read for ID-only updates, and the unidentifiable case.
+  - Built with 0 errors. Not used by anything yet, so there's no behavior change.
+
+### B2. Capture and record in `UpdateFiles(List<ColumnTuplesWithWhere>, …, UndoRequest)`
+- **What:**
+  - A new optional `UndoRequest` parameter. When it's given: count the fields, read their old values (batched), write, then record one step.
+  - Without it, behavior is unchanged (the history is cleared).
+  - `DateTimeUpdate`'s existing `isRecordedForUndo` keeps working.
+- **Risk: medium.**
+  - The extra read costs time, and B0 and B6 measure it. If it's too slow for large updates, read the whole table's columns in one query instead of batches of IDs.
+  - Text forms of values: a value recorded in a different form from the one stored would make the undo check refuse. B2 checks each `ColumnTuple` type against what the database returns.
+- **Auto test:** on a scratch copy, run a populate (GUID) through automation, then undo and redo. The values match the database before and after, both in memory and on disk.
+
+### B3. Record the populate dialogs and dark classification
+- **What:** pass an `UndoRequest` from:
+  - `FileMetadataPopulateAll` and `FileMetadataPopulateDatesOnly`,
+  - `PopulateFieldWithEpisodeData` and `PopulateFieldWithGUID`,
+  - `PopulateCamtrapDataFields`,
+  - `DarkImagesThreshold`,
+  - `DateTimeRereadFromFiles`.
+- **Risk: low to medium.**
+  - Each dialog is a one-line change, but some write in more than one place. For example, PopulateAll clears fields and then fills them, in the same list. Each run must produce exactly one step.
+  - CamtrapDP changes several fields per file, which counts towards the field limit.
+- **Hand test:** H13 below.
+
+### B4. Record CSV import
+- **What:** both `TryImportFromCsv` and `UpdateDuplicatesInDatabase`. A CSV import that also adds or removes duplicates uses both, and becomes one undo group.
+- **Risk: medium.**
+  - CSV import is the largest bulk operation: 20 columns × 100,000 rows reaches the field limit. Above it, the import stays not undoable, with the status-bar note.
+  - The ID resolution query must use the same matching rules as the import, including case and trailing slashes in RelativePath.
+- **Auto test:** import a CSV that changes 2 fields on the 100,000-file copy, undo, then compare the database with a copy taken before the import, using a column-by-column diff. Redo, and compare with the copy taken after the import.
+
+### B5. Record the date corrections
+- **What:**
+  - `UpdateAdjustedFileDates` (fixed, linear and daylight saving) and `UpdateExchangeDayAndMonthInFileDates` capture the old DateTime values from the database and record one step.
+  - The 1-second "no change" filter stays, so unchanged files aren't recorded.
+  - A cancelled correction records nothing.
+- **Risk: medium.** These change the in-memory rows before writing, so after an undo, the in-memory rows must be set back too. The existing apply code does this for rows it finds in `FileTable`.
+- **Hand test:** H14 below.
+
+### B6. After-timing, hand tests, cleanup
+- **What:**
+  - Rerun the B0 timings with undo on and off.
+  - Saul's hand tests H13–H15.
+  - Then remove the `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING` switches if Phase 2 doesn't need them, and revisit the 2,000,000-field limit.
+- **Target:** a bulk operation with undo on takes no more than about 10% longer than with undo off. If it takes longer, decide with Saul whether that's acceptable for that operation.
+
+### Hand tests for Phase 1.5
+- **H13, populate dialogs:** run each populate dialog and dark classification on a copy, then press Ctrl+Z. Every changed file returns to its previous value, including files whose value was empty. Ctrl+Y restores the dialog's values. The Undo Stack shows one row per dialog run.
+- **H14, date corrections:** apply a fixed correction of +1 hour, then undo; all dates are back as they were. Do the same for linear, daylight saving, and swap day/month. Undoing a correction that skipped some files leaves those files unchanged.
+- **H15, CSV import:**
+  - Export a CSV, change two columns in a spreadsheet, import it, then undo: the data is back as it was, including in files outside the current selection. Redo reapplies it.
+  - An import too large to undo says so in the status bar, and Undo is greyed out.
 
 ## Timing tests
 

@@ -216,6 +216,33 @@ namespace Timelapse.Database
             return paths;
         }
 
+        /// <summary>
+        /// The IDs of the rows each update changes, in the same order as the updates, or null if some update's rows can't be
+        /// identified (see UndoRowMatcher). Updates that select by File (e.g., a CSV import) are resolved with one query of
+        /// every row's ID, File and RelativePath.
+        /// </summary>
+        public List<long[]> UndoResolveRows(IReadOnlyList<ColumnTuplesWithWhere> updates)
+        {
+            ThrowIf.IsNullArgument(updates, nameof(updates));
+            return UndoRowMatcher.Match([.. updates.Select(u => (u.WhereId, u.WhereFile, u.WhereRelativePath))], UndoReadAllFileRows);
+        }
+
+        private IEnumerable<(long Id, string File, string RelativePath)> UndoReadAllFileRows()
+        {
+            DataTable table = Database.GetDataTableFromSelect(
+                $"SELECT {DatabaseColumn.ID}, {DatabaseColumn.File}, {DatabaseColumn.RelativePath} FROM {DBTables.FileData}");
+            if (table == null)
+            {
+                yield break;
+            }
+            foreach (DataRow row in table.Rows)
+            {
+                yield return (Convert.ToInt64(row[0]),
+                              row[1] == DBNull.Value ? null : Convert.ToString(row[1]),
+                              row[2] == DBNull.Value ? null : Convert.ToString(row[2]));
+            }
+        }
+
         // Values are compared as stored, treating a missing value the same as an empty one
         private static bool UndoIsSameValue(string a, string b)
         {
