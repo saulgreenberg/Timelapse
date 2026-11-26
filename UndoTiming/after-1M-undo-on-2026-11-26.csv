@@ -1,0 +1,30 @@
+Time,Run,Operation,Files,Milliseconds,ManagedMB
+2026-11-26 12:37:00.092,undo=1,Session start,0,0,0
+2026-11-26 12:37:16.142,undo=1,Show file,1,3056.396,1737.0
+2026-11-26 12:37:16.144,undo=1,Select and show files,1000000,12297.200,1737.0
+2026-11-26 12:37:30.705,undo=1,UpdateFilesCore in-memory loop,1000000,11278.538,2409.1
+2026-11-26 12:37:31.297,undo=1,UpdateFilesCore database write,1000000,592.711,2435.9
+2026-11-26 12:37:31.328,undo=1,Undo recorded=False: Copy to all: Initials -> history empty,0,0,2466.4
+2026-11-26 12:37:31.330,undo=1,Copy to all,1000000,11906.440,2466.4
+2026-11-26 12:37:34.132,undo=1,Undo recorded=True: Edit Initials -> history Edit Initials,1,0,2472.3
+2026-11-26 12:37:34.132,undo=1,Edit,1,8.876,2472.3
+2026-11-26 12:37:34.147,undo=1,Undo recorded=True: Edit Initials -> history Edit Initials,1,0,2472.4
+2026-11-26 12:37:34.147,undo=1,Edit,1,3.783,2472.4
+2026-11-26 12:37:48.244,undo=1,UpdateFilesCore in-memory loop,1000000,11119.052,2498.2
+2026-11-26 12:37:49.530,undo=1,UpdateFilesCore database write,1000000,1285.676,1955.4
+2026-11-26 12:37:49.547,undo=1,Undo recorded=True: Copy to all: Initials -> history Copy to all: Initials,1000000,0,1985.9
+2026-11-26 12:37:49.548,undo=1,Copy to all,1000000,12422.657,1985.9
+2026-11-26 12:37:52.829,undo=1,Undo recorded=True: Edit Initials -> history Edit Initials,1000001,0,1991.8
+2026-11-26 12:37:52.830,undo=1,Edit,1,7.988,1991.8
+2026-11-26 12:37:52.853,undo=1,Undo recorded=True: Edit Initials -> history Edit Initials,1000001,0,1991.9
+2026-11-26 12:37:52.853,undo=1,Edit,1,3.827,1991.9
+2026-11-26 12:38:06.923,undo=1,UpdateFilesCore in-memory loop,1000000,11130.852,2033.1
+2026-11-26 12:38:08.192,undo=1,UpdateFilesCore database write,1000000,1269.289,2059.9
+2026-11-26 12:38:08.212,undo=1,Undo recorded=True: Copy to all: Initials -> history Copy to all: Initials,2000000,0,2090.4
+2026-11-26 12:38:08.212,undo=1,Copy to all,1000000,12420.531,2090.4
+2026-11-26 12:38:20.290,undo=1,Show file,1,1.647,3500.1
+2026-11-26 12:38:20.291,undo=1,Select and show files,1000000,8534.872,3499.8
+2026-11-26 12:38:31.555,undo=1,Show file,1,1.471,4487.8
+2026-11-26 12:38:31.555,undo=1,Select and show files,1000000,7933.038,4487.8
+2026-11-26 12:38:42.905,undo=1,Show file,1,1.385,2904.5
+2026-11-26 12:38:42.906,undo=1,Select and show files,1000000,8400.129,2904.5

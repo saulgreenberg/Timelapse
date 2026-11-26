@@ -1,0 +1,1126 @@
+Time,Run,Operation,Files,Milliseconds,ManagedMB
+2026-11-26 11:57:34.163,undo=1,Session start,0,0,0
+2026-11-26 11:57:35.566,undo=1,Show file,1,261.242,25.1
+2026-11-26 11:57:35.567,undo=1,Select and show files,5092,361.986,25.1
+2026-11-26 11:57:42.817,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,23.9
+2026-11-26 11:57:42.817,undo=1,Edit,1,116.909,23.9
+2026-11-26 11:57:43.172,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.0
+2026-11-26 11:57:43.172,undo=1,Edit,1,132.448,24.0
+2026-11-26 11:57:43.325,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.2
+2026-11-26 11:57:43.325,undo=1,Edit,1,101.668,24.2
+2026-11-26 11:57:43.511,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.3
+2026-11-26 11:57:43.511,undo=1,Edit,1,100.469,24.3
+2026-11-26 11:57:43.681,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.5
+2026-11-26 11:57:43.682,undo=1,Edit,1,80.092,24.5
+2026-11-26 11:57:43.867,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.6
+2026-11-26 11:57:43.867,undo=1,Edit,1,75.455,24.6
+2026-11-26 11:57:44.061,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.8
+2026-11-26 11:57:44.062,undo=1,Edit,1,80.043,24.8
+2026-11-26 11:57:44.257,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,24.9
+2026-11-26 11:57:44.258,undo=1,Edit,1,90.762,24.9
+2026-11-26 11:57:44.444,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,25.1
+2026-11-26 11:57:44.444,undo=1,Edit,1,86.964,25.1
+2026-11-26 11:57:44.633,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,25.3
+2026-11-26 11:57:44.633,undo=1,Edit,1,91.761,25.3
+2026-11-26 11:57:44.825,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,25.5
+2026-11-26 11:57:44.825,undo=1,Edit,1,92.613,25.5
+2026-11-26 11:57:45.005,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,25.6
+2026-11-26 11:57:45.005,undo=1,Edit,1,86.217,25.6
+2026-11-26 11:57:45.190,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,25.8
+2026-11-26 11:57:45.190,undo=1,Edit,1,85.872,25.8
+2026-11-26 11:57:45.376,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,26.0
+2026-11-26 11:57:45.376,undo=1,Edit,1,85.304,26.0
+2026-11-26 11:57:45.554,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,26.1
+2026-11-26 11:57:45.554,undo=1,Edit,1,77.918,26.2
+2026-11-26 11:57:45.767,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,26.3
+2026-11-26 11:57:45.767,undo=1,Edit,1,96.837,26.3
+2026-11-26 11:57:45.938,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,26.5
+2026-11-26 11:57:45.938,undo=1,Edit,1,83.686,26.5
+2026-11-26 11:57:46.141,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,26.7
+2026-11-26 11:57:46.141,undo=1,Edit,1,97.251,26.7
+2026-11-26 11:57:46.310,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,26.9
+2026-11-26 11:57:46.310,undo=1,Edit,1,84.248,26.9
+2026-11-26 11:57:46.497,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,27.1
+2026-11-26 11:57:46.497,undo=1,Edit,1,83.162,27.1
+2026-11-26 11:57:46.692,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,1,0,27.2
+2026-11-26 11:57:46.692,undo=1,Edit,1,87.735,27.2
+2026-11-26 11:57:48.510,undo=1,Undo recorded=False: Edit Species -> history Edit Note0,1,0,31.3
+2026-11-26 11:57:48.510,undo=1,Edit,1,1.114,31.3
+2026-11-26 11:57:58.898,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,22.5
+2026-11-26 11:57:58.898,undo=1,Edit,1,238.016,22.5
+2026-11-26 11:57:59.176,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,22.9
+2026-11-26 11:57:59.176,undo=1,Edit,1,111.031,22.9
+2026-11-26 11:57:59.605,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,23.2
+2026-11-26 11:57:59.605,undo=1,Edit,1,126.997,23.2
+2026-11-26 11:58:00.008,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,23.5
+2026-11-26 11:58:00.008,undo=1,Edit,1,122.875,23.5
+2026-11-26 11:58:00.403,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,23.8
+2026-11-26 11:58:00.403,undo=1,Edit,1,116.309,23.8
+2026-11-26 11:58:00.791,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,24.2
+2026-11-26 11:58:00.791,undo=1,Edit,1,95.820,24.2
+2026-11-26 11:58:01.243,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,24.5
+2026-11-26 11:58:01.243,undo=1,Edit,1,132.673,24.5
+2026-11-26 11:58:01.680,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,24.8
+2026-11-26 11:58:01.680,undo=1,Edit,1,142.177,24.8
+2026-11-26 11:58:02.066,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,25.1
+2026-11-26 11:58:02.066,undo=1,Edit,1,113.890,25.1
+2026-11-26 11:58:02.504,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,25.4
+2026-11-26 11:58:02.504,undo=1,Edit,1,122.596,25.4
+2026-11-26 11:58:02.907,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,25.8
+2026-11-26 11:58:02.907,undo=1,Edit,1,109.110,25.8
+2026-11-26 11:58:03.625,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,26.1
+2026-11-26 11:58:03.625,undo=1,Edit,1,401.407,26.1
+2026-11-26 11:58:03.754,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,26.4
+2026-11-26 11:58:03.754,undo=1,Edit,1,116.719,26.4
+2026-11-26 11:58:04.166,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,26.7
+2026-11-26 11:58:04.166,undo=1,Edit,1,120.776,26.7
+2026-11-26 11:58:04.577,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,27.0
+2026-11-26 11:58:04.577,undo=1,Edit,1,111.925,27.0
+2026-11-26 11:58:04.998,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,27.3
+2026-11-26 11:58:04.998,undo=1,Edit,1,122.621,27.4
+2026-11-26 11:58:07.190,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,27.7
+2026-11-26 11:58:07.190,undo=1,Edit,1,1892.227,27.7
+2026-11-26 11:58:09.165,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,28.0
+2026-11-26 11:58:09.165,undo=1,Edit,1,1968.202,28.0
+2026-11-26 11:58:10.370,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,28.3
+2026-11-26 11:58:10.370,undo=1,Edit,1,1197.700,28.3
+2026-11-26 11:58:11.581,undo=1,Undo recorded=True: Edit Flag0 -> history Edit Flag0,2,0,28.6
+2026-11-26 11:58:11.581,undo=1,Edit,1,1203.631,28.6
+2026-11-26 11:58:14.869,undo=1,Undo recorded=True: Edit Species -> history Edit Species,3,0,29.3
+2026-11-26 11:58:14.869,undo=1,Edit,1,467.110,29.3
+2026-11-26 11:58:15.711,undo=1,Undo recorded=True: Edit Species -> history Edit Species,3,0,23.3
+2026-11-26 11:58:15.711,undo=1,Edit,1,136.904,23.3
+2026-11-26 11:58:16.883,undo=1,Undo recorded=True: Edit Species -> history Edit Species,3,0,32.1
+2026-11-26 11:58:16.883,undo=1,Edit,1,125.138,32.1
+2026-11-26 11:58:18.028,undo=1,Undo recorded=True: Edit Species -> history Edit Species,3,0,26.1
+2026-11-26 11:58:18.028,undo=1,Edit,1,118.991,26.1
+2026-11-26 11:58:19.197,undo=1,Undo recorded=True: Edit Species -> history Edit Species,3,0,35.0
+2026-11-26 11:58:19.197,undo=1,Edit,1,119.839,35.0
+2026-11-26 11:58:20.658,undo=1,Undo recorded=True: Edit Species -> history Edit Species,4,0,28.3
+2026-11-26 11:58:20.658,undo=1,Edit,1,379.048,28.3
+2026-11-26 11:58:21.587,undo=1,Undo recorded=True: Edit Species -> history Edit Species,5,0,22.9
+2026-11-26 11:58:21.587,undo=1,Edit,1,113.089,22.9
+2026-11-26 11:58:22.761,undo=1,Undo recorded=True: Edit Species -> history Edit Species,5,0,31.8
+2026-11-26 11:58:22.761,undo=1,Edit,1,135.935,31.8
+2026-11-26 11:58:23.927,undo=1,Undo recorded=True: Edit Species -> history Edit Species,5,0,25.7
+2026-11-26 11:58:23.927,undo=1,Edit,1,119.364,25.7
+2026-11-26 11:58:25.375,undo=1,Undo recorded=True: Edit Species -> history Edit Species,5,0,34.6
+2026-11-26 11:58:25.375,undo=1,Edit,1,399.961,34.6
+2026-11-26 11:58:26.254,undo=1,Undo recorded=True: Edit Species -> history Edit Species,5,0,28.6
+2026-11-26 11:58:26.254,undo=1,Edit,1,125.252,28.6
+2026-11-26 11:58:27.432,undo=1,Undo recorded=True: Edit Species -> history Edit Species,6,0,22.6
+2026-11-26 11:58:27.432,undo=1,Edit,1,135.932,22.6
+2026-11-26 11:58:28.601,undo=1,Undo recorded=True: Edit Species -> history Edit Species,7,0,31.5
+2026-11-26 11:58:28.601,undo=1,Edit,1,117.826,31.5
+2026-11-26 11:58:29.779,undo=1,Undo recorded=True: Edit Species -> history Edit Species,7,0,25.5
+2026-11-26 11:58:29.780,undo=1,Edit,1,113.512,25.5
+2026-11-26 11:58:31.250,undo=1,Undo recorded=True: Edit Species -> history Edit Species,7,0,34.4
+2026-11-26 11:58:31.250,undo=1,Edit,1,383.291,34.4
+2026-11-26 11:58:32.177,undo=1,Undo recorded=True: Edit Species -> history Edit Species,7,0,28.3
+2026-11-26 11:58:32.177,undo=1,Edit,1,140.401,28.3
+2026-11-26 11:58:33.306,undo=1,Undo recorded=True: Edit Species -> history Edit Species,7,0,37.2
+2026-11-26 11:58:33.306,undo=1,Edit,1,102.602,37.2
+2026-11-26 11:58:34.459,undo=1,Undo recorded=True: Edit Species -> history Edit Species,8,0,31.3
+2026-11-26 11:58:34.459,undo=1,Edit,1,87.609,31.3
+2026-11-26 11:58:35.921,undo=1,Undo recorded=True: Edit Species -> history Edit Species,9,0,25.3
+2026-11-26 11:58:35.921,undo=1,Edit,1,375.977,25.3
+2026-11-26 11:58:36.824,undo=1,Undo recorded=True: Edit Species -> history Edit Species,9,0,34.2
+2026-11-26 11:58:36.824,undo=1,Edit,1,110.194,34.2
+2026-11-26 11:58:38.793,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,23.5
+2026-11-26 11:58:38.793,undo=1,Date/time edit,1,132.339,23.5
+2026-11-26 11:58:39.305,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,23.7
+2026-11-26 11:58:39.305,undo=1,Date/time edit,1,110.713,23.7
+2026-11-26 11:58:39.834,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,23.9
+2026-11-26 11:58:39.834,undo=1,Date/time edit,1,96.424,23.9
+2026-11-26 11:58:40.687,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,24.1
+2026-11-26 11:58:40.687,undo=1,Date/time edit,1,414.326,24.1
+2026-11-26 11:58:40.948,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,24.3
+2026-11-26 11:58:40.948,undo=1,Date/time edit,1,131.343,24.3
+2026-11-26 11:58:41.511,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,24.5
+2026-11-26 11:58:41.511,undo=1,Date/time edit,1,148.955,24.5
+2026-11-26 11:58:42.014,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,24.7
+2026-11-26 11:58:42.014,undo=1,Date/time edit,1,109.788,24.7
+2026-11-26 11:58:42.559,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,24.9
+2026-11-26 11:58:42.559,undo=1,Date/time edit,1,122.419,24.9
+2026-11-26 11:58:43.102,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,25.1
+2026-11-26 11:58:43.102,undo=1,Date/time edit,1,122.710,25.1
+2026-11-26 11:58:43.632,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,25.3
+2026-11-26 11:58:43.632,undo=1,Date/time edit,1,105.581,25.3
+2026-11-26 11:58:44.192,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,25.5
+2026-11-26 11:58:44.192,undo=1,Date/time edit,1,123.915,25.5
+2026-11-26 11:58:44.721,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,25.8
+2026-11-26 11:58:44.721,undo=1,Date/time edit,1,110.022,25.8
+2026-11-26 11:58:45.549,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,26.0
+2026-11-26 11:58:45.549,undo=1,Date/time edit,1,396.705,26.0
+2026-11-26 11:58:45.837,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,26.2
+2026-11-26 11:58:45.837,undo=1,Date/time edit,1,138.146,26.2
+2026-11-26 11:58:46.356,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,26.4
+2026-11-26 11:58:46.356,undo=1,Date/time edit,1,116.261,26.4
+2026-11-26 11:58:46.918,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,26.6
+2026-11-26 11:58:46.918,undo=1,Date/time edit,1,128.493,26.6
+2026-11-26 11:58:48.432,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,26.8
+2026-11-26 11:58:48.432,undo=1,Date/time edit,1,1096.177,26.8
+2026-11-26 11:58:51.027,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,26.9
+2026-11-26 11:58:51.027,undo=1,Date/time edit,1,2590.741,26.9
+2026-11-26 11:58:52.985,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,27.0
+2026-11-26 11:58:52.985,undo=1,Date/time edit,1,1955.128,27.0
+2026-11-26 11:58:55.732,undo=1,Undo recorded=True: Edit DateTime -> history Edit DateTime,10,0,27.3
+2026-11-26 11:58:55.732,undo=1,Date/time edit,1,2742.532,27.3
+2026-11-26 11:58:56.294,undo=1,Show file,1,3.538,30.7
+2026-11-26 11:58:56.487,undo=1,Show file,1,43.367,22.5
+2026-11-26 11:58:56.706,undo=1,Show file,1,104.597,25.6
+2026-11-26 11:58:56.895,undo=1,Show file,1,137.916,25.6
+2026-11-26 11:58:57.108,undo=1,Show file,1,192.861,25.6
+2026-11-26 11:58:57.192,undo=1,Show file,1,83.228,25.6
+2026-11-26 11:58:57.277,undo=1,Show file,1,45.844,25.7
+2026-11-26 11:58:57.389,undo=1,Show file,1,0.586,25.6
+2026-11-26 11:58:57.552,undo=1,Show file,1,3.448,25.6
+2026-11-26 11:58:57.707,undo=1,Show file,1,2.519,25.6
+2026-11-26 11:58:57.859,undo=1,Show file,1,0.547,25.6
+2026-11-26 11:58:58.016,undo=1,Show file,1,1.397,25.6
+2026-11-26 11:58:58.177,undo=1,Show file,1,4.266,25.6
+2026-11-26 11:58:58.333,undo=1,Show file,1,1.409,25.6
+2026-11-26 11:58:58.487,undo=1,Show file,1,2.080,25.6
+2026-11-26 11:58:58.646,undo=1,Show file,1,3.013,25.7
+2026-11-26 11:58:58.799,undo=1,Show file,1,1.117,25.6
+2026-11-26 11:58:58.953,undo=1,Show file,1,1.395,25.7
+2026-11-26 11:58:59.110,undo=1,Show file,1,0.689,25.6
+2026-11-26 11:58:59.270,undo=1,Show file,1,2.418,25.7
+2026-11-26 11:58:59.423,undo=1,Show file,1,1.183,25.7
+2026-11-26 11:58:59.577,undo=1,Show file,1,1.252,25.6
+2026-11-26 11:58:59.734,undo=1,Show file,1,0.532,25.6
+2026-11-26 11:58:59.893,undo=1,Show file,1,0.948,25.6
+2026-11-26 11:59:00.049,undo=1,Show file,1,1.190,25.6
+2026-11-26 11:59:00.206,undo=1,Show file,1,0.616,25.6
+2026-11-26 11:59:00.364,undo=1,Show file,1,1.382,25.6
+2026-11-26 11:59:00.522,undo=1,Show file,1,1.220,25.6
+2026-11-26 11:59:00.677,undo=1,Show file,1,0.546,25.6
+2026-11-26 11:59:00.836,undo=1,Show file,1,1.217,25.7
+2026-11-26 11:59:00.994,undo=1,Show file,1,0.508,25.6
+2026-11-26 11:59:01.154,undo=1,Show file,1,1.199,22.4
+2026-11-26 11:59:01.313,undo=1,Show file,1,1.205,22.4
+2026-11-26 11:59:01.472,undo=1,Show file,1,0.999,22.4
+2026-11-26 11:59:01.635,undo=1,Show file,1,2.808,22.4
+2026-11-26 11:59:01.787,undo=1,Show file,1,1.172,22.4
+2026-11-26 11:59:01.944,undo=1,Show file,1,0.771,22.4
+2026-11-26 11:59:02.104,undo=1,Show file,1,2.659,22.4
+2026-11-26 11:59:02.261,undo=1,Show file,1,2.657,22.4
+2026-11-26 11:59:02.415,undo=1,Show file,1,0.501,22.4
+2026-11-26 11:59:02.575,undo=1,Show file,1,3.069,22.4
+2026-11-26 11:59:02.732,undo=1,Show file,1,1.997,22.4
+2026-11-26 11:59:02.891,undo=1,Show file,1,1.042,22.4
+2026-11-26 11:59:03.046,undo=1,Show file,1,1.990,22.4
+2026-11-26 11:59:03.205,undo=1,Show file,1,2.450,22.4
+2026-11-26 11:59:03.360,undo=1,Show file,1,1.016,22.4
+2026-11-26 11:59:03.517,undo=1,Show file,1,1.552,22.4
+2026-11-26 11:59:03.673,undo=1,Show file,1,1.348,22.4
+2026-11-26 11:59:03.829,undo=1,Show file,1,0.423,22.4
+2026-11-26 11:59:03.988,undo=1,Show file,1,1.724,22.4
+2026-11-26 11:59:04.144,undo=1,Show file,1,1.431,22.4
+2026-11-26 11:59:04.302,undo=1,Show file,1,0.735,22.4
+2026-11-26 11:59:04.458,undo=1,Show file,1,1.147,22.4
+2026-11-26 11:59:04.617,undo=1,Show file,1,1.964,22.4
+2026-11-26 11:59:04.772,undo=1,Show file,1,0.956,22.4
+2026-11-26 11:59:04.929,undo=1,Show file,1,1.129,22.4
+2026-11-26 11:59:05.089,undo=1,Show file,1,2.948,22.4
+2026-11-26 11:59:05.243,undo=1,Show file,1,1.073,22.4
+2026-11-26 11:59:05.401,undo=1,Show file,1,2.132,22.4
+2026-11-26 11:59:05.553,undo=1,Show file,1,0.843,22.4
+2026-11-26 11:59:05.712,undo=1,Show file,1,0.408,22.4
+2026-11-26 11:59:05.869,undo=1,Show file,1,1.059,22.4
+2026-11-26 11:59:06.027,undo=1,Show file,1,1.507,22.4
+2026-11-26 11:59:06.183,undo=1,Show file,1,0.555,22.4
+2026-11-26 11:59:06.343,undo=1,Show file,1,2.309,22.4
+2026-11-26 11:59:06.498,undo=1,Show file,1,1.565,22.4
+2026-11-26 11:59:06.655,undo=1,Show file,1,1.068,22.4
+2026-11-26 11:59:06.814,undo=1,Show file,1,3.430,22.4
+2026-11-26 11:59:06.971,undo=1,Show file,1,3.249,22.4
+2026-11-26 11:59:07.122,undo=1,Show file,1,0.657,22.4
+2026-11-26 11:59:07.284,undo=1,Show file,1,2.611,22.4
+2026-11-26 11:59:07.437,undo=1,Show file,1,1.372,22.4
+2026-11-26 11:59:07.595,undo=1,Show file,1,0.879,22.4
+2026-11-26 11:59:07.755,undo=1,Show file,1,2.608,22.5
+2026-11-26 11:59:07.912,undo=1,Show file,1,2.532,22.5
+2026-11-26 11:59:08.066,undo=1,Show file,1,0.487,22.4
+2026-11-26 11:59:08.224,undo=1,Show file,1,1.510,22.5
+2026-11-26 11:59:08.381,undo=1,Show file,1,1.075,22.4
+2026-11-26 11:59:08.538,undo=1,Show file,1,0.504,22.4
+2026-11-26 11:59:08.695,undo=1,Show file,1,1.329,22.5
+2026-11-26 11:59:08.852,undo=1,Show file,1,1.592,22.5
+2026-11-26 11:59:09.009,undo=1,Show file,1,0.496,22.4
+2026-11-26 11:59:09.167,undo=1,Show file,1,1.105,22.5
+2026-11-26 11:59:09.325,undo=1,Show file,1,1.554,22.5
+2026-11-26 11:59:09.484,undo=1,Show file,1,1.130,22.4
+2026-11-26 11:59:09.641,undo=1,Show file,1,1.775,22.5
+2026-11-26 11:59:09.800,undo=1,Show file,1,2.986,22.5
+2026-11-26 11:59:09.954,undo=1,Show file,1,0.955,22.5
+2026-11-26 11:59:10.109,undo=1,Show file,1,1.058,22.5
+2026-11-26 11:59:10.266,undo=1,Show file,1,1.744,22.5
+2026-11-26 11:59:10.423,undo=1,Show file,1,0.982,22.5
+2026-11-26 11:59:10.578,undo=1,Show file,1,1.002,22.6
+2026-11-26 11:59:10.735,undo=1,Show file,1,1.145,22.5
+2026-11-26 11:59:10.894,undo=1,Show file,1,1.092,22.5
+2026-11-26 11:59:11.053,undo=1,Show file,1,2.528,22.5
+2026-11-26 11:59:11.206,undo=1,Show file,1,1.949,22.5
+2026-11-26 11:59:11.363,undo=1,Show file,1,1.095,22.5
+2026-11-26 11:59:11.522,undo=1,Show file,1,2.672,22.5
+2026-11-26 11:59:11.677,undo=1,Show file,1,1.885,22.5
+2026-11-26 11:59:11.836,undo=1,Show file,1,1.223,22.4
+2026-11-26 11:59:11.992,undo=1,Show file,1,1.504,22.5
+2026-11-26 11:59:12.149,undo=1,Show file,1,1.042,22.5
+2026-11-26 11:59:12.307,undo=1,Show file,1,1.213,22.4
+2026-11-26 11:59:12.462,undo=1,Show file,1,1.336,22.5
+2026-11-26 11:59:12.619,undo=1,Show file,1,1.150,22.5
+2026-11-26 11:59:12.775,undo=1,Show file,1,1.086,22.5
+2026-11-26 11:59:12.937,undo=1,Show file,1,3.390,22.5
+2026-11-26 11:59:13.090,undo=1,Show file,1,1.556,22.5
+2026-11-26 11:59:13.247,undo=1,Show file,1,1.184,22.4
+2026-11-26 11:59:13.404,undo=1,Show file,1,2.040,22.5
+2026-11-26 11:59:13.560,undo=1,Show file,1,1.762,22.5
+2026-11-26 11:59:13.712,undo=1,Show file,1,0.436,22.5
+2026-11-26 11:59:13.872,undo=1,Show file,1,1.921,22.5
+2026-11-26 11:59:14.026,undo=1,Show file,1,1.180,22.5
+2026-11-26 11:59:14.179,undo=1,Show file,1,0.904,22.5
+2026-11-26 11:59:14.339,undo=1,Show file,1,2.056,22.5
+2026-11-26 11:59:14.495,undo=1,Show file,1,1.723,22.5
+2026-11-26 11:59:14.650,undo=1,Show file,1,0.408,22.5
+2026-11-26 11:59:14.812,undo=1,Show file,1,2.619,22.5
+2026-11-26 11:59:14.966,undo=1,Show file,1,1.977,22.5
+2026-11-26 11:59:15.122,undo=1,Show file,1,0.920,22.5
+2026-11-26 11:59:15.278,undo=1,Show file,1,2.123,22.5
+2026-11-26 11:59:15.432,undo=1,Show file,1,1.183,22.5
+2026-11-26 11:59:15.590,undo=1,Show file,1,1.075,22.5
+2026-11-26 11:59:15.744,undo=1,Show file,1,1.025,22.5
+2026-11-26 11:59:15.906,undo=1,Show file,1,2.413,22.5
+2026-11-26 11:59:16.060,undo=1,Show file,1,0.944,22.5
+2026-11-26 11:59:16.215,undo=1,Show file,1,0.978,22.5
+2026-11-26 11:59:16.375,undo=1,Show file,1,2.451,22.5
+2026-11-26 11:59:16.532,undo=1,Show file,1,1.025,22.5
+2026-11-26 11:59:16.687,undo=1,Show file,1,1.200,22.5
+2026-11-26 11:59:16.844,undo=1,Show file,1,1.552,22.5
+2026-11-26 11:59:17.003,undo=1,Show file,1,1.216,22.5
+2026-11-26 11:59:17.161,undo=1,Show file,1,2.874,22.5
+2026-11-26 11:59:17.314,undo=1,Show file,1,1.425,22.5
+2026-11-26 11:59:17.472,undo=1,Show file,1,0.880,22.5
+2026-11-26 11:59:17.630,undo=1,Show file,1,2.092,22.5
+2026-11-26 11:59:17.784,undo=1,Show file,1,2.104,22.5
+2026-11-26 11:59:17.941,undo=1,Show file,1,0.959,22.5
+2026-11-26 11:59:18.102,undo=1,Show file,1,3.703,22.5
+2026-11-26 11:59:18.255,undo=1,Show file,1,1.610,22.5
+2026-11-26 11:59:18.413,undo=1,Show file,1,1.016,22.5
+2026-11-26 11:59:18.568,undo=1,Show file,1,2.503,22.5
+2026-11-26 11:59:18.721,undo=1,Show file,1,1.181,22.5
+2026-11-26 11:59:18.879,undo=1,Show file,1,0.613,22.5
+2026-11-26 11:59:19.038,undo=1,Show file,1,1.748,22.5
+2026-11-26 11:59:19.193,undo=1,Show file,1,1.117,22.5
+2026-11-26 11:59:19.350,undo=1,Show file,1,0.531,22.5
+2026-11-26 11:59:19.510,undo=1,Show file,1,2.110,22.5
+2026-11-26 11:59:19.665,undo=1,Show file,1,1.202,22.5
+2026-11-26 11:59:19.822,undo=1,Show file,1,0.748,22.5
+2026-11-26 11:59:19.986,undo=1,Show file,1,3.318,22.5
+2026-11-26 11:59:20.142,undo=1,Show file,1,1.886,22.5
+2026-11-26 11:59:20.309,undo=1,Show file,1,0.627,22.5
+2026-11-26 11:59:20.466,undo=1,Show file,1,1.046,22.5
+2026-11-26 11:59:20.626,undo=1,Show file,1,2.993,22.5
+2026-11-26 11:59:20.793,undo=1,Show file,1,0.833,22.5
+2026-11-26 11:59:20.953,undo=1,Show file,1,2.344,22.5
+2026-11-26 11:59:21.109,undo=1,Show file,1,2.360,22.5
+2026-11-26 11:59:21.263,undo=1,Show file,1,0.470,22.5
+2026-11-26 11:59:21.423,undo=1,Show file,1,1.140,22.5
+2026-11-26 11:59:21.579,undo=1,Show file,1,1.058,22.5
+2026-11-26 11:59:21.735,undo=1,Show file,1,0.668,22.5
+2026-11-26 11:59:21.893,undo=1,Show file,1,2.547,22.5
+2026-11-26 11:59:22.050,undo=1,Show file,1,1.887,22.5
+2026-11-26 11:59:22.215,undo=1,Show file,1,0.413,22.5
+2026-11-26 11:59:22.376,undo=1,Show file,1,1.975,22.5
+2026-11-26 11:59:22.531,undo=1,Show file,1,1.993,22.5
+2026-11-26 11:59:22.700,undo=1,Show file,1,0.445,22.5
+2026-11-26 11:59:22.860,undo=1,Show file,1,2.808,22.5
+2026-11-26 11:59:23.018,undo=1,Show file,1,3.024,22.5
+2026-11-26 11:59:23.174,undo=1,Show file,1,2.444,22.5
+2026-11-26 11:59:23.330,undo=1,Show file,1,2.385,22.5
+2026-11-26 11:59:23.486,undo=1,Show file,1,1.741,22.5
+2026-11-26 11:59:23.643,undo=1,Show file,1,1.127,22.5
+2026-11-26 11:59:23.800,undo=1,Show file,1,1.601,22.5
+2026-11-26 11:59:23.959,undo=1,Show file,1,2.539,22.5
+2026-11-26 11:59:24.115,undo=1,Show file,1,0.744,22.5
+2026-11-26 11:59:24.272,undo=1,Show file,1,1.383,22.5
+2026-11-26 11:59:24.428,undo=1,Show file,1,1.078,22.5
+2026-11-26 11:59:24.586,undo=1,Show file,1,0.823,22.5
+2026-11-26 11:59:24.742,undo=1,Show file,1,1.010,22.6
+2026-11-26 11:59:24.903,undo=1,Show file,1,2.226,22.6
+2026-11-26 11:59:25.061,undo=1,Show file,1,1.072,22.5
+2026-11-26 11:59:25.217,undo=1,Show file,1,1.485,22.6
+2026-11-26 11:59:25.378,undo=1,Show file,1,2.614,22.5
+2026-11-26 11:59:25.534,undo=1,Show file,1,1.279,22.5
+2026-11-26 11:59:25.691,undo=1,Show file,1,1.556,22.5
+2026-11-26 11:59:25.850,undo=1,Show file,1,1.992,22.5
+2026-11-26 11:59:26.009,undo=1,Show file,1,0.801,22.5
+2026-11-26 11:59:26.166,undo=1,Show file,1,2.997,22.5
+2026-11-26 11:59:26.323,undo=1,Show file,1,1.744,22.5
+2026-11-26 11:59:26.478,undo=1,Show file,1,0.494,22.5
+2026-11-26 11:59:26.639,undo=1,Show file,1,2.416,22.6
+2026-11-26 11:59:26.795,undo=1,Show file,1,2.182,22.5
+2026-11-26 11:59:26.952,undo=1,Show file,1,1.071,22.5
+2026-11-26 11:59:27.113,undo=1,Show file,1,3.949,22.6
+2026-11-26 11:59:27.267,undo=1,Show file,1,1.944,22.6
+2026-11-26 11:59:27.424,undo=1,Show file,1,1.134,22.5
+2026-11-26 11:59:27.584,undo=1,Show file,1,3.092,22.6
+2026-11-26 11:59:30.603,undo=1,Show file,1,0.888,26.4
+2026-11-26 11:59:31.246,undo=1,Copy previous values,1,0.853,23.0
+2026-11-26 11:59:31.333,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.3
+2026-11-26 11:59:31.954,undo=1,Show file,1,0.369,24.9
+2026-11-26 11:59:32.611,undo=1,Copy previous values,1,0.160,22.9
+2026-11-26 11:59:32.666,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:33.311,undo=1,Show file,1,1.047,24.7
+2026-11-26 11:59:33.943,undo=1,Copy previous values,1,0.177,22.9
+2026-11-26 11:59:34.020,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.2
+2026-11-26 11:59:34.641,undo=1,Show file,1,0.939,24.8
+2026-11-26 11:59:35.294,undo=1,Copy previous values,1,0.125,22.9
+2026-11-26 11:59:35.342,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.2
+2026-11-26 11:59:36.009,undo=1,Show file,1,0.421,24.8
+2026-11-26 11:59:36.660,undo=1,Copy previous values,1,0.120,22.9
+2026-11-26 11:59:36.816,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.4
+2026-11-26 11:59:37.378,undo=1,Show file,1,1.125,23.7
+2026-11-26 11:59:38.010,undo=1,Copy previous values,1,0.121,22.9
+2026-11-26 11:59:38.068,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.2
+2026-11-26 11:59:38.726,undo=1,Show file,1,1.037,24.8
+2026-11-26 11:59:39.362,undo=1,Copy previous values,1,0.151,22.9
+2026-11-26 11:59:39.485,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.3
+2026-11-26 11:59:40.077,undo=1,Show file,1,0.429,24.7
+2026-11-26 11:59:40.743,undo=1,Copy previous values,1,0.156,22.9
+2026-11-26 11:59:40.809,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.2
+2026-11-26 11:59:41.455,undo=1,Show file,1,0.974,24.8
+2026-11-26 11:59:42.116,undo=1,Copy previous values,1,0.147,22.9
+2026-11-26 11:59:42.181,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:42.831,undo=1,Show file,1,1.437,24.6
+2026-11-26 11:59:43.464,undo=1,Copy previous values,1,0.129,22.9
+2026-11-26 11:59:43.531,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:44.156,undo=1,Show file,1,0.547,24.7
+2026-11-26 11:59:44.810,undo=1,Copy previous values,1,0.124,22.9
+2026-11-26 11:59:44.856,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:45.505,undo=1,Show file,1,0.807,22.9
+2026-11-26 11:59:46.159,undo=1,Copy previous values,1,0.125,22.9
+2026-11-26 11:59:46.282,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.3
+2026-11-26 11:59:46.880,undo=1,Show file,1,1.286,24.7
+2026-11-26 11:59:47.513,undo=1,Copy previous values,1,0.124,22.9
+2026-11-26 11:59:47.568,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:48.227,undo=1,Show file,1,0.370,24.7
+2026-11-26 11:59:48.877,undo=1,Copy previous values,1,0.184,22.9
+2026-11-26 11:59:48.931,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:49.571,undo=1,Show file,1,1.157,24.6
+2026-11-26 11:59:50.210,undo=1,Copy previous values,1,0.139,22.9
+2026-11-26 11:59:50.318,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.3
+2026-11-26 11:59:50.910,undo=1,Show file,1,0.912,24.8
+2026-11-26 11:59:51.565,undo=1,Copy previous values,1,0.126,22.9
+2026-11-26 11:59:51.610,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:52.255,undo=1,Show file,1,0.641,24.6
+2026-11-26 11:59:52.911,undo=1,Copy previous values,1,0.124,23.0
+2026-11-26 11:59:53.144,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.7
+2026-11-26 11:59:53.627,undo=1,Show file,1,1.043,24.7
+2026-11-26 11:59:54.260,undo=1,Copy previous values,1,0.128,22.9
+2026-11-26 11:59:54.261,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.0
+2026-11-26 11:59:54.978,undo=1,Show file,1,1.493,24.2
+2026-11-26 11:59:55.623,undo=1,Copy previous values,1,0.123,22.9
+2026-11-26 11:59:55.803,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.4
+2026-11-26 11:59:56.340,undo=1,Show file,1,0.449,24.6
+2026-11-26 11:59:56.977,undo=1,Copy previous values,1,0.126,22.9
+2026-11-26 11:59:57.031,undo=1,Undo group recorded=False -> history Edit DateTime,10,0,23.1
+2026-11-26 11:59:57.690,undo=1,Show file,1,1.304,24.8
+2026-11-26 11:59:59.292,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,27.8
+2026-11-26 11:59:59.293,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,27.8
+2026-11-26 11:59:59.413,undo=1,Undo recorded=True: Restore default values -> history Edit DateTime,10,0,27.9
+2026-11-26 11:59:59.414,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,27.9
+2026-11-26 11:59:59.415,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,27.9
+2026-11-26 11:59:59.416,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,28.0
+2026-11-26 11:59:59.416,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,28.0
+2026-11-26 11:59:59.417,undo=1,Undo recorded=False: Restore default values -> history Edit DateTime,10,0,28.0
+2026-11-26 11:59:59.417,undo=1,Restore defaults,1,277.234,28.0
+2026-11-26 11:59:59.418,undo=1,Undo recorded=False: Edit Note0 -> history Edit DateTime,10,0,28.1
+2026-11-26 11:59:59.418,undo=1,Edit,1,0.581,28.1
+2026-11-26 11:59:59.433,undo=1,Undo group recorded=True -> history Restore default values,11,0,28.1
+2026-11-26 11:59:59.855,undo=1,Show file,1,1.301,28.3
+2026-11-26 12:00:01.395,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,24.8
+2026-11-26 12:00:01.396,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,24.9
+2026-11-26 12:00:01.523,undo=1,Undo recorded=True: Restore default values -> history Restore default values,11,0,24.9
+2026-11-26 12:00:01.524,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,24.9
+2026-11-26 12:00:01.525,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,25.0
+2026-11-26 12:00:01.526,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,25.0
+2026-11-26 12:00:01.526,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,25.1
+2026-11-26 12:00:01.527,undo=1,Undo recorded=False: Restore default values -> history Restore default values,11,0,25.1
+2026-11-26 12:00:01.527,undo=1,Restore defaults,1,256.840,25.1
+2026-11-26 12:00:01.528,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,11,0,25.1
+2026-11-26 12:00:01.528,undo=1,Edit,1,0.540,25.1
+2026-11-26 12:00:01.554,undo=1,Undo group recorded=True -> history Restore default values,12,0,25.1
+2026-11-26 12:00:01.987,undo=1,Show file,1,0.469,25.3
+2026-11-26 12:00:03.552,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.4
+2026-11-26 12:00:03.557,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.4
+2026-11-26 12:00:03.663,undo=1,Undo recorded=True: Restore default values -> history Restore default values,12,0,34.4
+2026-11-26 12:00:03.667,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.5
+2026-11-26 12:00:03.669,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.5
+2026-11-26 12:00:03.670,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.5
+2026-11-26 12:00:03.670,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.6
+2026-11-26 12:00:03.671,undo=1,Undo recorded=False: Restore default values -> history Restore default values,12,0,34.6
+2026-11-26 12:00:03.671,undo=1,Restore defaults,1,249.975,34.6
+2026-11-26 12:00:03.671,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,12,0,34.6
+2026-11-26 12:00:03.671,undo=1,Edit,1,0.556,34.6
+2026-11-26 12:00:03.692,undo=1,Undo group recorded=True -> history Restore default values,13,0,34.7
+2026-11-26 12:00:04.141,undo=1,Show file,1,1.541,34.8
+2026-11-26 12:00:05.933,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,33.8
+2026-11-26 12:00:05.937,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,33.8
+2026-11-26 12:00:06.078,undo=1,Undo recorded=True: Restore default values -> history Restore default values,13,0,33.8
+2026-11-26 12:00:06.086,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,33.9
+2026-11-26 12:00:06.088,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,33.9
+2026-11-26 12:00:06.089,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,33.9
+2026-11-26 12:00:06.090,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,34.0
+2026-11-26 12:00:06.091,undo=1,Undo recorded=False: Restore default values -> history Restore default values,13,0,34.0
+2026-11-26 12:00:06.091,undo=1,Restore defaults,1,537.250,34.0
+2026-11-26 12:00:06.092,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,13,0,34.0
+2026-11-26 12:00:06.092,undo=1,Edit,1,0.750,34.0
+2026-11-26 12:00:06.109,undo=1,Undo group recorded=True -> history Restore default values,14,0,34.1
+2026-11-26 12:00:06.275,undo=1,Show file,1,1.882,34.2
+2026-11-26 12:00:07.848,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,30.7
+2026-11-26 12:00:07.852,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,30.8
+2026-11-26 12:00:07.977,undo=1,Undo recorded=True: Restore default values -> history Restore default values,14,0,30.8
+2026-11-26 12:00:07.981,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,30.8
+2026-11-26 12:00:07.984,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,30.9
+2026-11-26 12:00:07.985,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,30.9
+2026-11-26 12:00:07.986,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,30.9
+2026-11-26 12:00:07.986,undo=1,Undo recorded=False: Restore default values -> history Restore default values,14,0,31.0
+2026-11-26 12:00:07.986,undo=1,Restore defaults,1,282.183,31.0
+2026-11-26 12:00:07.987,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,14,0,31.0
+2026-11-26 12:00:07.987,undo=1,Edit,1,0.603,31.0
+2026-11-26 12:00:07.997,undo=1,Undo group recorded=True -> history Restore default values,15,0,31.0
+2026-11-26 12:00:08.443,undo=1,Show file,1,0.626,31.2
+2026-11-26 12:00:10.005,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.7
+2026-11-26 12:00:10.010,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.7
+2026-11-26 12:00:10.116,undo=1,Undo recorded=True: Restore default values -> history Restore default values,15,0,27.8
+2026-11-26 12:00:10.121,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.8
+2026-11-26 12:00:10.124,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.8
+2026-11-26 12:00:10.126,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.9
+2026-11-26 12:00:10.127,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.9
+2026-11-26 12:00:10.128,undo=1,Undo recorded=False: Restore default values -> history Restore default values,15,0,27.9
+2026-11-26 12:00:10.128,undo=1,Restore defaults,1,256.925,27.9
+2026-11-26 12:00:10.129,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,15,0,28.0
+2026-11-26 12:00:10.129,undo=1,Edit,1,0.726,28.0
+2026-11-26 12:00:10.167,undo=1,Undo group recorded=True -> history Restore default values,16,0,28.0
+2026-11-26 12:00:10.610,undo=1,Show file,1,1.550,28.1
+2026-11-26 12:00:12.417,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,24.7
+2026-11-26 12:00:12.419,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,24.7
+2026-11-26 12:00:12.547,undo=1,Undo recorded=True: Restore default values -> history Restore default values,16,0,24.8
+2026-11-26 12:00:12.548,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,24.8
+2026-11-26 12:00:12.549,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,24.8
+2026-11-26 12:00:12.549,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,24.9
+2026-11-26 12:00:12.550,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,24.9
+2026-11-26 12:00:12.551,undo=1,Undo recorded=False: Restore default values -> history Restore default values,16,0,25.0
+2026-11-26 12:00:12.551,undo=1,Restore defaults,1,529.293,25.0
+2026-11-26 12:00:12.551,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,16,0,25.0
+2026-11-26 12:00:12.551,undo=1,Edit,1,0.542,25.0
+2026-11-26 12:00:12.582,undo=1,Undo group recorded=True -> history Restore default values,17,0,25.0
+2026-11-26 12:00:12.737,undo=1,Show file,1,0.890,25.2
+2026-11-26 12:00:14.250,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.3
+2026-11-26 12:00:14.255,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.4
+2026-11-26 12:00:14.371,undo=1,Undo recorded=True: Restore default values -> history Restore default values,17,0,34.4
+2026-11-26 12:00:14.375,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.5
+2026-11-26 12:00:14.377,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.5
+2026-11-26 12:00:14.378,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.5
+2026-11-26 12:00:14.379,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.6
+2026-11-26 12:00:14.379,undo=1,Undo recorded=False: Restore default values -> history Restore default values,17,0,34.6
+2026-11-26 12:00:14.379,undo=1,Restore defaults,1,257.985,34.6
+2026-11-26 12:00:14.380,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,17,0,34.6
+2026-11-26 12:00:14.380,undo=1,Edit,1,0.598,34.6
+2026-11-26 12:00:14.407,undo=1,Undo group recorded=True -> history Restore default values,18,0,34.7
+2026-11-26 12:00:14.842,undo=1,Show file,1,0.946,34.8
+2026-11-26 12:00:16.419,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.6
+2026-11-26 12:00:16.424,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.6
+2026-11-26 12:00:16.547,undo=1,Undo recorded=True: Restore default values -> history Restore default values,18,0,33.6
+2026-11-26 12:00:16.552,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.7
+2026-11-26 12:00:16.553,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.7
+2026-11-26 12:00:16.554,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.8
+2026-11-26 12:00:16.554,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.8
+2026-11-26 12:00:16.555,undo=1,Undo recorded=False: Restore default values -> history Restore default values,18,0,33.8
+2026-11-26 12:00:16.555,undo=1,Restore defaults,1,317.069,33.8
+2026-11-26 12:00:16.555,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,18,0,33.8
+2026-11-26 12:00:16.555,undo=1,Edit,1,0.540,33.8
+2026-11-26 12:00:16.582,undo=1,Undo group recorded=True -> history Restore default values,19,0,33.9
+2026-11-26 12:00:16.961,undo=1,Show file,1,2.042,34.0
+2026-11-26 12:00:18.500,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.6
+2026-11-26 12:00:18.505,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.6
+2026-11-26 12:00:18.621,undo=1,Undo recorded=True: Restore default values -> history Restore default values,19,0,30.6
+2026-11-26 12:00:18.625,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.7
+2026-11-26 12:00:18.626,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.7
+2026-11-26 12:00:18.626,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.7
+2026-11-26 12:00:18.627,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.8
+2026-11-26 12:00:18.628,undo=1,Undo recorded=False: Restore default values -> history Restore default values,19,0,30.8
+2026-11-26 12:00:18.628,undo=1,Restore defaults,1,256.113,30.8
+2026-11-26 12:00:18.628,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,19,0,30.8
+2026-11-26 12:00:18.628,undo=1,Edit,1,0.518,30.8
+2026-11-26 12:00:18.658,undo=1,Undo group recorded=True -> history Restore default values,20,0,30.9
+2026-11-26 12:00:19.093,undo=1,Show file,1,1.655,31.0
+2026-11-26 12:00:20.890,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.6
+2026-11-26 12:00:20.895,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.6
+2026-11-26 12:00:21.027,undo=1,Undo recorded=True: Restore default values -> history Restore default values,20,0,27.6
+2026-11-26 12:00:21.032,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.7
+2026-11-26 12:00:21.035,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.7
+2026-11-26 12:00:21.037,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.7
+2026-11-26 12:00:21.037,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.8
+2026-11-26 12:00:21.038,undo=1,Undo recorded=False: Restore default values -> history Restore default values,20,0,27.8
+2026-11-26 12:00:21.038,undo=1,Restore defaults,1,533.229,27.8
+2026-11-26 12:00:21.038,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,20,0,27.8
+2026-11-26 12:00:21.038,undo=1,Edit,1,0.514,27.8
+2026-11-26 12:00:21.044,undo=1,Undo group recorded=True -> history Restore default values,21,0,27.9
+2026-11-26 12:00:21.225,undo=1,Show file,1,0.723,28.0
+2026-11-26 12:00:22.780,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.5
+2026-11-26 12:00:22.784,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.6
+2026-11-26 12:00:22.908,undo=1,Undo recorded=True: Restore default values -> history Restore default values,21,0,24.6
+2026-11-26 12:00:22.913,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.6
+2026-11-26 12:00:22.914,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.7
+2026-11-26 12:00:22.914,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.7
+2026-11-26 12:00:22.915,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.7
+2026-11-26 12:00:22.915,undo=1,Undo recorded=False: Restore default values -> history Restore default values,21,0,24.8
+2026-11-26 12:00:22.915,undo=1,Restore defaults,1,277.170,24.8
+2026-11-26 12:00:22.916,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,21,0,24.8
+2026-11-26 12:00:22.916,undo=1,Edit,1,0.558,24.8
+2026-11-26 12:00:22.942,undo=1,Undo group recorded=True -> history Restore default values,22,0,24.8
+2026-11-26 12:00:23.377,undo=1,Show file,1,1.763,25.0
+2026-11-26 12:00:24.928,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.4
+2026-11-26 12:00:24.932,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.4
+2026-11-26 12:00:25.065,undo=1,Undo recorded=True: Restore default values -> history Restore default values,22,0,34.4
+2026-11-26 12:00:25.069,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.5
+2026-11-26 12:00:25.070,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.5
+2026-11-26 12:00:25.072,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.6
+2026-11-26 12:00:25.072,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.6
+2026-11-26 12:00:25.073,undo=1,Undo recorded=False: Restore default values -> history Restore default values,22,0,34.6
+2026-11-26 12:00:25.073,undo=1,Restore defaults,1,285.009,34.6
+2026-11-26 12:00:25.074,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,22,0,34.7
+2026-11-26 12:00:25.074,undo=1,Edit,1,0.611,34.7
+2026-11-26 12:00:25.095,undo=1,Undo group recorded=True -> history Restore default values,23,0,34.7
+2026-11-26 12:00:25.526,undo=1,Show file,1,0.688,34.8
+2026-11-26 12:00:27.350,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.4
+2026-11-26 12:00:27.354,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.4
+2026-11-26 12:00:27.478,undo=1,Undo recorded=True: Restore default values -> history Restore default values,23,0,33.4
+2026-11-26 12:00:27.481,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.5
+2026-11-26 12:00:27.482,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.5
+2026-11-26 12:00:27.483,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.5
+2026-11-26 12:00:27.484,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.6
+2026-11-26 12:00:27.485,undo=1,Undo recorded=False: Restore default values -> history Restore default values,23,0,33.6
+2026-11-26 12:00:27.485,undo=1,Restore defaults,1,546.136,33.6
+2026-11-26 12:00:27.485,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,23,0,33.6
+2026-11-26 12:00:27.485,undo=1,Edit,1,0.598,33.6
+2026-11-26 12:00:27.511,undo=1,Undo group recorded=True -> history Restore default values,24,0,33.7
+2026-11-26 12:00:27.676,undo=1,Show file,1,0.745,33.8
+2026-11-26 12:00:29.225,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.3
+2026-11-26 12:00:29.230,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.4
+2026-11-26 12:00:29.327,undo=1,Undo recorded=True: Restore default values -> history Restore default values,24,0,30.4
+2026-11-26 12:00:29.331,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.4
+2026-11-26 12:00:29.332,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.5
+2026-11-26 12:00:29.333,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.5
+2026-11-26 12:00:29.333,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.5
+2026-11-26 12:00:29.334,undo=1,Undo recorded=False: Restore default values -> history Restore default values,24,0,30.6
+2026-11-26 12:00:29.334,undo=1,Restore defaults,1,245.860,30.6
+2026-11-26 12:00:29.334,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,24,0,30.6
+2026-11-26 12:00:29.334,undo=1,Edit,1,0.535,30.6
+2026-11-26 12:00:29.340,undo=1,Undo group recorded=True -> history Restore default values,25,0,30.6
+2026-11-26 12:00:29.811,undo=1,Show file,1,1.581,30.7
+2026-11-26 12:00:31.597,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.3
+2026-11-26 12:00:31.599,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.3
+2026-11-26 12:00:31.709,undo=1,Undo recorded=True: Restore default values -> history Restore default values,25,0,27.4
+2026-11-26 12:00:31.713,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.4
+2026-11-26 12:00:31.713,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.4
+2026-11-26 12:00:31.714,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.5
+2026-11-26 12:00:31.714,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.5
+2026-11-26 12:00:31.715,undo=1,Undo recorded=False: Restore default values -> history Restore default values,25,0,27.5
+2026-11-26 12:00:31.715,undo=1,Restore defaults,1,493.180,27.5
+2026-11-26 12:00:31.716,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,25,0,27.6
+2026-11-26 12:00:31.716,undo=1,Edit,1,0.517,27.6
+2026-11-26 12:00:31.742,undo=1,Undo group recorded=True -> history Restore default values,26,0,27.6
+2026-11-26 12:00:31.937,undo=1,Show file,1,1.239,27.8
+2026-11-26 12:00:35.488,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.3
+2026-11-26 12:00:35.491,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.3
+2026-11-26 12:00:38.460,undo=1,Undo recorded=True: Restore default values -> history Restore default values,26,0,24.4
+2026-11-26 12:00:38.462,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.4
+2026-11-26 12:00:38.463,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.4
+2026-11-26 12:00:38.463,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.5
+2026-11-26 12:00:38.464,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.5
+2026-11-26 12:00:38.464,undo=1,Undo recorded=False: Restore default values -> history Restore default values,26,0,24.5
+2026-11-26 12:00:38.464,undo=1,Restore defaults,1,5109.705,24.5
+2026-11-26 12:00:38.465,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,26,0,24.6
+2026-11-26 12:00:38.465,undo=1,Edit,1,0.741,24.6
+2026-11-26 12:00:38.471,undo=1,Show file,1,0.405,24.7
+2026-11-26 12:00:38.481,undo=1,Undo group recorded=True -> history Restore default values,27,0,23.2
+2026-11-26 12:00:42.219,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.4
+2026-11-26 12:00:42.221,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.4
+2026-11-26 12:00:44.033,undo=1,Undo recorded=True: Restore default values -> history Restore default values,27,0,34.4
+2026-11-26 12:00:44.039,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.5
+2026-11-26 12:00:44.039,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.5
+2026-11-26 12:00:44.040,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.5
+2026-11-26 12:00:44.042,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.6
+2026-11-26 12:00:44.043,undo=1,Undo recorded=False: Restore default values -> history Restore default values,27,0,34.6
+2026-11-26 12:00:44.043,undo=1,Restore defaults,1,4154.279,34.6
+2026-11-26 12:00:44.044,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,27,0,34.6
+2026-11-26 12:00:44.044,undo=1,Edit,1,0.974,34.6
+2026-11-26 12:00:44.054,undo=1,Show file,1,0.986,34.8
+2026-11-26 12:00:44.085,undo=1,Undo group recorded=True -> history Restore default values,28,0,24.8
+2026-11-26 12:00:47.605,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.0
+2026-11-26 12:00:47.609,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.0
+2026-11-26 12:00:48.882,undo=1,Undo recorded=True: Restore default values -> history Restore default values,28,0,33.0
+2026-11-26 12:00:48.886,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.1
+2026-11-26 12:00:48.887,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.1
+2026-11-26 12:00:48.888,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.1
+2026-11-26 12:00:48.888,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.2
+2026-11-26 12:00:48.889,undo=1,Undo recorded=False: Restore default values -> history Restore default values,28,0,33.2
+2026-11-26 12:00:48.889,undo=1,Restore defaults,1,3399.872,33.2
+2026-11-26 12:00:48.889,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,28,0,33.2
+2026-11-26 12:00:48.889,undo=1,Edit,1,0.534,33.2
+2026-11-26 12:00:48.904,undo=1,Show file,1,0.979,33.4
+2026-11-26 12:00:48.923,undo=1,Undo group recorded=True -> history Restore default values,29,0,23.6
+2026-11-26 12:00:51.212,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.7
+2026-11-26 12:00:51.213,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.7
+2026-11-26 12:00:53.020,undo=1,Undo recorded=True: Restore default values -> history Restore default values,29,0,29.7
+2026-11-26 12:00:53.022,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.8
+2026-11-26 12:00:53.023,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.8
+2026-11-26 12:00:53.024,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.8
+2026-11-26 12:00:53.024,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.9
+2026-11-26 12:00:53.025,undo=1,Undo recorded=False: Restore default values -> history Restore default values,29,0,29.9
+2026-11-26 12:00:53.025,undo=1,Restore defaults,1,2702.448,29.9
+2026-11-26 12:00:53.025,undo=1,Undo recorded=False: Edit Note0 -> history Restore default values,29,0,29.9
+2026-11-26 12:00:53.025,undo=1,Edit,1,0.562,29.9
+2026-11-26 12:00:53.036,undo=1,Undo group recorded=True -> history Restore default values,30,0,30.0
+2026-11-26 12:00:56.072,undo=1,Show file,1,1.368,32.9
+2026-11-26 12:00:56.733,undo=1,QuickPaste,1,0.370,24.2
+2026-11-26 12:00:56.734,undo=1,Undo recorded=False: Edit Species -> history Restore default values,30,0,24.3
+2026-11-26 12:00:56.734,undo=1,Edit,1,0.910,24.3
+2026-11-26 12:00:57.722,undo=1,Undo recorded=True: Edit Note0 -> history Restore default values,30,0,24.3
+2026-11-26 12:00:57.722,undo=1,Edit,1,987.898,24.3
+2026-11-26 12:00:57.727,undo=1,Undo recorded=False: Edit DateTime_0 -> history Restore default values,30,0,24.3
+2026-11-26 12:00:57.727,undo=1,Edit,1,4.966,24.3
+2026-11-26 12:00:57.759,undo=1,Show file,1,0.948,25.0
+2026-11-26 12:00:57.794,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,31,0,23.8
+2026-11-26 12:00:58.418,undo=1,QuickPaste,1,0.373,24.3
+2026-11-26 12:00:58.419,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,31,0,24.3
+2026-11-26 12:00:58.419,undo=1,Edit,1,0.817,24.3
+2026-11-26 12:00:58.850,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,31,0,24.4
+2026-11-26 12:00:58.850,undo=1,Edit,1,430.896,24.4
+2026-11-26 12:00:58.854,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,31,0,24.4
+2026-11-26 12:00:58.854,undo=1,Edit,1,4.402,24.4
+2026-11-26 12:00:59.228,undo=1,Show file,1,0.933,26.0
+2026-11-26 12:00:59.277,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,32,0,23.8
+2026-11-26 12:00:59.889,undo=1,QuickPaste,1,2.994,23.5
+2026-11-26 12:00:59.890,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,32,0,23.6
+2026-11-26 12:00:59.890,undo=1,Edit,1,0.867,23.6
+2026-11-26 12:01:00.052,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,32,0,23.6
+2026-11-26 12:01:00.052,undo=1,Edit,1,161.789,23.6
+2026-11-26 12:01:00.053,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,32,0,23.6
+2026-11-26 12:01:00.053,undo=1,Edit,1,1.692,23.6
+2026-11-26 12:01:00.101,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,33,0,23.9
+2026-11-26 12:01:00.697,undo=1,Show file,1,0.579,25.7
+2026-11-26 12:01:01.329,undo=1,QuickPaste,1,0.390,24.1
+2026-11-26 12:01:01.330,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,33,0,24.1
+2026-11-26 12:01:01.330,undo=1,Edit,1,0.886,24.1
+2026-11-26 12:01:01.448,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,33,0,24.2
+2026-11-26 12:01:01.448,undo=1,Edit,1,117.945,24.2
+2026-11-26 12:01:01.453,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,33,0,24.2
+2026-11-26 12:01:01.453,undo=1,Edit,1,4.834,24.2
+2026-11-26 12:01:01.502,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,34,0,24.4
+2026-11-26 12:01:02.136,undo=1,Show file,1,1.117,26.4
+2026-11-26 12:01:02.784,undo=1,QuickPaste,1,0.255,24.1
+2026-11-26 12:01:02.784,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,34,0,24.1
+2026-11-26 12:01:02.784,undo=1,Edit,1,0.798,24.1
+2026-11-26 12:01:03.685,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,34,0,24.2
+2026-11-26 12:01:03.685,undo=1,Edit,1,900.995,24.2
+2026-11-26 12:01:03.690,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,34,0,24.2
+2026-11-26 12:01:03.690,undo=1,Edit,1,4.151,24.2
+2026-11-26 12:01:03.709,undo=1,Show file,1,0.788,24.9
+2026-11-26 12:01:03.744,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,35,0,23.7
+2026-11-26 12:01:04.373,undo=1,QuickPaste,1,0.268,24.1
+2026-11-26 12:01:04.374,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,35,0,24.2
+2026-11-26 12:01:04.374,undo=1,Edit,1,0.817,24.2
+2026-11-26 12:01:04.758,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,35,0,24.2
+2026-11-26 12:01:04.758,undo=1,Edit,1,383.741,24.2
+2026-11-26 12:01:04.760,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,35,0,24.3
+2026-11-26 12:01:04.760,undo=1,Edit,1,1.527,24.3
+2026-11-26 12:01:05.000,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,36,0,25.1
+2026-11-26 12:01:05.176,undo=1,Show file,1,0.378,25.9
+2026-11-26 12:01:05.819,undo=1,QuickPaste,1,0.261,24.1
+2026-11-26 12:01:05.819,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,36,0,24.1
+2026-11-26 12:01:05.819,undo=1,Edit,1,0.834,24.1
+2026-11-26 12:01:05.928,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,36,0,24.2
+2026-11-26 12:01:05.928,undo=1,Edit,1,108.458,24.2
+2026-11-26 12:01:05.930,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,36,0,24.2
+2026-11-26 12:01:05.930,undo=1,Edit,1,1.927,24.2
+2026-11-26 12:01:05.981,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,37,0,24.5
+2026-11-26 12:01:06.643,undo=1,Show file,1,1.087,26.5
+2026-11-26 12:01:07.303,undo=1,QuickPaste,1,0.307,24.1
+2026-11-26 12:01:07.304,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,37,0,24.1
+2026-11-26 12:01:07.304,undo=1,Edit,1,0.811,24.1
+2026-11-26 12:01:07.414,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,37,0,24.2
+2026-11-26 12:01:07.415,undo=1,Edit,1,110.937,24.2
+2026-11-26 12:01:07.418,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,37,0,24.2
+2026-11-26 12:01:07.418,undo=1,Edit,1,3.458,24.2
+2026-11-26 12:01:07.539,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,38,0,24.7
+2026-11-26 12:01:08.102,undo=1,Show file,1,0.966,24.8
+2026-11-26 12:01:08.746,undo=1,QuickPaste,1,0.271,24.1
+2026-11-26 12:01:08.747,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,38,0,24.1
+2026-11-26 12:01:08.747,undo=1,Edit,1,0.798,24.1
+2026-11-26 12:01:08.868,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,38,0,24.2
+2026-11-26 12:01:08.868,undo=1,Edit,1,120.619,24.2
+2026-11-26 12:01:08.871,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,38,0,24.2
+2026-11-26 12:01:08.871,undo=1,Edit,1,3.164,24.2
+2026-11-26 12:01:08.940,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,39,0,24.5
+2026-11-26 12:01:09.548,undo=1,Show file,1,0.439,26.4
+2026-11-26 12:01:10.203,undo=1,QuickPaste,1,0.296,24.1
+2026-11-26 12:01:10.204,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,39,0,24.1
+2026-11-26 12:01:10.204,undo=1,Edit,1,0.859,24.1
+2026-11-26 12:01:10.606,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,39,0,24.2
+2026-11-26 12:01:10.606,undo=1,Edit,1,402.354,24.2
+2026-11-26 12:01:10.610,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,39,0,24.2
+2026-11-26 12:01:10.610,undo=1,Edit,1,3.254,24.2
+2026-11-26 12:01:10.747,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,40,0,24.8
+2026-11-26 12:01:11.013,undo=1,Show file,1,0.954,25.9
+2026-11-26 12:01:11.673,undo=1,QuickPaste,1,0.270,24.1
+2026-11-26 12:01:11.674,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,40,0,24.2
+2026-11-26 12:01:11.674,undo=1,Edit,1,0.808,24.2
+2026-11-26 12:01:11.783,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,40,0,24.2
+2026-11-26 12:01:11.783,undo=1,Edit,1,109.056,24.2
+2026-11-26 12:01:11.787,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,40,0,24.2
+2026-11-26 12:01:11.787,undo=1,Edit,1,3.472,24.2
+2026-11-26 12:01:11.835,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,41,0,24.5
+2026-11-26 12:01:12.481,undo=1,Show file,1,1.083,26.4
+2026-11-26 12:01:13.120,undo=1,QuickPaste,1,0.385,24.1
+2026-11-26 12:01:13.121,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,41,0,24.2
+2026-11-26 12:01:13.121,undo=1,Edit,1,0.818,24.2
+2026-11-26 12:01:13.210,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,41,0,24.2
+2026-11-26 12:01:13.210,undo=1,Edit,1,89.675,24.2
+2026-11-26 12:01:13.214,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,41,0,24.2
+2026-11-26 12:01:13.214,undo=1,Edit,1,3.004,24.2
+2026-11-26 12:01:13.268,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,42,0,24.5
+2026-11-26 12:01:13.933,undo=1,Show file,1,0.398,26.4
+2026-11-26 12:01:14.565,undo=1,QuickPaste,1,0.272,24.1
+2026-11-26 12:01:14.566,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,42,0,24.1
+2026-11-26 12:01:14.566,undo=1,Edit,1,0.849,24.1
+2026-11-26 12:01:14.964,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,42,0,24.2
+2026-11-26 12:01:14.964,undo=1,Edit,1,398.043,24.2
+2026-11-26 12:01:14.970,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,42,0,24.2
+2026-11-26 12:01:14.970,undo=1,Edit,1,5.320,24.2
+2026-11-26 12:01:15.138,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,43,0,23.8
+2026-11-26 12:01:15.380,undo=1,Show file,1,1.099,24.8
+2026-11-26 12:01:16.020,undo=1,QuickPaste,1,0.273,24.0
+2026-11-26 12:01:16.021,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,43,0,24.0
+2026-11-26 12:01:16.021,undo=1,Edit,1,0.825,24.0
+2026-11-26 12:01:16.143,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,43,0,24.0
+2026-11-26 12:01:16.143,undo=1,Edit,1,121.574,24.0
+2026-11-26 12:01:16.145,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,43,0,24.1
+2026-11-26 12:01:16.145,undo=1,Edit,1,2.195,24.1
+2026-11-26 12:01:16.269,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,44,0,24.6
+2026-11-26 12:01:16.837,undo=1,Show file,1,1.087,26.3
+2026-11-26 12:01:17.487,undo=1,QuickPaste,1,0.327,24.0
+2026-11-26 12:01:17.488,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,44,0,24.0
+2026-11-26 12:01:17.488,undo=1,Edit,1,0.826,24.0
+2026-11-26 12:01:17.604,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,44,0,24.0
+2026-11-26 12:01:17.604,undo=1,Edit,1,115.820,24.0
+2026-11-26 12:01:17.607,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,44,0,24.1
+2026-11-26 12:01:17.608,undo=1,Edit,1,3.662,24.1
+2026-11-26 12:01:17.673,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,45,0,24.4
+2026-11-26 12:01:18.303,undo=1,Show file,1,0.391,26.2
+2026-11-26 12:01:18.947,undo=1,QuickPaste,1,0.266,24.0
+2026-11-26 12:01:18.948,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,45,0,24.0
+2026-11-26 12:01:18.948,undo=1,Edit,1,0.855,24.0
+2026-11-26 12:01:19.081,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,45,0,24.0
+2026-11-26 12:01:19.081,undo=1,Edit,1,133.368,24.0
+2026-11-26 12:01:19.083,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,45,0,24.1
+2026-11-26 12:01:19.083,undo=1,Edit,1,1.752,24.1
+2026-11-26 12:01:19.139,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,46,0,24.3
+2026-11-26 12:01:19.762,undo=1,Show file,1,0.767,26.3
+2026-11-26 12:01:20.421,undo=1,QuickPaste,1,0.340,24.0
+2026-11-26 12:01:20.422,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,46,0,24.0
+2026-11-26 12:01:20.422,undo=1,Edit,1,1.010,24.0
+2026-11-26 12:01:20.827,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,46,0,24.0
+2026-11-26 12:01:20.827,undo=1,Edit,1,404.914,24.0
+2026-11-26 12:01:20.832,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,46,0,24.1
+2026-11-26 12:01:20.832,undo=1,Edit,1,4.836,24.1
+2026-11-26 12:01:21.231,undo=1,Show file,1,1.021,25.7
+2026-11-26 12:01:21.286,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,47,0,23.5
+2026-11-26 12:01:21.868,undo=1,QuickPaste,1,0.262,24.0
+2026-11-26 12:01:21.869,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,47,0,24.0
+2026-11-26 12:01:21.869,undo=1,Edit,1,1.004,24.0
+2026-11-26 12:01:21.989,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,47,0,24.1
+2026-11-26 12:01:21.989,undo=1,Edit,1,119.138,24.1
+2026-11-26 12:01:21.992,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,47,0,24.1
+2026-11-26 12:01:21.992,undo=1,Edit,1,3.283,24.1
+2026-11-26 12:01:22.050,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,48,0,24.4
+2026-11-26 12:01:22.683,undo=1,Show file,1,0.442,25.2
+2026-11-26 12:01:23.319,undo=1,QuickPaste,1,0.271,24.0
+2026-11-26 12:01:23.320,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,48,0,24.0
+2026-11-26 12:01:23.320,undo=1,Edit,1,0.897,24.0
+2026-11-26 12:01:23.442,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,48,0,24.0
+2026-11-26 12:01:23.442,undo=1,Edit,1,122.076,24.0
+2026-11-26 12:01:23.444,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,48,0,24.1
+2026-11-26 12:01:23.444,undo=1,Edit,1,2.214,24.1
+2026-11-26 12:01:23.495,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,49,0,24.4
+2026-11-26 12:01:24.133,undo=1,Show file,1,1.123,26.2
+2026-11-26 12:01:24.785,undo=1,QuickPaste,1,0.250,24.0
+2026-11-26 12:01:24.785,undo=1,Undo recorded=False: Edit Species -> history QuickPaste: QuickPaste #1,49,0,24.0
+2026-11-26 12:01:24.785,undo=1,Edit,1,0.855,24.0
+2026-11-26 12:01:25.161,undo=1,Undo recorded=True: Edit Note0 -> history QuickPaste: QuickPaste #1,49,0,24.0
+2026-11-26 12:01:25.161,undo=1,Edit,1,375.312,24.0
+2026-11-26 12:01:25.163,undo=1,Undo recorded=False: Edit DateTime_0 -> history QuickPaste: QuickPaste #1,49,0,24.1
+2026-11-26 12:01:25.163,undo=1,Edit,1,2.009,24.1
+2026-11-26 12:01:25.488,undo=1,Undo group recorded=True -> history QuickPaste: QuickPaste #1,50,0,25.0
+2026-11-26 12:01:27.064,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.2
+2026-11-26 12:01:27.064,undo=1,Edit,1,138.881,30.2
+2026-11-26 12:01:27.175,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.2
+2026-11-26 12:01:27.175,undo=1,Edit,1,111.313,30.2
+2026-11-26 12:01:27.305,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.5
+2026-11-26 12:01:27.305,undo=1,Edit,1,122.050,30.5
+2026-11-26 12:01:27.399,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.5
+2026-11-26 12:01:27.399,undo=1,Edit,1,93.643,30.5
+2026-11-26 12:01:27.494,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.7
+2026-11-26 12:01:27.494,undo=1,Edit,1,84.727,30.7
+2026-11-26 12:01:27.589,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.7
+2026-11-26 12:01:27.589,undo=1,Edit,1,94.573,30.7
+2026-11-26 12:01:27.683,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,30.9
+2026-11-26 12:01:27.683,undo=1,Edit,1,87.692,30.9
+2026-11-26 12:01:27.762,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,51,0,31.0
+2026-11-26 12:01:27.763,undo=1,Edit,1,79.095,31.0
+2026-11-26 12:01:30.080,undo=1,UpdateFilesCore in-memory loop,5092,33.810,40.0
+2026-11-26 12:01:30.507,undo=1,UpdateFilesCore database write,5092,427.602,40.1
+2026-11-26 12:01:30.509,undo=1,Undo recorded=True: Copy to all: Note0 -> history Copy to all: Note0,5141,0,40.3
+2026-11-26 12:01:30.512,undo=1,Copy to all,5092,468.579,40.3
+2026-11-26 12:01:35.723,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,5142,0,29.7
+2026-11-26 12:01:35.723,undo=1,Edit,1,1092.733,29.7
+2026-11-26 12:01:35.867,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,5142,0,29.7
+2026-11-26 12:01:35.867,undo=1,Edit,1,136.190,29.7
+2026-11-26 12:01:35.970,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,5142,0,29.8
+2026-11-26 12:01:35.970,undo=1,Edit,1,98.707,29.8
+2026-11-26 12:01:36.058,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,5142,0,29.8
+2026-11-26 12:01:36.058,undo=1,Edit,1,84.868,29.8
+2026-11-26 12:01:38.382,undo=1,UpdateFilesCore in-memory loop,5092,39.514,30.9
+2026-11-26 12:01:38.857,undo=1,UpdateFilesCore database write,5092,474.997,31.1
+2026-11-26 12:01:38.858,undo=1,Undo recorded=True: Copy to all: Note0 -> history Copy to all: Note0,10233,0,31.2
+2026-11-26 12:01:38.858,undo=1,Copy to all,5092,515.813,31.2
+2026-11-26 12:01:43.748,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,10234,0,35.3
+2026-11-26 12:01:43.748,undo=1,Edit,1,839.687,35.3
+2026-11-26 12:01:43.892,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,10234,0,35.4
+2026-11-26 12:01:43.892,undo=1,Edit,1,135.279,35.4
+2026-11-26 12:01:44.012,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,10234,0,35.5
+2026-11-26 12:01:44.012,undo=1,Edit,1,114.078,35.5
+2026-11-26 12:01:44.124,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,10234,0,35.7
+2026-11-26 12:01:44.124,undo=1,Edit,1,106.918,35.7
+2026-11-26 12:01:46.424,undo=1,UpdateFilesCore in-memory loop,5092,31.447,36.6
+2026-11-26 12:01:46.961,undo=1,UpdateFilesCore database write,5092,537.247,36.7
+2026-11-26 12:01:46.962,undo=1,Undo recorded=True: Copy to all: Note0 -> history Copy to all: Note0,15325,0,36.9
+2026-11-26 12:01:46.962,undo=1,Copy to all,5092,569.781,36.9
+2026-11-26 12:01:51.363,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,15326,0,40.9
+2026-11-26 12:01:51.363,undo=1,Edit,1,412.152,40.9
+2026-11-26 12:01:51.507,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,15326,0,41.1
+2026-11-26 12:01:51.507,undo=1,Edit,1,135.432,41.1
+2026-11-26 12:01:51.612,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,15326,0,26.2
+2026-11-26 12:01:51.612,undo=1,Edit,1,102.880,26.2
+2026-11-26 12:01:51.698,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,15326,0,26.4
+2026-11-26 12:01:51.698,undo=1,Edit,1,81.268,26.4
+2026-11-26 12:01:54.011,undo=1,UpdateFilesCore in-memory loop,5092,34.005,27.5
+2026-11-26 12:01:54.626,undo=1,UpdateFilesCore database write,5092,615.037,27.7
+2026-11-26 12:01:54.627,undo=1,Undo recorded=True: Copy to all: Note0 -> history Copy to all: Note0,20417,0,27.8
+2026-11-26 12:01:54.627,undo=1,Copy to all,5092,650.049,27.8
+2026-11-26 12:01:59.363,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,20418,0,31.9
+2026-11-26 12:01:59.363,undo=1,Edit,1,830.171,31.9
+2026-11-26 12:01:59.515,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,20418,0,32.0
+2026-11-26 12:01:59.515,undo=1,Edit,1,140.967,32.0
+2026-11-26 12:01:59.627,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,20418,0,32.1
+2026-11-26 12:01:59.627,undo=1,Edit,1,108.111,32.1
+2026-11-26 12:01:59.721,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,20418,0,32.3
+2026-11-26 12:01:59.721,undo=1,Edit,1,86.083,32.3
+2026-11-26 12:02:01.991,undo=1,UpdateFilesCore in-memory loop,5092,31.638,33.3
+2026-11-26 12:02:02.512,undo=1,UpdateFilesCore database write,5092,520.453,33.5
+2026-11-26 12:02:02.512,undo=1,Undo recorded=True: Copy to all: Note0 -> history Copy to all: Note0,25509,0,33.6
+2026-11-26 12:02:02.512,undo=1,Copy to all,5092,552.775,33.6
+2026-11-26 12:02:06.983,undo=1,Show file,1,943.177,25.4
+2026-11-26 12:02:08.702,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,25510,0,29.7
+2026-11-26 12:02:08.702,undo=1,Edit,1,1108.909,29.7
+2026-11-26 12:02:08.840,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,25510,0,29.9
+2026-11-26 12:02:08.840,undo=1,Edit,1,130.175,29.9
+2026-11-26 12:02:08.950,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,25510,0,25.4
+2026-11-26 12:02:08.950,undo=1,Edit,1,97.767,25.4
+2026-11-26 12:02:09.045,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,25510,0,25.6
+2026-11-26 12:02:09.046,undo=1,Edit,1,86.920,25.6
+2026-11-26 12:02:11.329,undo=1,UpdateFilesCore in-memory loop,5091,34.190,26.5
+2026-11-26 12:02:11.853,undo=1,UpdateFilesCore database write,5091,523.890,26.6
+2026-11-26 12:02:11.854,undo=1,Undo recorded=True: Copy forward: Note0 -> history Copy forward: Note0,30601,0,26.8
+2026-11-26 12:02:11.856,undo=1,Propagate forward,5091,561.686,26.8
+2026-11-26 12:02:16.142,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,30602,0,30.9
+2026-11-26 12:02:16.142,undo=1,Edit,1,275.502,30.9
+2026-11-26 12:02:16.569,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,30602,0,31.0
+2026-11-26 12:02:16.569,undo=1,Edit,1,420.308,31.0
+2026-11-26 12:02:16.698,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,30602,0,31.2
+2026-11-26 12:02:16.698,undo=1,Edit,1,122.951,31.2
+2026-11-26 12:02:16.809,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,30602,0,31.3
+2026-11-26 12:02:16.809,undo=1,Edit,1,105.346,31.3
+2026-11-26 12:02:19.109,undo=1,UpdateFilesCore in-memory loop,5091,31.517,32.3
+2026-11-26 12:02:19.800,undo=1,UpdateFilesCore database write,5091,690.450,32.5
+2026-11-26 12:02:19.800,undo=1,Undo recorded=True: Copy forward: Note0 -> history Copy forward: Note0,35693,0,32.7
+2026-11-26 12:02:19.800,undo=1,Propagate forward,5091,722.631,32.7
+2026-11-26 12:02:24.064,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,35694,0,36.8
+2026-11-26 12:02:24.064,undo=1,Edit,1,414.014,36.8
+2026-11-26 12:02:24.213,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,35694,0,36.9
+2026-11-26 12:02:24.213,undo=1,Edit,1,139.171,36.9
+2026-11-26 12:02:24.334,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,35694,0,37.0
+2026-11-26 12:02:24.334,undo=1,Edit,1,116.679,37.0
+2026-11-26 12:02:24.437,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,35694,0,37.2
+2026-11-26 12:02:24.437,undo=1,Edit,1,94.917,37.2
+2026-11-26 12:02:26.742,undo=1,UpdateFilesCore in-memory loop,5091,31.313,38.2
+2026-11-26 12:02:27.815,undo=1,UpdateFilesCore database write,5091,1072.927,38.4
+2026-11-26 12:02:27.816,undo=1,Undo recorded=True: Copy forward: Note0 -> history Copy forward: Note0,40785,0,38.5
+2026-11-26 12:02:27.816,undo=1,Propagate forward,5091,1105.374,38.5
+2026-11-26 12:02:32.155,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,40786,0,27.6
+2026-11-26 12:02:32.155,undo=1,Edit,1,888.987,27.6
+2026-11-26 12:02:32.291,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,40786,0,27.8
+2026-11-26 12:02:32.291,undo=1,Edit,1,127.232,27.8
+2026-11-26 12:02:32.377,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,40786,0,27.9
+2026-11-26 12:02:32.377,undo=1,Edit,1,80.049,27.9
+2026-11-26 12:02:32.481,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,40786,0,28.1
+2026-11-26 12:02:32.481,undo=1,Edit,1,97.039,28.1
+2026-11-26 12:02:34.775,undo=1,UpdateFilesCore in-memory loop,5091,30.491,29.4
+2026-11-26 12:02:35.606,undo=1,UpdateFilesCore database write,5091,830.382,29.5
+2026-11-26 12:02:35.606,undo=1,Undo recorded=True: Copy forward: Note0 -> history Copy forward: Note0,45877,0,29.7
+2026-11-26 12:02:35.607,undo=1,Propagate forward,5091,861.905,29.7
+2026-11-26 12:02:39.715,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,45878,0,33.8
+2026-11-26 12:02:39.715,undo=1,Edit,1,395.558,33.8
+2026-11-26 12:02:39.869,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,45878,0,33.9
+2026-11-26 12:02:39.869,undo=1,Edit,1,143.702,33.9
+2026-11-26 12:02:40.005,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,45878,0,34.0
+2026-11-26 12:02:40.005,undo=1,Edit,1,130.639,34.0
+2026-11-26 12:02:40.108,undo=1,Undo recorded=True: Edit Note0 -> history Edit Note0,45878,0,34.2
+2026-11-26 12:02:40.108,undo=1,Edit,1,95.352,34.2
+2026-11-26 12:02:42.409,undo=1,UpdateFilesCore in-memory loop,5091,31.162,35.6
+2026-11-26 12:02:43.092,undo=1,UpdateFilesCore database write,5091,683.194,35.7
+2026-11-26 12:02:43.093,undo=1,Undo recorded=True: Copy forward: Note0 -> history Copy forward: Note0,50969,0,35.9
+2026-11-26 12:02:43.093,undo=1,Propagate forward,5091,715.221,35.9
+2026-11-26 12:03:02.575,undo=1,UpdateFilesCore in-memory loop,104,0.679,36.4
+2026-11-26 12:03:02.730,undo=1,UpdateFilesCore database write,104,154.437,36.5
+2026-11-26 12:03:02.732,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51073,0,36.5
+2026-11-26 12:03:02.734,undo=1,Edit in Overview,104,159.358,36.5
+2026-11-26 12:03:04.985,undo=1,UpdateFilesCore in-memory loop,104,0.641,34.8
+2026-11-26 12:03:05.099,undo=1,UpdateFilesCore database write,104,114.104,34.8
+2026-11-26 12:03:05.099,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51073,0,34.8
+2026-11-26 12:03:05.099,undo=1,Edit in Overview,104,114.974,34.8
+2026-11-26 12:03:07.423,undo=1,UpdateFilesCore in-memory loop,104,0.671,47.8
+2026-11-26 12:03:07.544,undo=1,UpdateFilesCore database write,104,120.270,47.9
+2026-11-26 12:03:07.544,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51073,0,47.9
+2026-11-26 12:03:07.544,undo=1,Edit in Overview,104,121.267,47.9
+2026-11-26 12:03:09.848,undo=1,UpdateFilesCore in-memory loop,104,0.572,46.1
+2026-11-26 12:03:10.143,undo=1,UpdateFilesCore database write,104,295.019,46.1
+2026-11-26 12:03:10.144,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51073,0,46.1
+2026-11-26 12:03:10.144,undo=1,Edit in Overview,104,295.843,46.1
+2026-11-26 12:03:12.292,undo=1,UpdateFilesCore in-memory loop,104,0.556,44.2
+2026-11-26 12:03:12.713,undo=1,UpdateFilesCore database write,104,421.617,44.2
+2026-11-26 12:03:12.713,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51177,0,44.2
+2026-11-26 12:03:12.714,undo=1,Edit in Overview,104,422.415,44.2
+2026-11-26 12:03:14.700,undo=1,UpdateFilesCore in-memory loop,104,0.492,42.4
+2026-11-26 12:03:14.816,undo=1,UpdateFilesCore database write,104,115.822,42.5
+2026-11-26 12:03:14.816,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51281,0,42.5
+2026-11-26 12:03:14.816,undo=1,Edit in Overview,104,116.568,42.5
+2026-11-26 12:03:17.107,undo=1,UpdateFilesCore in-memory loop,104,0.537,40.8
+2026-11-26 12:03:17.511,undo=1,UpdateFilesCore database write,104,403.914,40.8
+2026-11-26 12:03:17.511,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51281,0,40.8
+2026-11-26 12:03:17.511,undo=1,Edit in Overview,104,404.730,40.8
+2026-11-26 12:03:19.519,undo=1,UpdateFilesCore in-memory loop,104,0.571,39.1
+2026-11-26 12:03:19.631,undo=1,UpdateFilesCore database write,104,112.204,39.1
+2026-11-26 12:03:19.631,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51281,0,39.1
+2026-11-26 12:03:19.631,undo=1,Edit in Overview,104,113.012,39.1
+2026-11-26 12:03:21.929,undo=1,UpdateFilesCore in-memory loop,104,1.061,37.4
+2026-11-26 12:03:22.338,undo=1,UpdateFilesCore database write,104,408.863,37.4
+2026-11-26 12:03:22.338,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51281,0,37.4
+2026-11-26 12:03:22.338,undo=1,Edit in Overview,104,410.221,37.4
+2026-11-26 12:03:24.313,undo=1,UpdateFilesCore in-memory loop,104,0.599,35.5
+2026-11-26 12:03:24.423,undo=1,UpdateFilesCore database write,104,110.072,35.5
+2026-11-26 12:03:24.424,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51281,0,35.5
+2026-11-26 12:03:24.424,undo=1,Edit in Overview,104,110.859,35.5
+2026-11-26 12:03:26.710,undo=1,UpdateFilesCore in-memory loop,104,0.510,33.9
+2026-11-26 12:03:27.111,undo=1,UpdateFilesCore database write,104,401.481,33.9
+2026-11-26 12:03:27.111,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51385,0,33.9
+2026-11-26 12:03:27.112,undo=1,Edit in Overview,104,402.684,33.9
+2026-11-26 12:03:29.133,undo=1,UpdateFilesCore in-memory loop,104,1.014,47.1
+2026-11-26 12:03:30.058,undo=1,UpdateFilesCore database write,104,925.384,47.5
+2026-11-26 12:03:30.058,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51489,0,47.5
+2026-11-26 12:03:30.058,undo=1,Edit in Overview,104,926.516,47.5
+2026-11-26 12:03:31.524,undo=1,UpdateFilesCore in-memory loop,104,0.583,45.4
+2026-11-26 12:03:31.903,undo=1,UpdateFilesCore database write,104,379.295,45.5
+2026-11-26 12:03:31.903,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51489,0,45.5
+2026-11-26 12:03:31.904,undo=1,Edit in Overview,104,379.999,45.5
+2026-11-26 12:03:33.994,undo=1,UpdateFilesCore in-memory loop,104,0.567,43.6
+2026-11-26 12:03:34.504,undo=1,UpdateFilesCore database write,104,509.804,43.7
+2026-11-26 12:03:34.504,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51489,0,43.7
+2026-11-26 12:03:34.504,undo=1,Edit in Overview,104,510.610,43.7
+2026-11-26 12:03:36.435,undo=1,UpdateFilesCore in-memory loop,104,0.552,41.9
+2026-11-26 12:03:36.833,undo=1,UpdateFilesCore database write,104,397.411,41.9
+2026-11-26 12:03:36.833,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51489,0,41.9
+2026-11-26 12:03:36.833,undo=1,Edit in Overview,104,398.237,41.9
+2026-11-26 12:03:38.873,undo=1,UpdateFilesCore in-memory loop,104,0.501,39.9
+2026-11-26 12:03:39.690,undo=1,UpdateFilesCore database write,104,816.328,39.9
+2026-11-26 12:03:39.690,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51489,0,39.9
+2026-11-26 12:03:39.690,undo=1,Edit in Overview,104,817.126,39.9
+2026-11-26 12:03:41.315,undo=1,UpdateFilesCore in-memory loop,104,0.776,37.9
+2026-11-26 12:03:41.710,undo=1,UpdateFilesCore database write,104,394.515,38.0
+2026-11-26 12:03:41.710,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51593,0,38.0
+2026-11-26 12:03:41.710,undo=1,Edit in Overview,104,395.589,38.0
+2026-11-26 12:03:43.720,undo=1,UpdateFilesCore in-memory loop,104,0.546,36.2
+2026-11-26 12:03:43.829,undo=1,UpdateFilesCore database write,104,108.802,36.3
+2026-11-26 12:03:43.829,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51697,0,36.3
+2026-11-26 12:03:43.829,undo=1,Edit in Overview,104,109.591,36.3
+2026-11-26 12:03:46.159,undo=1,UpdateFilesCore in-memory loop,104,1.021,34.8
+2026-11-26 12:03:47.298,undo=1,UpdateFilesCore database write,104,1138.802,35.3
+2026-11-26 12:03:47.298,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51697,0,35.3
+2026-11-26 12:03:47.298,undo=1,Edit in Overview,104,1140.078,35.3
+2026-11-26 12:03:48.539,undo=1,UpdateFilesCore in-memory loop,104,0.837,48.2
+2026-11-26 12:03:48.677,undo=1,UpdateFilesCore database write,104,138.552,48.2
+2026-11-26 12:03:48.677,undo=1,Undo recorded=True: Edit Species (104 files) -> history Edit Species (104 files),51697,0,48.2
+2026-11-26 12:03:48.677,undo=1,Edit in Overview,104,139.663,48.2
+2026-11-26 12:03:58.168,undo=1,Session start,0,0,0
+2026-11-26 12:04:08.157,undo=1,Show file,1,21.047,165.8
+2026-11-26 12:04:08.158,undo=1,Select and show files,100000,2003.203,165.8
+2026-11-26 12:04:15.458,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,1,0,179.0
+2026-11-26 12:04:15.458,undo=1,Edit,1,6.694,179.0
+2026-11-26 12:04:15.475,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,1,0,179.1
+2026-11-26 12:04:15.475,undo=1,Edit,1,3.922,179.1
+2026-11-26 12:04:15.507,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,1,0,179.2
+2026-11-26 12:04:15.507,undo=1,Edit,1,3.533,179.2
+2026-11-26 12:04:15.538,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,1,0,179.3
+2026-11-26 12:04:15.538,undo=1,Edit,1,3.771,179.3
+2026-11-26 12:04:19.583,undo=1,UpdateFilesCore in-memory loop,100000,979.484,214.5
+2026-11-26 12:04:19.840,undo=1,UpdateFilesCore database write,100000,257.658,217.3
+2026-11-26 12:04:19.846,undo=1,Undo recorded=True: Copy to all: Behavior -> history Copy to all: Behavior,100000,0,220.4
+2026-11-26 12:04:19.847,undo=1,Copy to all,100000,1247.977,220.4
+2026-11-26 12:04:23.267,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,100001,0,211.9
+2026-11-26 12:04:23.267,undo=1,Edit,1,6.177,211.9
+2026-11-26 12:04:23.292,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,100001,0,212.0
+2026-11-26 12:04:23.292,undo=1,Edit,1,3.961,212.0
+2026-11-26 12:04:23.322,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,100001,0,212.2
+2026-11-26 12:04:23.322,undo=1,Edit,1,3.957,212.2
+2026-11-26 12:04:23.355,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,100001,0,212.3
+2026-11-26 12:04:23.355,undo=1,Edit,1,3.997,212.3
+2026-11-26 12:04:27.203,undo=1,UpdateFilesCore in-memory loop,100000,871.748,221.9
+2026-11-26 12:04:27.468,undo=1,UpdateFilesCore database write,100000,264.913,224.7
+2026-11-26 12:04:27.470,undo=1,Undo recorded=True: Copy to all: Behavior -> history Copy to all: Behavior,200000,0,227.7
+2026-11-26 12:04:27.471,undo=1,Copy to all,100000,1139.307,227.7
+2026-11-26 12:04:31.006,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,200001,0,234.2
+2026-11-26 12:04:31.006,undo=1,Edit,1,6.224,234.2
+2026-11-26 12:04:31.029,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,200001,0,234.3
+2026-11-26 12:04:31.029,undo=1,Edit,1,2.791,234.3
+2026-11-26 12:04:31.059,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,200001,0,234.4
+2026-11-26 12:04:31.059,undo=1,Edit,1,2.823,234.4
+2026-11-26 12:04:31.091,undo=1,Undo recorded=True: Edit Behavior -> history Edit Behavior,200001,0,234.6
+2026-11-26 12:04:31.091,undo=1,Edit,1,2.785,234.6
+2026-11-26 12:04:34.928,undo=1,UpdateFilesCore in-memory loop,100000,863.098,229.1
+2026-11-26 12:04:35.184,undo=1,UpdateFilesCore database write,100000,255.095,231.9
+2026-11-26 12:04:35.185,undo=1,Undo recorded=True: Copy to all: Behavior -> history Copy to all: Behavior,300000,0,235.0
+2026-11-26 12:04:35.186,undo=1,Copy to all,100000,1120.542,235.0
+2026-11-26 12:04:41.345,undo=1,Show file,1,0.810,355.3
+2026-11-26 12:04:41.363,undo=1,Select and show files,100000,1031.828,357.6
+2026-11-26 12:04:46.108,undo=1,Show file,1,0.641,548.6
+2026-11-26 12:04:46.127,undo=1,Select and show files,100000,947.410,551.0
+2026-11-26 12:04:50.061,undo=1,Show file,1,0.576,336.0
+2026-11-26 12:04:50.078,undo=1,Select and show files,100000,1048.210,338.3
+2026-11-26 12:04:54.948,undo=1,Show file,1,0.604,337.1
+2026-11-26 12:04:54.966,undo=1,Select and show files,100000,1068.752,339.4
+2026-11-26 12:04:59.678,undo=1,Show file,1,0.556,530.5
+2026-11-26 12:04:59.695,undo=1,Select and show files,100000,931.411,532.8

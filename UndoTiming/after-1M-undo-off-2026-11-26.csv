@@ -1,0 +1,27 @@
+Time,Run,Operation,Files,Milliseconds,ManagedMB
+2026-11-26 12:35:03.354,undo=0,Session start,0,0,0
+2026-11-26 12:35:19.564,undo=0,Show file,1,3086.360,1702.5
+2026-11-26 12:35:19.565,undo=0,Select and show files,1000000,12460.307,1702.5
+2026-11-26 12:35:34.121,undo=0,UpdateFilesCore in-memory loop,1000000,11301.503,2338.2
+2026-11-26 12:35:34.696,undo=0,UpdateFilesCore database write,1000000,574.255,2365.0
+2026-11-26 12:35:34.698,undo=0,Copy to all,1000000,11880.540,2365.0
+2026-11-26 12:35:37.541,undo=0,Undo recorded=False: Edit Initials -> history empty,0,0,2370.9
+2026-11-26 12:35:37.541,undo=0,Edit,1,23.623,2370.9
+2026-11-26 12:35:37.548,undo=0,Undo recorded=False: Edit Initials -> history empty,0,0,2371.0
+2026-11-26 12:35:37.548,undo=0,Edit,1,3.202,2371.0
+2026-11-26 12:35:51.714,undo=0,UpdateFilesCore in-memory loop,1000000,11212.629,1907.6
+2026-11-26 12:35:52.919,undo=0,UpdateFilesCore database write,1000000,1205.153,1934.4
+2026-11-26 12:35:52.920,undo=0,Copy to all,1000000,12418.614,1934.4
+2026-11-26 12:35:56.185,undo=0,Undo recorded=False: Edit Initials -> history empty,0,0,1940.2
+2026-11-26 12:35:56.185,undo=0,Edit,1,7.454,1940.2
+2026-11-26 12:35:56.211,undo=0,Undo recorded=False: Edit Initials -> history empty,0,0,1940.3
+2026-11-26 12:35:56.211,undo=0,Edit,1,3.228,1940.3
+2026-11-26 12:36:10.204,undo=0,UpdateFilesCore in-memory loop,1000000,11051.735,1942.6
+2026-11-26 12:36:11.388,undo=0,UpdateFilesCore database write,1000000,1183.082,1969.4
+2026-11-26 12:36:11.388,undo=0,Copy to all,1000000,12235.581,1969.4
+2026-11-26 12:36:23.582,undo=0,Show file,1,1.860,3009.6
+2026-11-26 12:36:23.583,undo=0,Select and show files,1000000,8447.940,3009.6
+2026-11-26 12:36:34.913,undo=0,Show file,1,1.519,4400.7
+2026-11-26 12:36:34.914,undo=0,Select and show files,1000000,7846.415,4400.8
+2026-11-26 12:36:46.493,undo=0,Show file,1,1.073,2832.4
+2026-11-26 12:36:46.494,undo=0,Select and show files,1000000,8542.382,2832.4

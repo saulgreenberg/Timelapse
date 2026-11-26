@@ -22,8 +22,8 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P1.5 | Grouped actions: QuickPaste, Copy previous values, Restore defaults | Done; checked in the app 2026-11-26 | 6f46e91 |
 | P1.6 | Applying undo/redo: checks, database write, in-memory update, screen refresh | Done; checked in the app 2026-11-26 | ed48969 |
 | P1.7 | Edit menu items and Ctrl+Z / Ctrl+Y | Done; checked in the app 2026-11-26 | ed48969 |
-| P1.8 | Clearing the history after operations that aren't recorded | Done; checked in the app 2026-11-26 | (next commit) |
-| P1.9 | After-timing, hand tests, cleanup of temporary switches | Not started | |
+| P1.8 | Clearing the history after operations that aren't recorded | Done; checked in the app 2026-11-26 | f11392c |
+| P1.9 | After-timing, hand tests, cleanup of temporary switches | Timing done 2026-11-26 (no measurable cost). **Waiting on Saul:** hand tests H1–H10, the limits question, and whether to keep the switches | (next commit) |
 | P1.5x | Phase 1.5: bulk dialogs, CSV import, date corrections | Later | |
 | P2 | Markers, folder metadata, duplicate records | Later | |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
@@ -508,6 +508,41 @@ The aim is to show that **having undo available** costs nothing noticeable in ro
 - **The loop is where recording old values adds cost** (P1.4). At about 9 µs per row now, the target of under 5% means under about 0.45 µs per row for the capture.
 - For **single edits**, undo's added cost (well under 0.2 ms) is tiny next to the 111 ms write. The risk is near zero, but it will still be measured.
 
+## After-timing results (2026-11-26, P1.9: the finished Phase 1 code, f11392c)
+
+**How it was run:** the same build was run with `TIMELAPSE_UNDO=0` (off) and `=1` (on), driven by UI automation.
+- `p19run.ps1` runs T1–T8 in one go:
+  - Part 1 on **`D:\Rundelview-UndoTimingCopy`**: copies of the Rundelview template and database, with `Gords pictures Camera 7` a **junction** to `D:\Rundelview\Gords pictures Camera 7`, so the images come from the same HDD without touching Saul's data.
+  - Part 2 on `TestSets\UndoTiming100k`.
+- `restoreab.ps1` is an off/on/off/on A/B test on the SSD scratch copy.
+- `copyall100k.ps1 -Tdb …UndoTiming1M…` is the 1,000,000-file test.
+- Raw data: `UndoTiming/after-undo-off|on-2026-11-26.csv` and `after-1M-undo-off|on-2026-11-26.csv`. Compare them with `scripts/compare.py label=file.csv …`.
+
+**Results (medians, off vs on):**
+
+| Measure | Off | On | Change | Verdict |
+|---|---|---|---|---|
+| T1 single edit (198 each) | 92.6 ms | 94.1 ms | +1.6% | Noise; it's the HDD write. Recording is microseconds |
+| T5 date/time edit | 125 | 130 | +3.9% | Noise (HDD write) |
+| T6 show file (268 each) | 1.20 | 1.18 | −1% | None |
+| T7 QuickPaste / Copy previous (setting fields) | 0.27 / 0.13 | 0.27 / 0.13 | 0% | None |
+| T7 Restore defaults, HDD | 254 | 301 | +18% | **Noise**: on the SSD A/B, 11.9 and 10.2 ms off vs 11.3 and 11.4 ms on |
+| T2 Overview edit, 104 files | 392 | 388 | −1% | None |
+| T3 Copy to all / Copy forward, 5,092 files | 476 / 500 | 553 / 723 | — | **Noise**: the HDD write ranges 172–1,138 ms within one run. Their in-memory loops: 31.4 → 33.8 and 31.0 → 31.3 ms |
+| T4 Copy to all, 100,000: in-memory loop | 869 | 872 | **+0.3%** | None |
+| T8 reselect, 100,000 | 1,026 | 1,040 | +1.3% | None (undo doesn't touch it) |
+| **1,000,000 files:** Copy to all, total | 12,236 | 12,421 | +1.5% | None |
+| **1,000,000:** in-memory loop | 11,213 | 11,131 | −0.7% | None |
+| **1,000,000:** reselect | 8,495 | 8,468 | −0.3% | None |
+
+**Conclusion: having undo available has no measurable cost on routine operations,** at 5,000, 100,000 or 1,000,000 files. All the thresholds in [Timing tests](#timing-tests) are met. The only differences above noise were in hard-drive write times, which undo doesn't change, and the SSD A/B test confirmed that.
+
+**Memory:**
+- At 1,000,000 files, private memory went from about 1.4 GB to about 5.5–5.8 GB over three Copy to all runs and three Reselects, **with undo off as much as on**. So it's Timelapse's existing behavior at that size, not undo. Managed memory swings 1.7–4.5 GB around reselects, which suggests DataTable reloads waiting for garbage collection. That may be worth a separate look, outside the undo work.
+- Undo's own share for the two recorded 1,000,000-field Copy to all steps (2,000,000 cells, exactly the limit) is about 64 MB, plus any old text kept alive.
+
+**Note:** in the 1,000,000-file undo-on run, the first Copy to all was correctly *not* recorded (`recorded=False`, 0 cells). The automation's typing hadn't changed the field, so every file already had the copied value, making every change a no-op.
+
 ## Hand test script
 
 Use a **copy** of a test image set. Each test also needs: no error dialogs, and the values still correct after closing and reopening the image set.
@@ -522,10 +557,16 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
   - Do the same with Copy to all and both Propagates.
 - **H4, groups:** QuickPaste a 4-field item, then Ctrl+Z once: all 4 fields revert. Do the same for Copy previous values and Restore defaults.
 - **H5, navigation:** edit file 5, go to file 50, then Ctrl+Z. Timelapse returns to file 5, showing the reverted value.
-- **H6, refusal:** edit a field, change the same cell with the SQLite console, then Ctrl+Z. It should refuse with a message and clear the history, with no data changed.
-- **H7, keys and menu:**
-  - The Edit menu shows "Undo Typing in Species" and similar, disabled when there's nothing to undo.
-  - While typing in a text box, Ctrl+Z first undoes the text inside the box, as in any Windows text box.
+- **H6, refusal** (updated: the SQLite console only shows statements and can't change data):
+  1. Edit a field and leave Timelapse open.
+  2. Change the same cell in the database file with another tool, such as DB Browser for SQLite, and save.
+  3. Press Ctrl+Z.
+  
+  It should refuse, with the notice and a status-bar explanation, clear the history, and change no data. The automated test p16check does this, and it passed.
+- **H7, keys and menu** (updated in P1.7):
+  - The Edit menu shows "Undo Edit Species", "Undo Copy to all: Note0" and so on, greyed out when there's nothing to undo.
+  - In a **data entry field**, Ctrl+Z undoes the whole value typed in that field. The fields have always sent Ctrl keys to Timelapse, so they never had text undo of their own.
+  - In other text boxes, such as Find, Ctrl+Z still undoes typing in the box.
   - Ctrl+Z doesn't trigger any other shortcut.
 - **H8, clearing:**
   - After a recognition import, delete, folder edit, merge, CSV import or bulk dialog, Undo and Redo are greyed out in the Edit menu.
@@ -565,4 +606,24 @@ Use a **copy** of a test image set. Each test also needs: no error dialogs, and 
   - P1.1 committed as e82d3ec. P1.2 code written and built (uncommitted). The app check is pending, because Saul was using the PC and the automation takes over the keyboard and mouse.
   - P1.2 checked in the app (after Saul added fields to the scratch template). P1.3 done and checked. Both are uncommitted.
   - **Next:** commit P1.2 and P1.3 if Saul agrees, then P1.4 (recording multi-file edits: Overview, Copy to all, Propagate).
+  - Saul: "Continue to do all the P1 steps including tests unless you come to a situation that needs me."
+  - **Commits:**
+
+    | Commit | Steps |
+    |---|---|
+    | a138f10 | P1.2–P1.3 |
+    | b4181e8 | P1.4 |
+    | 6f46e91 | P1.5 |
+    | ed48969 | P1.6–P1.7 |
+    | f11392c | P1.8 |
+
+    P1.9 timing is done (see After-timing results), with no measurable cost.
+  - **Test copies made** (copies only, originals untouched):
+    - `TestSets\UndoTiming100k`.
+    - `TestSets\UndoTiming1M`: Chloe's set trimmed to 1,000,000 files, 448 MB.
+    - `D:\Rundelview-UndoTimingCopy`: its image folder is a **junction**. To delete the copy, remove the junction first with `cmd /c rmdir "D:\Rundelview-UndoTimingCopy\Gords pictures Camera 7"`, which removes only the link, then delete the folder. Deleting the folder recursively through Explorer or PowerShell could follow the link into the real images.
+  - **Phase 1 is functionally complete. Still needs Saul:**
+    1. **Hand tests H1–H10** in his own build.
+    2. **The limits question** he asked to be asked again: are 100 steps and 2,000,000 fields still right? The measured cost is 32 bytes per field (about 64 MB at the limit, plus any old text kept alive), and a single 1,000,000-file Copy to all fits twice.
+    3. **The temporary switches** `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING`: keep them (they cost nothing when unset) or remove them.
   - (Superseded) Saul runs the baseline timing script on a copy of a 100,000-file set, and sends or points to `%TEMP%\TimelapseUndoTiming.csv`. P1.1 can start in parallel, since it doesn't affect timing.
