@@ -415,6 +415,7 @@ namespace Timelapse.Controls
 
         // Rows were inserted in the file table, so the positions held here are wrong. Everything keyed by them is rebuilt,
         // keeping the same files at the top left of the view and as the home and zoom anchor.
+        // Also used after rows were removed (undoing a duplicate), where newPosition maps a removed row's position to the file that followed it.
         public void RefreshAfterFileTableInsertions(Func<int, int> newPosition)
         {
             CancelUpdate();

@@ -9,6 +9,73 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
   - Saul builds and checks dialogs himself. When building while Visual Studio is open, build into a separate output folder.
 - **How to resume:** read the Status table, then the step marked *In progress*, then the Session log at the end.
 
+## Start of next session: remind Saul of these (saved 2026-11-27)
+
+**Uncommitted:** everything since c31075a. That's P2.3–P2.5 (folder data, duplicates and extract frame, Delete data), the Overview duplicate fixes, folder creation undo, the tab switching, field flashing, and the folder-field focus fixes. It builds in the scratch copy. Saul hasn't yet said to commit; ask.
+
+**For Saul to test** (scratch build `C:\Users\saulg\AppData\Local\Temp\claude\C--Users-saulg\ba3af10c-ace0-49f7-93b2-690a59bd497f\scratchpad\undocopy\src\Timelapse\bin\Release\net10.0-windows\win-x64\Timelapse.exe`, preferably on `C:\Users\saulg\Desktop\TestSets\PracticeImageSet-UndoCopy`):
+1. **H18, Extract video frame:** extract a frame, then Ctrl+Z. The record is gone, and the .jpg is in `DeletedFiles\<folder>\`. Ctrl+Y restores both.
+2. **H19, Delete data:**
+   - "Only the data associated with the current file" on a file with markers and recognition boxes, then Ctrl+Z: its data, markers and boxes return. Do the same for several files marked for deletion.
+   - Deleting the *files* too still greys out Undo.
+3. **H20, mixed run** with the Undo Stack window open: a marker, a field edit, a duplicate (single image and Overview), a folder-data creation and edit, and a Delete data. Undo everything back to the start, then redo it all.
+4. **What undo shows:** the tab switching, going to the changed file or folder, and the green flash on changed fields.
+
+**For Claude to do:**
+1. Commit a checkpoint, when Saul says so.
+2. Time Delete data's capture once, about 10,000 files on the 100k copy. It's the one uncertain cost.
+3. P2.6 wrap-up:
+   - remove `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING`;
+   - revisit the 2,000,000-value limit;
+   - update this plan's summary.
+4. Later, as Saul asked: make deleting the *files* (not only their data) undoable, by moving them back from DeletedFiles and re-inserting their records. It's riskier, since files on disk are involved.
+
+**Open questions, answered by Saul 2026-11-27:**
+1. **After redoing Delete data:** Saul changed his mind. It should show the file just after the (first) deleted one that remains, falling back to the one just before (e.g., when the last file was deleted). *Done:* `UndoRecordRowsRemoved` finds both from the file table when the data is deleted (`FileToShowAfterRedo`). Undoing shows the first deleted file, in file table order.
+2. **CamtrapDP's automatic fields:** Saul asked when they are created. They're filled in only when "Click to edit data for this folder" creates a folder's data (`AutofillFieldsIfCamtrapDPStandards`):
+   - data package level: the package ID and Created date;
+   - deployment level: the DeploymentID, LocationID and start and end dates.
+
+   They are already part of that one "Create folder data" step, not a separate one. *Saul agreed:* keep it as one step.
+3. **Undoing Delete data in place:** do it if there's no risk. *Done.* The file table remembers the query that selected it (`FileTable.SelectQuery`). The step keeps that query and the record each file followed (`FileTableSelectQuery`, `RecordInsertedAfter`, with `NoRecordBefore` for the first). While the same query selects the files, undo and redo update the file table in place, in both views (`UndoIsFileTableUpdatedInPlace`). Otherwise, or for a random sample, an empty selection, or files not all in the table, they reselect as before. The rows are read 500 at a time, and consecutive files are put back in order.
+   - In the Overview, only "Delete data of files marked for deletion" is available. The "current file" deletes are disabled there, as before, so mark files for deletion first.
+   - *To test:* undo and redo of Delete data, for one file and for several (including consecutive ones and the first file), in both views. Also change the selection between the delete and the undo, which should reselect.
+
+**Saul, 2026-11-27:** H18 to H20 passed. Don't time Delete data.
+
+**Deleting files undoable (built 2026-11-27, not yet tested by Saul):**
+- **Delete files and data:** now recorded like Delete data ("Delete files and data (N files)"), plus the files moved into DeletedFiles (`UndoStep.DeletedFiles`, a list of `FileSetAside` with the file's ID).
+- **Delete files only:** recorded as "Delete files (N files)". Its Delete flags are recorded as cleared (`UndoRecordFilesDeleted`), along with the moved files. It reselects, as the deletion does.
+- **Not recorded:** files deleted outright (DeleteFolderManagement = ImmediatelyDelete, or a path too long to back up). As before, these clear the history.
+- **Undo:**
+  - First checks that each file is still in DeletedFiles (or already back in place).
+  - If any aren't, it asks: Yes undoes anyway (the data comes back and those files show as missing); No changes nothing and keeps the history (`Dialogs.UndoDeletedFilesMissingDialog`).
+  - Then it releases the image cache, writes the data, and moves the files back on a background thread (`UndoMoveDeletedFilesAsync`).
+- **Redo** moves the files aside again.
+- **Conflicts:** a file is never overwritten. If something is in the way, it's left, with a status bar note.
+- `CellCount` counts moved files, so a step that only moves a file (deleting an unmarked current file) isn't empty. `UndoApplyAsync` skips the write when there's nothing to write.
+- **Fixed an existing bug** in `ImageRow.TryMoveFileToDeletedFilesFolder`: if DeletedFiles already held a file of the same name, it deleted that one and returned "deleted", leaving the file in place. It now replaces it and moves the file.
+- **To test (Saul):**
+  1. Delete files only, and files and data, for the current file and for marked files: undo, then redo.
+  2. Empty DeletedFiles (or remove one file from it), then undo, and try both Yes and No.
+  3. With "delete immediately" set, Undo is greyed out.
+
+**Later, at the end:** evaluate the changes and risk of making Find missing file/folders and the Folder editor's rename/move undoable. Saul isn't sure they're worth it.
+
+**Separate plan (Saul):** an undoable check-in. *Built, and Saul's first test passed (2026-11-27).* It now makes one copy and swaps files on undo and redo. See CheckInUndoPlan.md, which also has the remaining test.
+
+**Undo/Redo stack window (built 2026-11-27, not yet tested by Saul):**
+- **Retitled** "Undo/Redo stack".
+- **Header:** the description is now a FormattedMessageContent "What".
+- **Current state line:** a single separator across the whole table, with its text centred.
+- **Details panel:** at the bottom, with a splitter. It shows the selected step's tooltip text. After every change, it selects the next step to undo, or else the next step to redo. A click selects another step.
+- **Right-click:** "Undo to here" or "Redo to here" steps one at a time, 400 ms apart, through the same undo or redo as the button. It stops if a step doesn't happen (e.g., a cancelled dialog). The buttons are disabled meanwhile.
+- **Check-in steps** show the checked-in .ddb paths, relative to the root folder (`DatabaseSnapshot.CheckedInPaths`).
+- **Not changed:** the menu item is still "Show Undo Stack".
+- **Saul's feedback (2026-11-27), fixed:**
+  - **"Delete files" showed "0 files:".** The Files column now names the files from `DeletedFiles`, and the tooltip lists the files moved.
+  - **Delete data of the current file went to the last file.** `MenuItemDeleteFiles` (TimelapseMenuEdit.cs) now skips the files being deleted, not just those marked for deletion, so it shows the next file, or else the previous one. This was an existing bug.
+
 ## Status
 
 | Step | What | Status | Commit |
@@ -30,7 +97,9 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | B2–B5 | Capture and record; populate dialogs, recognitions, CSV import, date corrections | Done 2026-11-26; CSV import checked by automation (undo and redo restore the data exactly) | 36d21f0 |
 | B6 | After-timing and hand tests | Done 2026-11-26: CSV timing +8% (within target); Saul's hand tests H13–H15 passed, and the busy indicators worked | 36d21f0 |
 | P2.0–P2.2 | Row changes (model and applying); markers undoable | Done 2026-11-26; automated marker check passed; Saul checked markers by hand, including undo in the Overview | (this commit) |
-| P2.3–P2.6 | Folder data, duplicates and extract frame, Delete data, wrap-up | **In progress** (go-ahead 2026-11-26) | |
+| P2.0–P2.2 fix | Markers redrawn after undo in the Overview | Done; Saul checked | c31075a |
+| P2.3–P2.5 | Folder data, duplicates and extract frame, Delete data | Built 2026-11-26; model tests pass. **Waiting on Saul:** hand tests H17–H19 | (not yet committed) |
+| P2.6 | Wrap-up | After H17–H19 | |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
 ## Phase 1 summary for review (2026-11-26)
@@ -779,6 +848,71 @@ Everything undoable so far is a list of field changes in the main data table, ke
   - Renaming or moving folders (`MetadataUpdateFolderDataPath`) stays not undoable.
 - **Risk: low to medium.** The folder-data panel writes on every change, as the file fields did before d4c9ecb. Saving typed text when the edit is complete is a separate question (see question 4).
 - **Hand test:** H17.
+
+#### P2.3–P2.5 as done (2026-11-26)
+- **P2.3 folder data:**
+  - Question 4 was already the case: the folder-data panel saves Note, AlphaNumeric and number fields when focus leaves them, and commits on Enter, Escape and Tab.
+  - `UpdateMetadataTableAndMetadataDatabase`, used by all panel fields and paste, and `MetadataTablesAndDatabaseUpdateValue`, used by the CamtrapDP taxonomic list, record a `RowChange` on the `Level<n>` table, keyed by `FolderDataPath`, instead of clearing the history. The step is named "Edit folder data: <label>". `MetadataDataEntryControl` gained an abstract `Label`.
+  - Undo reloads that level's folder table, then redisplays the field. Setting the field to its reloaded value doesn't save again, since saving stops when the value is already the one held.
+  - The Undo Stack window shows the field, its values and "Folder: <path>".
+- **P2.4 duplicate and extract frame:**
+  - `AddFiles(…, isRecordedForUndo: true)` keeps the history.
+  - When the duplicate is complete, `UndoRecordFileRecordAdded` reads back its rows as inserts: data row, Markers row, Detections, and DetectionsVideo keyed by `DetectionID`. It records one step, "Duplicate record" or "Extract video frame", that reselects.
+  - Extract frame also records a `FileSetAside` (new `Undo/FileSetAside.cs`): undo moves the .jpg to `DeletedFiles\<RelativePath>\`, and redo moves it back, after releasing the image cache's hold on it. If the move fails, the file stays where it is, with a status-bar note.
+- **P2.5 Delete data:**
+  - Only "Only the data associated with…" is recorded. Deleting the files too isn't, as decided (question 3).
+  - `UndoCaptureFilesRemoved` reads the files' complete records before the delete, in batches of 500 files, children first. It refuses before reading if the file count × data columns is over the field limit.
+  - `DeleteFilesAndMarkers(…, isRecordedForUndo)` now returns whether it saved. After the delete, the step "Delete data (N files)" is recorded, and it reselects.
+- **Scale fixes for large row steps:**
+  - `UndoStep.MergeRowChanges` uses a lookup instead of a search. A bug found by the model tests, where two changes that cancel out weren't dropped, is fixed.
+  - The pre-undo check reads rows in batches of 500 keys, grouped by table and columns.
+- **Recognitions:** undo clears `detectionDataTable`, so it's rebuilt from the database when next needed.
+- **Changes after Saul's duplicate test (2026-11-26):**
+  - **File names in the Undo Stack window:** steps that add or remove records now show the file names, taken from the recorded rows because the files may no longer be in the database. The tooltip lists the records added or removed.
+  - **Which file is shown after undo or redo:** `UndoStep.FileToShowAfterUndo` and `FileToShowAfterRedo` say which file to show.
+    - Duplicate and Extract frame: undo shows the original, redo shows the duplicate.
+    - Delete data: undo shows the first file whose data was removed.
+    - Before this, undoing a duplicate jumped to the last image, because the shown file no longer existed.
+  - **No reselect for duplicate undo and redo:**
+    - Duplicating deliberately avoids reselecting, which is slow with many files, so its undo and redo now don't reselect either.
+    - `UndoUpdateFileTableRows` removes the duplicate's row from the in-memory file table, or re-inserts it after the original, read back with one query.
+    - `UndoShowAfterFileTableChangedAsync` then resets the slider and episodes, and shows the file. In the Overview it reselects instead, since the grid shows the file table.
+    - Delete data still reselects, as Delete data itself does.
+  - **Undoing a duplicate raised `RowNotInTableException`:** the image cache still held the removed duplicate as its current file. Undo now releases the image cache (`TryInvalidate`) for every record a step removes, before applying it, while the row still has its data. This also fixed the same problem in Extract frame, which released the cache too late.
+  - **Duplicating in the Overview wasn't recorded:**
+    - It uses its own bulk method, `FileDatabase.DuplicateFilesAsync`, one transaction for all the selected files, which neither recorded nor cleared the history (a gap since Phase 1).
+    - It now records one step, "Duplicate records (N files)", via `UndoRecordFileRecordsAdded`. `UndoStep.RecordInsertedAfter` maps each duplicate to its original, so redo in the single-image view re-inserts each one after its own original.
+    - If the in-memory table falls out of step with the database, the history is cleared instead.
+    - **Undo or redo in the Overview updates it in place, without reselecting** (Saul: reselecting is very expensive with many files):
+      - `UndoUpdateFileTableRows` notes the positions it removed (before any removal) and inserted (once all are in). `UndoTakeFileTablePositionMap` turns them into an old-to-new position mapping; a removed position maps to the file that followed it.
+      - The window passes that mapping to `TryUpdatePositionsAfterFileTableChanged`, split out of the Overview duplicate code, which updates the grid (`RefreshAfterFileTableInsertions`, which works for removals too), the current file, the dogear, the slider and the status bar.
+      - It reselects only if that fails.
+  - **Folder display (Saul):** the Undo Stack window shows a folder as a folder icon, the level's alias and the folder name, e.g. "📁 Station:Station4", via `UndoFolderDisplayName`. The tooltip adds the full folder path.
+  - **Creating a folder's data is undoable** (Saul: "Click to edit data for this folder" wasn't on the stack):
+    - `MetadataTablesAndDatabaseUpsertRow` records the inserted folder row (`UndoRecordFolderRowAdded`, keyed by `FolderDataPath`).
+    - `AddMetadata_OnClick` wraps the creation and any CamtrapDP autofill in one undo group, "Create folder data: 📁 <alias>:<folder>", so they combine into a single row insert.
+    - After undo or redo, `MetadataUI.RefreshAfterUndo(level)` calls `MetadataDataEntryPanel.RefreshAfterUndo`, which shows the fields with their values if the folder's data exists, or the "Click to edit…" button if it was removed. It builds the fields only when the row exists, so it never re-creates the data. The panel keeps its last location status for this.
+    - CamtrapDP's automatic creation of the data package (`TryCreateMetadata`) goes through the same click handler, so it's recorded as a step too.
+  - **Undo shows the tab where the change is** (Saul): `UndoShowTabOfStep` runs after a successful undo or redo.
+    - A folder data step selects the Folder data tab and that level's tab (`MetadataUI.SelectLevelTab`).
+    - A file step selects View images if the Folder data or Instructions tab is shown. The Data table is left as it is, since it shows file data too.
+  - **Not a two-press undo:** Saul asked whether the first Ctrl+Z should only switch tabs, and the second undo. Decided against it: it makes the number of presses unpredictable, the same key would do two different things depending on the tab, and editors normally undo across views in one press. Instead:
+    - **Go to the folder:** `UndoShowStepFolderIfNeeded` shows the first image in the changed folder (`FindFirstImageWithRootRelativePath`, as the folder buttons do) when the current image is in another folder at that level. Not in the Overview.
+    - **Flash what changed:** `UndoFlashChangedFields` gives the fields a step changed the green paste flash. That covers the shown file's fields (any file in the Overview) and the folder's fields. Folder fields gained a paste flash (`MetadataDataEntryControl.FlashContentControl(FlashEnum)`), as they only had a short red flash before.
+  - **Level tabs not switching, reproduced and fixed** on a copy of Saul's practice set (`C:\Users\saulg\Desktop\TestSets\PracticeImageSet-UndoCopy`, levels Project, Station, Deployment) with `folderundo.ps1` and `folderdb.py`:
+    - **Real cause:** the tab switch was fine. When undoing the creation of Station2's data, the focused folder field lost focus and saved itself for a folder that no longer had data. The write changed nothing, but it was recorded as a new step, which cleared the redo history; undoing that phantom step was then refused and cleared the history. So the Level 3 edit could no longer be undone.
+    - **Fix:** `UpdateMetadataTableAndMetadataDatabase` doesn't save when the folder has no data row.
+    - **Ctrl+Z in a folder field is now Timelapse's undo,** as in the file fields; it used to be the text box's own undo. `UndoOrRedoAsync` first moves the focus out of the folder data (`UndoMoveFocusOutOfFolderData`), so typing still in a field is saved as a step and is the one undone.
+    - **Getting the focus out took three tries:**
+      - The image can't take the focus while Folder data is shown.
+      - A cleared focus stops keys reaching Timelapse.
+      - The window gives the focus back to its last focused element.
+
+      So the method clears the focus, forgets the window's focused element, and then focuses the image if it's shown, otherwise the window.
+    - **Moving the focus again during the tab switch, before the refresh,** re-saved stale text as a new step, so that was removed.
+    - **Checked:** both orders (typed then Tab; typed with the cursor still in the field): undo 1 undoes the Station Name, undo 2 removes Station2's data, and undo 3 undoes the Deployment Name and switches to the Deployment tab. Redo all, then undo all via the menu, leaves the copy as it started.
+- **Model tests:** 55 pass.
+- **Automated Delete data check** (`deletecheck.ps1`, `filerecord.py`): the script didn't manage to drive the Delete dialog, so nothing was deleted. The file's record was unchanged, and a backup of the copy's database was taken first. Left to Saul's hand tests.
 
 #### P2.4 Duplicate record and extract frame
 - **What:** recorded as row inserts: the new data row, its copied detections and classifications, and its markers row if any. Undo removes them and reselects; redo re-inserts them.

@@ -94,11 +94,12 @@ namespace Timelapse
             // Undo (Ctrl+Z) and redo (Ctrl+Y or Ctrl+Shift+Z) of data edits.
             // In the data entry fields these are always Timelapse's undo and redo: the fields pass all Ctrl keys to this method
             // (see DataEntryControl.Do_PreviewKeyDown), so a field's own text undo was never available anyway.
+            // The folder data fields are treated the same way (their typing is saved, then undone, as one step; see UndoOrRedoAsync).
             // Elsewhere (e.g., the Find box), while a text box has typing of its own to undo or redo, the key is left to it.
             if (IsCondition.IsKeyControlDown() && currentKey.Key is Key.Z or Key.Y)
             {
                 bool isRedo = currentKey.Key == Key.Y || IsCondition.IsKeyShiftDown();
-                bool isInDataEntryField = forceSendToMainWindow || DataEntryControls.IsKeyboardFocusWithin;
+                bool isInDataEntryField = forceSendToMainWindow || DataEntryControls.IsKeyboardFocusWithin || MetadataUI.IsKeyboardFocusWithin;
                 if (!isInDataEntryField && Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase textBox && (isRedo ? textBox.CanRedo : textBox.CanUndo))
                 {
                     return;

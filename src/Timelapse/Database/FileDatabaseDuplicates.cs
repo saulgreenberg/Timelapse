@@ -81,8 +81,15 @@ namespace Timelapse.Database
                 }
                 catch (Exception exception)
                 {
+                    // The duplicates are in the database, but the in-memory table isn't in step with it, so they can't be undone safely
+                    UndoHistory.Clear("Records were duplicated");
                     return (DuplicateFilesOutcome.FileTableOutOfStep, exception.Message);
                 }
+
+                // Recorded as one undo step. The new records' IDs are in the same order as their originals (see InsertDuplicatesInAtomicScope).
+                List<long> duplicateIDs = [.. insertedFiles.Rows.Cast<DataRow>().Select(row => Convert.ToInt64(row[DatabaseColumn.ID]))];
+                UndoRecordFileRecordsAdded(duplicateIDs.Count == 1 ? "Duplicate record" : $"Duplicate records ({duplicateIDs.Count:N0} files)",
+                    duplicateIDs, [.. originals.Select(original => original.ID)]);
                 return (DuplicateFilesOutcome.Duplicated, string.Empty);
             }
             finally

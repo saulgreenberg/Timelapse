@@ -10,6 +10,10 @@ namespace Timelapse.DataTables
 {
     public class FileTable(DataTable filesDataTable) : DataTableBackedList<ImageRow>(filesDataTable, CreateRow)
     {
+        // The query that selected this table's files, in their order (see FileDatabase.SelectFilesAsync); null if it was built otherwise.
+        // Lets undo tell whether records can be put back in place (e.g., undoing Delete data) rather than reselecting the files.
+        public string SelectQuery { get; set; }
+
         // Return a new image or video row
         private static ImageRow CreateRow(DataRow row)
         {

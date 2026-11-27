@@ -681,7 +681,10 @@ namespace Timelapse.ControlsMetadata
             }
 
             // Now, update the similar entry in the MetadataTable structure
+            // The previous value is kept so the edit can be undone
             DataTableBackedList<MetadataRow> rows = FileDatabase.MetadataTablesByLevel[control.ParentPanel.Level];
+            string oldContent = null;
+            bool isFolderPresent = false;
             foreach (MetadataRow row in rows)
             {
                 if (row[DatabaseColumn.FolderDataPath] == control.ParentPanel.SubPath)
@@ -691,8 +694,15 @@ namespace Timelapse.ControlsMetadata
                         // old and new values are the same, so abort.
                         return;
                     }
+                    isFolderPresent = true;
+                    oldContent = row[control.DataLabel];
                     row[control.DataLabel] = storedContent;
                 }
+            }
+            if (!isFolderPresent)
+            {
+                // This folder has no data (e.g., its creation was just undone while one of its fields had the focus), so there is nothing to update
+                return;
             }
 
 
@@ -725,14 +735,18 @@ namespace Timelapse.ControlsMetadata
             columnToUpdate.SetWhere(new ColumnTuple(DatabaseColumn.FolderDataPath, control.ParentPanel.SubPath));
 
 
-            // Folder data edits aren't undoable, so earlier edits can no longer be undone either
-            FileDatabase.UndoHistory.Clear("Folder data was changed");
             SqlOperationResult updateResult = FileDatabase.Database.Update(tableName, columnToUpdate);
             if (!updateResult.Success)
             {
                 Dialogs.TimelapseNeedsToShutDownAsSQLErrorDialog(GlobalReferences.MainWindow,
                     FileDatabase.FilePath?.EndsWith(".ddb", StringComparison.OrdinalIgnoreCase),
                     "The problem occurred in UpdateMetadataTableAndMetadataDatabase", FileDatabase.FilePath, updateResult);
+                return;
+            }
+            // Only the value actually written is recorded (e.g., a date without a value isn't written)
+            if (columnToUpdate.Columns.Count > 0)
+            {
+                FileDatabase.UndoRecordFolderDataChange(control.ParentPanel.Level, control.ParentPanel.SubPath, control.DataLabel, control.Label, oldContent, columnToUpdate.Columns[0].Value);
             }
         }
 

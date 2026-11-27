@@ -483,7 +483,7 @@ namespace Timelapse.Database
             // System.Diagnostics.Debug.Print($"SelectFilesAsync Query: {Environment.NewLine}{query}");
             GlobalReferences.TimelapseState.IsNewSelection = true;
             DataTable filesTable = await Database.GetDataTableFromSelectAsync(query);
-            FileTable = new(filesTable);
+            FileTable = new(filesTable) { SelectQuery = query };
         }
         #endregion
 

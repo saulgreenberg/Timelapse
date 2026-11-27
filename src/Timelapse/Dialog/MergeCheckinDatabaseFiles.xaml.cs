@@ -54,6 +54,12 @@ namespace Timelapse.Dialog
         private readonly FileDatabase fileDatabase;
         public List<string> sourceDdbFilePaths;
         private bool IsAnyDataUpdated;
+
+        // The number of databases checked in, e.g., for naming the undo step
+        public int MergedDatabaseCount { get; private set; }
+
+        // The databases checked in, each as its path (including its file name) relative to the root folder, e.g., for showing in the undo step
+        public List<string> MergedDatabaseRelativePaths { get; private set; } = [];
         #endregion
 
         #region Constructor, Loaded, Closing
@@ -351,6 +357,8 @@ namespace Timelapse.Dialog
                 }
                 IsAnyDataUpdated = mergedSourceFileInfos.Count != 0;
             }
+            MergedDatabaseCount = mergedSourceFileInfos.Count;
+            MergedDatabaseRelativePaths = [.. mergedSourceFileInfos.Select(s => s.RelativePathIncludingFileName)];
 
             int totalFiles = sourceFileInfos.Count;
             int mergedFiles = mergedSourceFileInfos.Count;

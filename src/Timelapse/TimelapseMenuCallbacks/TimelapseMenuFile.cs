@@ -358,15 +358,31 @@ namespace Timelapse
             string premergeRelativePath = DataHandler.ImageCache.Current?.RelativePath;
             string premergeFile         = DataHandler.ImageCache.Current?.File;
 
+            // A check-in is undone by putting back a copy of the database from just before it (the database as it then is being set aside for redoing it),
+            // so first save any typing, and let any edit being saved finish, so that the copy holds everything
+            await DataHandler.CommitPendingTypedEditAsync();
+            await DataHandler.UndoWaitForPendingEditsAsync();
+            string undoBeforeCopy = DataHandler.FileDatabase.UndoTryCopyDatabase("before");
+
             MergeCheckinDatabaseFiles mergeSelectedDatabaseFiles =
                 new(this,
                     DataHandler.FileDatabase.FilePath,
                     DataHandler.FileDatabase.Database,
                     DataHandler.FileDatabase);
             bool? result = mergeSelectedDatabaseFiles.ShowDialog();
-            // Merging into this database (which may also renumber its file IDs) isn't undoable, so earlier edits can no longer be undone.
-            // Cleared whatever the result, as a merge may have been partly done before being cancelled.
-            DataHandler.FileDatabase.UndoHistory.Clear("Databases were checked in (merged)");
+            int mergedCount = mergeSelectedDatabaseFiles.MergedDatabaseCount;
+            List<string> mergedPaths = mergeSelectedDatabaseFiles.MergedDatabaseRelativePaths;
+            if (mergedCount == 0 || undoBeforeCopy == null)
+            {
+                // Not recorded (e.g., nothing was checked in, or the copy couldn't be made), so earlier edits can no longer be undone.
+                // Cleared whatever the result, as a merge may have been partly done before being cancelled.
+                DataHandler.FileDatabase.UndoHistory.Clear("Databases were checked in (merged)");
+                if (undoBeforeCopy != null)
+                {
+                    FilesFolders.TryDeleteFileIfExists(undoBeforeCopy);
+                }
+                undoBeforeCopy = null;
+            }
             if (result == false)
             {
                 return;
@@ -405,6 +421,13 @@ namespace Timelapse
 
             // Since we are effectively doing a new image load, invoke this as it resets alot of things
             await OnFolderLoadingCompleteAsync(true);
+
+            // Record the check-in as undoable. No copy of the database as it now is is made: undoing sets the database itself aside, under the after path, for redoing it.
+            // Earlier edits stay undoable: they apply once the check-in is undone, when the database is again as it was before it.
+            if (undoBeforeCopy != null && DataHandler?.FileDatabase != null)
+            {
+                DataHandler.FileDatabase.UndoRecordCheckIn($"Check in ({mergedCount:N0} {(mergedCount == 1 ? "database" : "databases")})", undoBeforeCopy, DataHandler.FileDatabase.UndoDatabaseCopyPath("after"), mergedPaths);
+            }
         }
         #endregion
 

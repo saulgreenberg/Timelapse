@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -37,7 +38,22 @@ namespace Timelapse.Database
     public partial class FileDatabase
     {
         #region Undo history
-        public UndoHistory UndoHistory { get; } = new();
+        public UndoHistory UndoHistory { get; private set; } = new();
+
+        /// <summary>
+        /// Carry on with the undo history of the database this one replaces: after undoing or redoing a check-in, the image set is
+        /// reopened from a copy of the database, which is the same image set at another point in its history.
+        /// If anything opening it changed data in a way that isn't undoable (which cleared the new, empty history), that history is cleared too.
+        /// </summary>
+        public void UndoAdoptHistory(UndoHistory history)
+        {
+            string clearReason = UndoHistory.LastClearReason;
+            UndoHistory = history;
+            if (clearReason != null)
+            {
+                history.Clear(clearReason);
+            }
+        }
 
         // The name of a data field as the user sees it (its label), for naming undo steps (e.g., "Edit Species")
         public string UndoFieldLabel(string dataLabel)
@@ -79,6 +95,367 @@ namespace Timelapse.Database
         {
             UndoRecord(new("Edit markers", [], null,
                 [new RowChange(DBTables.Markers, DatabaseColumn.ID, imageID.ToString(System.Globalization.CultureInfo.InvariantCulture), before, after)]));
+        }
+        #endregion
+
+        #region Recording folder data changes (Phase 2)
+        /// <summary>
+        /// Record an edit of one field of a folder's data (a row of a folder-level table, e.g., "Level2", identified by its FolderDataPath),
+        /// once it is saved. fieldLabel is the field's name as the user sees it, for naming the step.
+        /// </summary>
+        public void UndoRecordFolderDataChange(int level, string folderDataPath, string dataLabel, string fieldLabel, string oldValue, string newValue)
+        {
+            if (folderDataPath == null)
+            {
+                return;
+            }
+            UndoRecord(new($"Edit folder data: {fieldLabel}", [], null,
+                [new RowChange(MetadataComposeTableNameFromLevel(level), DatabaseColumn.FolderDataPath, folderDataPath,
+                    new Dictionary<string, string> { [dataLabel] = oldValue }, new Dictionary<string, string> { [dataLabel] = newValue })]));
+        }
+
+        // Record the creation of a folder's data row (e.g., by 'Click to edit data for this folder'), once saved.
+        // Undoing it removes the row, so the folder's panel offers to create it again.
+        public void UndoRecordFolderRowAdded(int level, string folderDataPath)
+        {
+            string table = MetadataComposeTableNameFromLevel(level);
+            List<RowChange> rows = UndoReadRowsAsChanges(table, DatabaseColumn.FolderDataPath, $"{DatabaseColumn.FolderDataPath} = {Sql.Quote(folderDataPath)}", isInsert: true);
+            if (rows == null || rows.Count != 1)
+            {
+                UndoHistory.Clear("Folder data was created");
+                return;
+            }
+            UndoRecord(new($"Create folder data: {UndoFolderDisplayName(table, folderDataPath)}", [], null, rows));
+        }
+
+        // How a folder of folder data is shown to the user (e.g., in the Undo Stack window): a folder icon, the name of its level, and the folder,
+        // e.g., "📁 Station:Station4". The folder data path can include the folders above; only the folder itself is shown.
+        public string UndoFolderDisplayName(string table, string folderDataPath)
+        {
+            const string folderIcon = "\U0001F4C1"; // 📁
+            string folder = System.IO.Path.GetFileName((folderDataPath ?? string.Empty).TrimEnd('\\', '/'));
+            string alias = UndoTryGetFolderLevel(table, out int level) ? MetadataInfo?.FirstOrDefault(row => row.Level == level)?.Alias : null;
+            return string.IsNullOrEmpty(alias) ? $"{folderIcon} {folder}" : $"{folderIcon} {alias}:{folder}";
+        }
+
+        // The folder level of a folder data table (named as by MetadataComposeTableNameFromLevel, e.g., "Level2"), or false for other tables
+        public static bool UndoTryGetFolderLevel(string table, out int level)
+        {
+            level = 0;
+            const string prefix = "Level";
+            return table != null && table.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(table.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out level)
+                && table == MetadataComposeTableNameFromLevel(level);
+        }
+        #endregion
+
+        #region Recording rows added or removed (Phase 2: duplicate record, extract frame, Delete data)
+        /// <summary>
+        /// The rows of a table that match a where clause, each as a RowChange that inserts it (isInsert) or removes it, holding all its columns as stored.
+        /// keyColumn identifies each row: its primary key, or another column unique to each row (e.g., DetectionID in DetectionsVideo).
+        /// Returns null if the table's columns can't be read.
+        /// </summary>
+        public List<RowChange> UndoReadRowsAsChanges(string table, string keyColumn, string where, bool isInsert)
+        {
+            DataTable columnsOnly = Database.GetDataTableFromSelect($"SELECT * FROM {table} LIMIT 0");
+            if (columnsOnly == null || columnsOnly.Columns.Count == 0)
+            {
+                return null;
+            }
+            List<string> columns = [.. columnsOnly.Columns.Cast<DataColumn>().Select(column => column.ColumnName)];
+            if (!columns.Contains(keyColumn, StringComparer.OrdinalIgnoreCase))
+            {
+                columns.Insert(0, keyColumn);
+            }
+            DataTable rows = Database.GetDataTableFromSelect($"SELECT {string.Join(", ", columns.Select(column => $"CAST({column} AS TEXT)"))} FROM {table} WHERE {where}");
+            if (rows == null)
+            {
+                return null;
+            }
+            int keyIndex = columns.FindIndex(column => string.Equals(column, keyColumn, StringComparison.OrdinalIgnoreCase));
+            List<RowChange> changes = new(rows.Rows.Count);
+            foreach (DataRow row in rows.Rows)
+            {
+                Dictionary<string, string> values = new(columns.Count, StringComparer.Ordinal);
+                for (int i = 0; i < columns.Count; i++)
+                {
+                    values[columns[i]] = row[i] == DBNull.Value ? null : Convert.ToString(row[i]);
+                }
+                changes.Add(new(table, keyColumn, values[columns[keyIndex]], isInsert ? null : values, isInsert ? values : null));
+            }
+            return changes;
+        }
+
+        /// <summary>
+        /// The rows that make up the given files' records, read from the database, as RowChanges that insert them (isInsert) or remove them:
+        /// each file's data row, its Markers row, its detections, and their video frames. Read in batches of files.
+        /// They are in the order the database adds (isInsert) or removes them: additions parents first, removals children first.
+        /// Undo applies a step's row changes in reverse order, so it re-inserts a file's data row before its children, and removes children first.
+        /// Returns null if any file's data row can't be read.
+        /// </summary>
+        public List<RowChange> UndoReadFileRecordRows(IReadOnlyCollection<long> fileIDs, bool isInsert)
+        {
+            List<RowChange> dataRows = [];
+            List<RowChange> markerRows = [];
+            List<RowChange> detectionRows = [];
+            List<RowChange> videoRows = [];
+            bool hasDetections = Database.TableExists(DBTables.Detections);
+            bool hasVideos = hasDetections && Database.TableExists(DBTables.DetectionsVideo);
+            foreach (long[] chunk in fileIDs.Chunk(UndoIdsPerStatement))
+            {
+                string ids = string.Join(",", chunk);
+                List<RowChange> chunkDataRows = UndoReadRowsAsChanges(DBTables.FileData, DatabaseColumn.ID, $"{DatabaseColumn.ID} IN ({ids})", isInsert);
+                if (chunkDataRows == null || chunkDataRows.Count != chunk.Length)
+                {
+                    return null;
+                }
+                dataRows.AddRange(chunkDataRows);
+                markerRows.AddRange(UndoReadRowsAsChanges(DBTables.Markers, DatabaseColumn.ID, $"{DatabaseColumn.ID} IN ({ids})", isInsert) ?? []);
+                if (hasDetections)
+                {
+                    detectionRows.AddRange(UndoReadRowsAsChanges(DBTables.Detections, DetectionColumns.DetectionID, $"{DetectionColumns.ImageID} IN ({ids})", isInsert) ?? []);
+                }
+                if (hasVideos)
+                {
+                    // Keyed by DetectionID (one video frame row per detection) rather than rowid, as the VACUUM after deleting files can renumber rowids
+                    videoRows.AddRange(UndoReadRowsAsChanges(DBTables.DetectionsVideo, DetectionColumns.DetectionID,
+                        $"{DetectionColumns.DetectionID} IN (SELECT {DetectionColumns.DetectionID} FROM {DBTables.Detections} WHERE {DetectionColumns.ImageID} IN ({ids}))", isInsert) ?? []);
+                }
+            }
+            return isInsert
+                ? [.. dataRows, .. markerRows, .. detectionRows, .. videoRows]
+                : [.. videoRows, .. detectionRows, .. markerRows, .. dataRows];
+        }
+
+        // The number of columns of a table, or 0 if it can't be read
+        private int UndoCountColumns(string table)
+        {
+            return Database.GetDataTableFromSelect($"SELECT * FROM {table} LIMIT 0")?.Columns.Count ?? 0;
+        }
+
+        /// <summary>
+        /// For Delete data: the rows that removing these files' data will remove, read just before, or null if the removal can't be recorded
+        /// (it would hold more values than the undo history can, or the rows can't be read). In that case the history is cleared, as for
+        /// any change that can't be undone, with a status bar note if it was too large. Record the rows with UndoRecordRowsRemoved once removed.
+        /// </summary>
+        public List<RowChange> UndoCaptureFilesRemoved(IReadOnlyCollection<long> fileIDs, string name)
+        {
+            if (!UndoHistory.IsRecordingEnabled)
+            {
+                UndoHistory.Clear("Files were deleted");
+                return null;
+            }
+            // Each file's data row alone holds a value per column, so a removal too large to keep is known before reading anything
+            long estimatedValues = (long)fileIDs.Count * Math.Max(1, UndoCountColumns(DBTables.FileData));
+            if (estimatedValues > UndoHistory.MaximumCells)
+            {
+                UndoHistory.Clear($"'{name}' changed too many fields to be undone");
+                UndoShowTooLargeMessage(name, (int)Math.Min(int.MaxValue, estimatedValues));
+                return null;
+            }
+            long timingStart = UndoTiming.Start();
+            List<RowChange> rows = UndoReadFileRecordRows(fileIDs, isInsert: false);
+            UndoTiming.Stop(timingStart, "Delete data undo capture", fileIDs.Count);
+            if (rows == null)
+            {
+                UndoHistory.Clear($"The data '{name}' removes could not be read, so it can't be undone");
+            }
+            return rows;
+        }
+
+        /// <summary>
+        /// Record a removal of files' data captured by UndoCaptureFilesRemoved, once done, while the in-memory file table still holds the files.
+        /// Undoing it re-inserts the rows and shows the first of the files; redoing it shows the file just after that one that remains, or if none
+        /// (e.g., the last file was deleted), the one just before. Where each file was in the file table is kept, so that while the same query selects the files, undoing and redoing update
+        /// the file table in place rather than reselecting the files, as reselecting can be slow with many files.
+        /// </summary>
+        public void UndoRecordRowsRemoved(string name, List<RowChange> rows, IReadOnlyCollection<long> removedFileIDs, IReadOnlyList<FileSetAside> deletedFiles = null)
+        {
+            if (rows == null)
+            {
+                return;
+            }
+            HashSet<long> removed = [.. removedFileIDs];
+            Dictionary<long, long> recordAfter = new(removed.Count);
+            long previousId = UndoStep.NoRecordBefore;
+            long firstRemoved = -1;
+            long beforeFirst = -1;
+            long afterFirst = -1;
+            int count = FileTable?.RowCount ?? 0;
+            for (int i = 0; i < count; i++)
+            {
+                long id = FileTable[i].ID;
+                if (removed.Contains(id))
+                {
+                    recordAfter[id] = previousId;
+                    if (firstRemoved < 0)
+                    {
+                        firstRemoved = id;
+                        beforeFirst = previousId == UndoStep.NoRecordBefore ? -1 : previousId;
+                    }
+                }
+                else if (firstRemoved >= 0 && afterFirst < 0)
+                {
+                    afterFirst = id;
+                }
+                previousId = id;
+            }
+            // In place only if every file was in the file table, and its order isn't random (a random sample)
+            string selectQuery = FileTable?.SelectQuery;
+            bool isInPlace = recordAfter.Count == removed.Count && selectQuery != null && !selectQuery.Contains("RANDOM()", StringComparison.OrdinalIgnoreCase);
+            UndoRecord(new(name, [], null, rows)
+            {
+                ReselectAfterApplying = true,
+                FileToShowAfterUndo = firstRemoved >= 0 ? firstRemoved : removedFileIDs.FirstOrDefault(-1),
+                FileToShowAfterRedo = afterFirst >= 0 ? afterFirst : beforeFirst,
+                RecordInsertedAfter = isInPlace ? recordAfter : null,
+                FileTableSelectQuery = isInPlace ? selectQuery : null,
+                DeletedFiles = deletedFiles?.Count > 0 ? deletedFiles : null,
+            });
+        }
+
+        /// <summary>
+        /// Record deleting files but not their data (Delete files), once done: the files moved into the DeletedFiles folder, and their
+        /// Delete flags, which were cleared. Undoing it moves the files back and sets the flags again; redoing it does the deletion again.
+        /// Like deleting them, both reselect the files.
+        /// </summary>
+        public void UndoRecordFilesDeleted(string name, List<CellChange> deleteFlagChanges, IReadOnlyList<FileSetAside> deletedFiles)
+        {
+            UndoRecord(new(name, deleteFlagChanges)
+            {
+                ReselectAfterApplying = true,
+                DeletedFiles = deletedFiles.Count > 0 ? deletedFiles : null,
+            });
+        }
+
+        /// <summary>
+        /// Record the addition of several files' records at once (Duplicate in the Overview), once complete, as one undo step.
+        /// Each record follows its original (originalFileIDs, in the same order) in the file table, and redoing puts it back there.
+        /// </summary>
+        public void UndoRecordFileRecordsAdded(string name, IReadOnlyList<long> fileIDs, IReadOnlyList<long> originalFileIDs)
+        {
+            if (fileIDs.Count == 0)
+            {
+                return;
+            }
+            List<RowChange> rows = UndoReadFileRecordRows(fileIDs, isInsert: true);
+            if (rows == null)
+            {
+                UndoHistory.Clear($"'{name}' could not be recorded, so it can't be undone");
+                return;
+            }
+            Dictionary<long, long> insertedAfter = new(fileIDs.Count);
+            for (int i = 0; i < fileIDs.Count && i < originalFileIDs.Count; i++)
+            {
+                insertedAfter[fileIDs[i]] = originalFileIDs[i];
+            }
+            UndoRecord(new(name, [], null, rows)
+            {
+                FileToShowAfterUndo = originalFileIDs[0],
+                FileToShowAfterRedo = fileIDs[0],
+                RecordInsertedAfter = insertedAfter,
+            });
+        }
+
+        /// <summary>
+        /// Record the addition of a file's record (e.g., by Duplicate record or Extract video frame), once it is complete.
+        /// Undoing it removes the record's rows, showing originalFileID (e.g., the record that was duplicated);
+        /// redoing it shows the added record again. createdFile, if any, is moved aside (see FileSetAside).
+        /// If the record can't be read back, the history is cleared instead, as the addition can't be undone.
+        /// </summary>
+        public void UndoRecordFileRecordAdded(string name, long fileID, long originalFileID, FileSetAside createdFile = null)
+        {
+            List<RowChange> rows = UndoReadFileRecordRows([fileID], isInsert: true);
+            if (rows == null)
+            {
+                UndoHistory.Clear($"'{name}' could not be recorded, so it can't be undone");
+                return;
+            }
+            // Like adding the record, undoing and redoing it update the in-memory file table directly rather than reselecting
+            // (see UndoUpdateFileTableRows), as reselecting can be slow with many files
+            UndoRecord(new(name, [], null, rows)
+            {
+                CreatedFile = createdFile,
+                FileToShowAfterUndo = originalFileID,
+                FileToShowAfterRedo = fileID,
+            });
+        }
+        #endregion
+
+        #region Database snapshots (Check in)
+        // The folder (under the image set's Backups folder) holding the database copies that undoing and redoing a check-in put back
+        private const string UndoCheckInFolder = "UndoCheckIn";
+
+        private static string UndoCheckInFolderPath(string databasePath)
+        {
+            return Path.Combine(Path.GetDirectoryName(databasePath) ?? string.Empty, Constant.File.BackupFolder, UndoCheckInFolder);
+        }
+
+        /// <summary>
+        /// A new path for a copy of the database kept for undoing or redoing a check-in (label says which, e.g., "before"), in the UndoCheckIn folder.
+        /// </summary>
+        public string UndoDatabaseCopyPath(string label)
+        {
+            return Path.Combine(UndoCheckInFolderPath(FilePath), $"{Path.GetFileNameWithoutExtension(FilePath)}.{label}.{DateTime.Now:yyyy-MM-dd.HH-mm-ss-fff}{Path.GetExtension(FilePath)}");
+        }
+
+        /// <summary>
+        /// Copy the database file, as it is now, for undoing or redoing a check-in (label says which, e.g., "before"). Returns the copy's path,
+        /// or null if it couldn't be made. Only call this when no write is in progress (the database file alone then holds all the data).
+        /// </summary>
+        public string UndoTryCopyDatabase(string label)
+        {
+            try
+            {
+                Directory.CreateDirectory(UndoCheckInFolderPath(FilePath));
+                string copyPath = UndoDatabaseCopyPath(label);
+                System.IO.File.Copy(FilePath, copyPath, false);
+                return copyPath;
+            }
+            catch (Exception exception)
+            {
+                TracePrint.CatchException(exception.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Delete the check-in copies of this database (see UndoTryCopyDatabase), e.g., when the image set closes, as the undo history goes with it.
+        /// Copies left by an earlier session (e.g., if Timelapse crashed) go too.
+        /// </summary>
+        public static void UndoDeleteDatabaseCopies(string databasePath)
+        {
+            if (string.IsNullOrEmpty(databasePath))
+            {
+                return;
+            }
+            try
+            {
+                string folder = UndoCheckInFolderPath(databasePath);
+                if (!Directory.Exists(folder))
+                {
+                    return;
+                }
+                foreach (string copy in Directory.GetFiles(folder, $"{Path.GetFileNameWithoutExtension(databasePath)}.*{Path.GetExtension(databasePath)}"))
+                {
+                    FilesFolders.TryDeleteFileIfExists(copy);
+                }
+                if (Directory.GetFileSystemEntries(folder).Length == 0)
+                {
+                    Directory.Delete(folder);
+                }
+            }
+            catch (Exception exception)
+            {
+                TracePrint.CatchException(exception.Message);
+            }
+        }
+
+        // Record a check-in, once done, as a step undone and redone by swapping the database with its copy from before or after it.
+        // Only the before copy exists to begin with: undoing moves the database to afterCopyPath and the before copy into its place, and redoing the reverse.
+        public void UndoRecordCheckIn(string name, string beforeCopyPath, string afterCopyPath, IReadOnlyList<string> checkedInPaths)
+        {
+            UndoRecord(new(name, []) { DatabaseSnapshot = new(beforeCopyPath, afterCopyPath, checkedInPaths) });
         }
         #endregion
 
@@ -274,7 +651,10 @@ namespace Timelapse.Database
 
                 reportStage?.Invoke(UndoApplyStage.Writing);
                 CreateBackupIfNeeded();
-                SqlOperationResult result = await Task.Run(() => Database.ExecuteNonQueryWithRollback(statements, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs));
+                // A step may have nothing to write (e.g., deleting a file that wasn't marked for deletion only moves the file)
+                SqlOperationResult result = statements.Count == 0
+                    ? SqlOperationResult.Ok()
+                    : await Task.Run(() => Database.ExecuteNonQueryWithRollback(statements, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs));
                 // As with other updates, keep offering Retry/Restart/Shut Down for as long as it keeps failing
                 while (!result.Success)
                 {
@@ -299,7 +679,7 @@ namespace Timelapse.Database
                         FileTable?.Find(change.Id)?.SetValueFromDatabaseString(change.DataLabel, isUndo ? change.OldValue : change.NewValue);
                     }
                 });
-                UndoReloadInMemoryTables(step);
+                UndoReloadInMemoryTables(step, isUndo);
 
                 if (isUndo)
                 {
@@ -340,35 +720,48 @@ namespace Timelapse.Database
 
         // Whether every row the step changed is still as the step left it: as its After for an undo, as its Before for a redo.
         // A row the step left missing (removed, or not yet inserted) must still be missing, and the columns the step set must hold its values.
-        // Steps have few row changes (e.g., a marker step has one), so each row is read with its own query.
+        // Rows are read in batches, grouped by table and by the columns compared, as a step can hold thousands (e.g., removing many files' data).
         private bool UndoRowsHoldExpectedValues(UndoStep step, bool isUndo)
         {
-            foreach (RowChange change in step.RowChanges)
+            foreach (IGrouping<(string Table, string KeyColumn, string Columns), RowChange> group in step.RowChanges.GroupBy(change =>
+                (change.Table, change.KeyColumn, (isUndo ? change.After : change.Before) is { } expected ? string.Join("", expected.Keys) : null)))
             {
-                IReadOnlyDictionary<string, string> expected = isUndo ? change.After : change.Before;
-                string where = $"{change.KeyColumn} = {Sql.Quote(change.Key)}";
-                if (expected == null)
+                (string table, string keyColumn, string columnsKey) = group.Key;
+                foreach (RowChange[] chunk in group.Chunk(UndoIdsPerStatement))
                 {
-                    DataTable count = Database.GetDataTableFromSelect($"SELECT COUNT(*) FROM {change.Table} WHERE {where}");
-                    if (count == null || count.Rows.Count == 0 || Convert.ToInt64(count.Rows[0][0]) != 0)
+                    string keys = string.Join(",", chunk.Select(change => Sql.Quote(change.Key)));
+                    if (columnsKey == null)
+                    {
+                        DataTable count = Database.GetDataTableFromSelect($"SELECT COUNT(*) FROM {table} WHERE {keyColumn} IN ({keys})");
+                        if (count == null || count.Rows.Count == 0 || Convert.ToInt64(count.Rows[0][0]) != 0)
+                        {
+                            return false;
+                        }
+                        continue;
+                    }
+                    List<string> columns = [.. (isUndo ? chunk[0].After : chunk[0].Before).Keys];
+                    DataTable rows = Database.GetDataTableFromSelect(
+                        $"SELECT CAST({keyColumn} AS TEXT), {string.Join(", ", columns.Select(column => $"CAST({column} AS TEXT)"))} FROM {table} WHERE {keyColumn} IN ({keys})");
+                    if (rows == null || rows.Rows.Count != chunk.Length)
                     {
                         return false;
                     }
-                    continue;
-                }
-                List<string> columns = [.. expected.Keys];
-                DataTable table = Database.GetDataTableFromSelect(
-                    $"SELECT {string.Join(", ", columns.Select(column => $"CAST({column} AS TEXT)"))} FROM {change.Table} WHERE {where}");
-                if (table == null || table.Rows.Count != 1)
-                {
-                    return false;
-                }
-                for (int i = 0; i < columns.Count; i++)
-                {
-                    string current = table.Rows[0][i] == DBNull.Value ? null : Convert.ToString(table.Rows[0][i]);
-                    if (!UndoIsSameValue(current, expected[columns[i]]))
+                    Dictionary<string, RowChange> changeByKey = chunk.ToDictionary(change => change.Key, StringComparer.Ordinal);
+                    foreach (DataRow row in rows.Rows)
                     {
-                        return false;
+                        if (!changeByKey.TryGetValue(Convert.ToString(row[0]) ?? string.Empty, out RowChange change))
+                        {
+                            return false;
+                        }
+                        IReadOnlyDictionary<string, string> expected = isUndo ? change.After : change.Before;
+                        for (int i = 0; i < columns.Count; i++)
+                        {
+                            string current = row[i + 1] == DBNull.Value ? null : Convert.ToString(row[i + 1]);
+                            if (!UndoIsSameValue(current, expected[columns[i]]))
+                            {
+                                return false;
+                            }
+                        }
                     }
                 }
             }
@@ -425,13 +818,149 @@ namespace Timelapse.Database
         }
 
         // Bring in-memory copies of the tables a step's row changes touched in line with the database.
-        // Data rows added or removed are handled by reselecting the files (UndoStep.ReselectAfterApplying), done by the caller.
-        private void UndoReloadInMemoryTables(UndoStep step)
+        // Data rows added or removed are handled in place where possible (see UndoIsFileTableUpdatedInPlace), otherwise by reselecting the files
+        // (UndoStep.ReselectAfterApplying), done by the caller.
+        private void UndoReloadInMemoryTables(UndoStep step, bool isUndo)
         {
+            // Not when the selection is, or would become, empty, as reselecting also handles showing no files
+            UndoIsFileTableUpdatedInPlace = !step.ReselectAfterApplying
+                || (step.FileTableSelectQuery != null && step.Changes.Count == 0 && string.Equals(FileTable?.SelectQuery, step.FileTableSelectQuery, StringComparison.Ordinal)
+                    && FileTable.RowCount > (isUndo ? 0 : step.RowChanges.Count(change => change.Table == DBTables.FileData)));
+            if (UndoIsFileTableUpdatedInPlace)
+            {
+                UndoUpdateFileTableRows(step, isUndo);
+            }
+            else
+            {
+                undoFileTablePositionMap = null;
+            }
             if (step.RowChanges.Any(change => change.Table == DBTables.Markers))
             {
                 MarkersLoadRowsFromDatabase();
             }
+            if (step.RowChanges.Any(change => change.Table == DBTables.Detections || change.Table == DBTables.DetectionsVideo))
+            {
+                // The in-memory copy of the detections is rebuilt when next needed (see GetDetectionsFromFileID)
+                detectionDataTable = null;
+            }
+            foreach (string table in step.RowChanges.Select(change => change.Table).Distinct())
+            {
+                if (UndoTryGetFolderLevel(table, out int level))
+                {
+                    MetadataTableLoadRowsFromDatabase(level);
+                }
+            }
+        }
+
+        // For a step that adds or removes a file's record without reselecting (e.g., Duplicate record, which avoids an expensive reselect):
+        // remove its data row from the in-memory file table, or re-insert it after the record it follows (e.g., its original, as duplicating it did,
+        // or for undoing Delete data, the record it followed). The other rows (detections etc.) are only in the database.
+        // The positions changed are kept, so the display can be updated in place (see UndoTakeFileTablePositionMap).
+        private void UndoUpdateFileTableRows(UndoStep step, bool isUndo)
+        {
+            undoFileTablePositionMap = null;
+            if (FileTable == null)
+            {
+                return;
+            }
+            List<ImageRow> toRemove = [];
+            List<long> toInsert = [];
+            foreach (RowChange change in step.RowChanges.Where(change => change.Table == DBTables.FileData))
+            {
+                if (!long.TryParse(change.Key, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long id))
+                {
+                    continue;
+                }
+                bool isNowPresent = (isUndo ? change.Before : change.After) != null;
+                ImageRow inMemory = FileTable.Find(id);
+                if (!isNowPresent && inMemory != null)
+                {
+                    toRemove.Add(inMemory);
+                }
+                else if (isNowPresent && inMemory == null)
+                {
+                    toInsert.Add(id);
+                }
+            }
+
+            // Removed from the last position back, so the positions noted are those before any removal
+            List<int> removedPositions = [.. toRemove.Select(row => FileTable.IndexOf(row)).Where(index => index >= 0).Order()];
+            for (int i = removedPositions.Count - 1; i >= 0; i--)
+            {
+                FileTable.RemoveAt(removedPositions[i]);
+            }
+
+            List<long> insertedIds = [];
+            Dictionary<long, DataRow> rowsById = [];
+            foreach (long[] chunk in toInsert.Chunk(UndoIdsPerStatement))
+            {
+                DataTable rows = Database.GetDataTableFromSelect($"SELECT * FROM {DBTables.FileData} WHERE {DatabaseColumn.ID} IN ({string.Join(",", chunk)})");
+                foreach (DataRow row in rows?.Rows.Cast<DataRow>() ?? [])
+                {
+                    rowsById[Convert.ToInt64(row[DatabaseColumn.ID], System.Globalization.CultureInfo.InvariantCulture)] = row;
+                }
+            }
+            // A record may follow another one being put back (e.g., consecutive files whose data was removed), so that one goes in first
+            HashSet<long> pending = [.. toInsert];
+            Stack<long> chain = new();
+            foreach (long first in toInsert)
+            {
+                for (long id = first; pending.Remove(id); id = step.RecordInsertedAfter?.GetValueOrDefault(id, -1) ?? -1)
+                {
+                    chain.Push(id);
+                }
+                while (chain.Count > 0)
+                {
+                    long id = chain.Pop();
+                    if (!rowsById.TryGetValue(id, out DataRow row))
+                    {
+                        continue;
+                    }
+                    long followsId = step.RecordInsertedAfter?.GetValueOrDefault(id, -1) ?? step.FileToShowAfterUndo;
+                    int index = followsId == UndoStep.NoRecordBefore
+                        ? 0
+                        : followsId >= 0 && FileTable.Find(followsId) is ImageRow follows ? FileTable.IndexOf(follows) + 1 : FileTable.RowCount;
+                    FileTable.InsertRow(index, row);
+                    insertedIds.Add(id);
+                }
+            }
+            // The inserted rows' final positions, once all are in
+            List<int> insertedPositions = [.. insertedIds.Select(id => FileTable.Find(id) is ImageRow row ? FileTable.IndexOf(row) : -1).Where(index => index >= 0).Order()];
+
+            int count = FileTable.RowCount;
+            undoFileTablePositionMap = position =>
+            {
+                // A removed position becomes the file that followed it; each insertion at or before a position moves it on by one
+                int newPosition = position - removedPositions.Count(removed => removed < position);
+                foreach (int inserted in insertedPositions)
+                {
+                    if (inserted <= newPosition)
+                    {
+                        newPosition++;
+                    }
+                }
+                return Math.Clamp(newPosition, 0, Math.Max(0, count - 1));
+            };
+        }
+
+        // Maps each file table position before the last in-place undo or redo (see UndoUpdateFileTableRows) to its position after; null if none
+        private Func<int, int> undoFileTablePositionMap;
+
+        /// <summary>
+        /// Whether the last undo or redo updated the in-memory file table in place, so the files needn't be reselected even if its step
+        /// says to (UndoStep.ReselectAfterApplying): e.g., undoing Delete data while the same query selects the files.
+        /// </summary>
+        public bool UndoIsFileTableUpdatedInPlace { get; private set; }
+
+        /// <summary>
+        /// The position mapping for the file table change made by the last undo or redo of an added or removed record, for updating
+        /// whatever holds positions (e.g., the Overview's grid) in place, as duplicating does. Returns null if there was none; it is returned once.
+        /// </summary>
+        public Func<int, int> UndoTakeFileTablePositionMap()
+        {
+            Func<int, int> map = undoFileTablePositionMap;
+            undoFileTablePositionMap = null;
+            return map;
         }
 
         // One UPDATE statement per field and value, for up to UndoIdsPerStatement files each.

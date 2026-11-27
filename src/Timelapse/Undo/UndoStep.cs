@@ -25,13 +25,43 @@ namespace Timelapse.Undo
         // A group (or merged step) reselects if any step in it does.
         public bool ReselectAfterApplying { get; internal set; }
 
+        // For a step that reselects (see ReselectAfterApplying): the ID of the file to show afterwards, or -1 for the file shown before.
+        // E.g., undoing a Duplicate record shows the original again, as the duplicate that was shown no longer exists.
+        public long FileToShowAfterUndo { get; internal set; } = -1;
+        public long FileToShowAfterRedo { get; internal set; } = -1;
+
+        // For records added after other records (duplicates): the ID of the record each one follows, so redoing puts it back there.
+        // For records removed (Delete data): the ID of the record each one followed (NoRecordBefore if first), so undoing can put it back there.
+        // Usually null
+        public IReadOnlyDictionary<long, long> RecordInsertedAfter { get; internal set; }
+
+        // In RecordInsertedAfter, for a record that was first in the file table
+        public const long NoRecordBefore = 0;
+
+        // For a step that reselects but removed records from the file table (Delete data): the query that selected that table (FileTable.SelectQuery).
+        // While the same query selects the files, they are in the same order, so the records are put back or removed again in place rather than
+        // reselecting, as reselecting can be slow with many files. Usually null
+        public string FileTableSelectQuery { get; internal set; }
+
+        // A file the action created on disk, which undoing moves aside and redoing moves back (e.g., an extracted video frame); usually null
+        public FileSetAside CreatedFile { get; internal set; }
+
+        // The files the action deleted by moving them into the DeletedFiles folder, which undoing moves back and redoing moves aside again
+        // (e.g., Delete files); usually null
+        public IReadOnlyList<FileSetAside> DeletedFiles { get; internal set; }
+
+        // For an action undone and redone by replacing the whole database (Check in): its before and after copies; usually null
+        public DatabaseSnapshot DatabaseSnapshot { get; internal set; }
+
         public IReadOnlyList<CellChange> Changes => changes;
 
         // The rows of other tables the action changed, added or removed (e.g., a file's Markers row), in the order first changed; usually none
         public IReadOnlyList<RowChange> RowChanges => rowChanges ?? (IReadOnlyList<RowChange>)[];
 
-        // The size of the step, for the undo history's limits: its field changes, plus the values held by its row changes
-        public int CellCount => changes.Count + rowValueCount;
+        // The size of the step, for the undo history's limits: its field changes, plus the values held by its row changes,
+        // plus one per deleted file it moves (so that a step that only moves files, e.g., deleting a file not marked for deletion, isn't empty),
+        // plus one for a database snapshot (whose copies are on disk, not in memory)
+        public int CellCount => changes.Count + rowValueCount + (DeletedFiles?.Count ?? 0) + (DatabaseSnapshot != null ? 1 : 0);
 
         // Increases each time a later step is merged into this one, which can change its values without changing its cell count
         // (e.g., typing a backspace), so that anything summarizing the step (e.g., the Undo Stack window) knows to do so again
@@ -74,6 +104,20 @@ namespace Timelapse.Undo
         {
             Version++;
             ReselectAfterApplying |= later.ReselectAfterApplying;
+            CreatedFile ??= later.CreatedFile;
+            DeletedFiles ??= later.DeletedFiles;
+            DatabaseSnapshot ??= later.DatabaseSnapshot;
+            RecordInsertedAfter ??= later.RecordInsertedAfter;
+            FileTableSelectQuery ??= later.FileTableSelectQuery;
+            // Undoing a group goes back to before its first step; redoing it goes forward to after its last
+            if (FileToShowAfterUndo < 0)
+            {
+                FileToShowAfterUndo = later.FileToShowAfterUndo;
+            }
+            if (later.FileToShowAfterRedo >= 0)
+            {
+                FileToShowAfterRedo = later.FileToShowAfterRedo;
+            }
             if (later.rowChanges != null)
             {
                 MergeRowChanges(later.rowChanges);
@@ -114,33 +158,43 @@ namespace Timelapse.Undo
             }
         }
 
-        // Add later row changes, combining each with an earlier change to the same row. Steps have few row changes, so a search is enough.
+        // Add later row changes, combining each with an earlier change to the same row.
+        // A step can hold many row changes (e.g., removing the data of thousands of files), so rows are found through a lookup.
         private void MergeRowChanges(IEnumerable<RowChange> later)
         {
             rowChanges ??= [];
+            Dictionary<(string Table, string KeyColumn, string Key), int> indexByRow = new(rowChanges.Count);
+            for (int i = 0; i < rowChanges.Count; i++)
+            {
+                indexByRow[(rowChanges[i].Table, rowChanges[i].KeyColumn, rowChanges[i].Key)] = i;
+            }
+            bool isAnyRemoved = false;
             foreach (RowChange change in later)
             {
-                int index = rowChanges.FindIndex(existing => existing.IsSameRow(change));
-                RowChange combined = index < 0 ? change : rowChanges[index].Then(change);
+                (string, string, string) row = (change.Table, change.KeyColumn, change.Key);
+                if (!indexByRow.TryGetValue(row, out int index))
+                {
+                    if (!change.IsNoChange)
+                    {
+                        indexByRow[row] = rowChanges.Count;
+                        rowChanges.Add(change);
+                    }
+                    continue;
+                }
+                // An earlier pair of changes to this row may have cancelled out (null): then this change starts afresh
+                RowChange existing = rowChanges[index];
+                RowChange combined = existing == null ? change : existing.Then(change);
                 if (combined != null && combined.IsNoChange)
                 {
                     combined = null;
                 }
-                if (index < 0)
-                {
-                    if (combined != null)
-                    {
-                        rowChanges.Add(combined);
-                    }
-                }
-                else if (combined == null)
-                {
-                    rowChanges.RemoveAt(index);
-                }
-                else
-                {
-                    rowChanges[index] = combined;
-                }
+                // A combined change that leaves the row as it was is marked here and removed below, so the indexes stay valid meanwhile
+                rowChanges[index] = combined;
+                isAnyRemoved |= combined == null;
+            }
+            if (isAnyRemoved)
+            {
+                rowChanges.RemoveAll(change => change == null);
             }
             rowValueCount = 0;
             foreach (RowChange change in rowChanges)

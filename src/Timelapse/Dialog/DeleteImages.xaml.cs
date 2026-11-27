@@ -11,6 +11,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Images;
+using Timelapse.Undo;
 using Timelapse.Util;
 using File = Timelapse.Constant.File;
 
@@ -337,6 +338,10 @@ namespace Timelapse.Dialog
         {
             List<ColumnTuplesWithWhere> imagesToUpdate = [];
             List<long> imageIDsToDropFromDatabase = [];
+            // For undo: the files moved into the DeletedFiles folder (undoing moves them back), and the Delete flags cleared
+            // when only the files are deleted. Files deleted outright (not backed up) can't be put back, so then nothing is recorded.
+            List<FileSetAside> filesSetAside = [];
+            List<CellChange> deleteFlagChanges = [];
             int fileIndex = 0;
             int filesDeleted = 0;
             bool isCancelled = false;
@@ -364,10 +369,14 @@ namespace Timelapse.Dialog
                                       // SAULXXX Note that we should likely pop up a dialog box that displays non-missing files that we can't (for whatever reason) delete
                                       // SAULXXX If we can't delete it, we may want to abort changing the various DeleteFlag 
                                       // SAULXXX A good way is to put an 'image.ImageFileExists' field in, and then do various tests on that.
-                        if (image.TryMoveFileToDeletedFilesFolder(fileDatabase.RootPathToImages, backupDeletedFiles))
+                        if (image.TryMoveFileToDeletedFilesFolder(fileDatabase.RootPathToImages, backupDeletedFiles, out string movedToPath))
                         {
                             // keep track of the number of files actually delted
                             filesDeleted++;
+                            if (movedToPath != null)
+                            {
+                                filesSetAside.Add(new(image.GetFilePath(fileDatabase.RootPathToImages), movedToPath, image.ID));
+                            }
                         }
                     }
                     if (deleteTheData)
@@ -378,6 +387,7 @@ namespace Timelapse.Dialog
                     else
                     {
                         // as only the file was deleted, clear the delete flag
+                        deleteFlagChanges.Add(new(image.ID, DatabaseColumn.DeleteFlag, image.DeleteFlag ? BooleanValue.True : BooleanValue.False, BooleanValue.False));
                         image.DeleteFlag = false;
                         List<ColumnTuple> columnTuples =
                         [
@@ -398,7 +408,18 @@ namespace Timelapse.Dialog
                 if (deleteTheData)
                 {
                     // drop images
-                    fileDatabase.DeleteFilesAndMarkers(imageIDsToDropFromDatabase);
+                    // Deleting the data can be undone: its rows are read first, then recorded once deleted.
+                    // If the files were deleted too, they can be put back only if they were moved into the DeletedFiles folder (backed up).
+                    string undoName = $"{(deleteFiles ? "Delete files and data" : "Delete data")} ({imageIDsToDropFromDatabase.Count:N0} {(imageIDsToDropFromDatabase.Count == 1 ? "file" : "files")})";
+                    List<RowChange> undoRows = deleteFiles && !backupDeletedFiles ? null : fileDatabase.UndoCaptureFilesRemoved(imageIDsToDropFromDatabase, undoName);
+                    if (fileDatabase.DeleteFilesAndMarkers(imageIDsToDropFromDatabase, isRecordedForUndo: undoRows != null))
+                    {
+                        fileDatabase.UndoRecordRowsRemoved(undoName, undoRows, imageIDsToDropFromDatabase, filesSetAside);
+                    }
+                    else if (undoRows != null)
+                    {
+                        fileDatabase.UndoHistory.Clear("A deletion could not be saved");
+                    }
 
                     // Vacuum the database to reclaim the space used by the deleted rows; failure is survivable (space not reclaimed)
                     _ = fileDatabase.Database.Vacuum();
@@ -406,7 +427,12 @@ namespace Timelapse.Dialog
                 else
                 {
                     // update image properties
-                    fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
+                    // Undoable only if the files were moved into the DeletedFiles folder (backed up), so they can be put back
+                    bool isUndoable = backupDeletedFiles && UndoHistory.IsRecordingEnabled;
+                    if (fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, isRecordedForUndo: isUndoable) && isUndoable)
+                    {
+                        fileDatabase.UndoRecordFilesDeleted($"Delete files ({count:N0} {(count == 1 ? "file" : "files")})", deleteFlagChanges, filesSetAside);
+                    }
                 }
                 // A side effect of running this task is that the FileTable will be updated, which means that,
                 // at the very least, the calling function will need to run FilesSelectAndShow to either

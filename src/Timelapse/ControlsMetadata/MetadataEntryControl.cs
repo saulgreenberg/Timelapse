@@ -35,6 +35,9 @@ namespace Timelapse.ControlsMetadata
         public string Tooltip { get; set; }
         public string ControlType { get; set; }
         public MetadataDataEntryPanel ParentPanel { get; set; }
+
+        // The field's label, as shown to the user
+        public abstract string Label { get; }
         #endregion
 
         #region Constructor
@@ -61,7 +64,7 @@ namespace Timelapse.ControlsMetadata
         public TLabel LabelControl { get; }
 
         /// <summary>Gets the control label's value</summary>
-        public string Label => (string)LabelControl.Content;
+        public override string Label => (string)LabelControl.Content;
 
         /// <summary>Gets or sets the width of the content control</summary>
         public int Width
@@ -205,6 +208,27 @@ namespace Timelapse.ControlsMetadata
             if (MainDisplayField == null) return;
             MainDisplayField.Background = new SolidColorBrush(Colors.White);
             MainDisplayField.Background.BeginAnimation(SolidColorBrush.ColorProperty, GetColorAnimation());
+        }
+
+        // Flash the content area green, as the data entry fields do for a paste: e.g., to show a field an undo just changed.
+        // Other kinds of flash use the flash above.
+        public override void FlashContentControl(FlashEnum flashEnum)
+        {
+            if (flashEnum != FlashEnum.UsePasteFlash)
+            {
+                FlashContentControl();
+                return;
+            }
+            // Text fields show their content in the template's content host; other fields (e.g., choices, dates) are flashed as a whole
+            Control target = ContentControl.Template?.FindName("PART_ContentHost", ContentControl) as ScrollViewer ?? (Control)ContentControl;
+            target.Background = new SolidColorBrush(Colors.White);
+            target.Background.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation
+            {
+                From = Colors.LightGreen,
+                AutoReverse = false,
+                Duration = new(TimeSpan.FromSeconds(.6)),
+                EasingFunction = new ExponentialEase { EasingMode = EasingMode.EaseIn },
+            });
         }
 
         // This is a standard color animation scheme that can be accessed by the other controls

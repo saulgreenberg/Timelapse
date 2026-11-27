@@ -14,17 +14,18 @@ using Timelapse.Undo;
 namespace Timelapse.Dialog
 {
     /// <summary>
-    /// The Undo Stack window (Options > Show Undo Stack): a table of the open image set's undo history, one row per edit,
+    /// The Undo/Redo stack window (Options > Show Undo Stack): a table of the open image set's undo history, one row per edit,
     /// showing its operation, the field(s) it changed, the values changed from and to, and the file(s) it changed,
     /// with Undo and Redo buttons that step down and up the stack, a Clear button that empties it, and a Close button.
+    /// A panel below the table shows the selected edit's details. Right-clicking an edit offers to undo (or redo) every edit up to it.
     /// The Undo and Redo buttons call the same undo and redo as the Edit menu and Ctrl+Z / Ctrl+Y.
     /// </summary>
     public partial class UndoStackWindow
     {
         #region Row shown in the table
-        // One row of the table. The 'current state' line is a row too, with only its Operation text.
+        // One row of the table, and the step it shows. The 'current state' line is a row too, with only its Operation text.
         public sealed record StepRow(string Operation, string Fields, string From, string To, string Files, string ToolTip,
-                                     bool IsRedo, bool IsNext, bool IsCurrentStateLine);
+                                     bool IsRedo, bool IsNext, bool IsCurrentStateLine, UndoStep Step = null);
         #endregion
 
         #region Private variables
@@ -53,6 +54,12 @@ namespace Timelapse.Dialog
         private readonly DispatcherTimer imageSetTimer;
         private FileDatabase shownFileDatabase;
 
+        // Undo to here / Redo to here: the row right-clicked, whether its steps are being undone or redone one at a time,
+        // and the pause after each step, so the stack can be seen changing
+        private StepRow contextRow;
+        private bool isStepping;
+        private const int StepPauseMilliseconds = 400;
+
         // Each step is summarized once (it can have many cells), and again only if it has since changed (merged a later step)
         private readonly ConditionalWeakTable<UndoStep, StepSummary> summaries = new();
 
@@ -80,6 +87,7 @@ namespace Timelapse.Dialog
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            Message.BuildContentFromProperties();
             UndoHistory.Changed += UndoHistory_Changed;
             WatchColumnWidths(true);
             RefreshList();
@@ -117,6 +125,7 @@ namespace Timelapse.Dialog
             if (history == null)
             {
                 StepList.ItemsSource = null;
+                ShowDetails();
                 SetButtonsAndStatus(null, "No image set is open.");
                 return;
             }
@@ -139,13 +148,17 @@ namespace Timelapse.Dialog
             }
             if (redoSteps.Count > 0 || undoSteps.Count > 0)
             {
-                rows.Add(new("▲ can be redone      — current state —      can be undone ▼", string.Empty, string.Empty, string.Empty, string.Empty, null, false, false, true));
+                rows.Add(new("▲ can be redone      current state      can be undone ▼", string.Empty, string.Empty, string.Empty, string.Empty, null, false, false, true));
             }
             for (int i = 0; i < undoSteps.Count; i++)
             {
                 rows.Add(CreateRow(fileDatabase, undoSteps[i], undoSummaries[i], paths, isRedo: false, isNext: i == 0));
             }
             StepList.ItemsSource = rows;
+
+            // The details panel shows the step just below the 'current state' line (the next to undo), or else the one just above it (the next to redo)
+            StepList.SelectedItem = rows.FirstOrDefault(r => r.IsNext && !r.IsRedo) ?? rows.FirstOrDefault(r => r.IsNext);
+            ShowDetails();
 
             string status = undoSteps.Count == 0 && redoSteps.Count == 0
                 ? history.LastClearReason != null
@@ -157,9 +170,9 @@ namespace Timelapse.Dialog
 
         private void SetButtonsAndStatus(UndoHistory history, string status)
         {
-            UndoButton.IsEnabled = history?.CanUndo == true;
-            RedoButton.IsEnabled = history?.CanRedo == true;
-            ClearButton.IsEnabled = history?.CanUndo == true || history?.CanRedo == true;
+            UndoButton.IsEnabled = history?.CanUndo == true && !isStepping;
+            RedoButton.IsEnabled = history?.CanRedo == true && !isStepping;
+            ClearButton.IsEnabled = (history?.CanUndo == true || history?.CanRedo == true) && !isStepping;
             UndoButton.ToolTip = history?.UndoName != null ? $"Undo {history.UndoName}" : "Nothing to undo";
             RedoButton.ToolTip = history?.RedoName != null ? $"Redo {history.RedoName}" : "Nothing to redo";
             StatusText.Text = status ?? string.Empty;
@@ -236,14 +249,95 @@ namespace Timelapse.Dialog
                 ? names.FirstOrDefault() ?? string.Empty
                 : $"{summary.FileCount:N0} files: {string.Join(", ", names)}{(summary.FileCount > names.Count ? ", …" : string.Empty)}";
 
+            // A folder data edit changes a field of a folder's row rather than of files: show that field, its values, and the folder
+            List<string> folderLines = [];
+            if (summary.FieldChanges.Count == 0
+                && step.RowChanges.FirstOrDefault(c => FileDatabase.UndoTryGetFolderLevel(c.Table, out _) && c.Before != null && c.After != null) is RowChange folderChange)
+            {
+                string dataLabel = folderChange.After.Keys.First();
+                int labelStart = step.Name.IndexOf(": ", StringComparison.Ordinal);
+                fields = labelStart >= 0 ? step.Name[(labelStart + 2)..] : dataLabel;
+                (from, to) = Shown(folderChange.Before.GetValueOrDefault(dataLabel), folderChange.After[dataLabel], ValueLengthShown);
+                // e.g., "📁 Station:Station4", with the folder's full path in the tooltip
+                files = fileDatabase.UndoFolderDisplayName(folderChange.Table, folderChange.Key);
+                (string folderFrom, string folderTo) = Shown(folderChange.Before.GetValueOrDefault(dataLabel), folderChange.After[dataLabel], ValueLengthShownInToolTip);
+                folderLines = [string.Empty, $"{files}    ({folderChange.Key})", $"    Field:  {fields}", $"    From:   {folderFrom}", $"    To:      {folderTo}"];
+            }
+
+            // A folder's data created (or removed): show the folder
+            if (summary.FieldChanges.Count == 0 && folderLines.Count == 0
+                && step.RowChanges.FirstOrDefault(c => FileDatabase.UndoTryGetFolderLevel(c.Table, out _) && (c.IsInsert || c.IsRemove)) is RowChange folderRow)
+            {
+                files = fileDatabase.UndoFolderDisplayName(folderRow.Table, folderRow.Key);
+                folderLines = [string.Empty, $"{files}    ({folderRow.Key})", folderRow.IsInsert ? "    Folder data created" : "    Folder data removed"];
+            }
+
+            // A step that adds or removes files' records (e.g., Duplicate record, Delete data): the files' names are in its recorded rows,
+            // as the files may not be in the database (e.g., their data was removed)
+            List<IReadOnlyDictionary<string, string>> fileRows = summary.FieldChanges.Count == 0 && folderLines.Count == 0
+                ? [.. step.RowChanges.Where(c => c.Table == Constant.DBTables.FileData).Select(c => c.After ?? c.Before)]
+                : [];
+            if (fileRows.Count > 0)
+            {
+                List<string> rowNames = [.. fileRows.Take(FileNamesShown).Select(r => r.GetValueOrDefault(Constant.DatabaseColumn.File) ?? string.Empty)];
+                files = fileRows.Count == 1
+                    ? rowNames[0]
+                    : $"{fileRows.Count:N0} files: {string.Join(", ", rowNames)}{(fileRows.Count > rowNames.Count ? ", …" : string.Empty)}";
+                bool isAdded = step.RowChanges.First(c => c.Table == Constant.DBTables.FileData).IsInsert;
+                folderLines = [string.Empty, isAdded ? "Records added:" : "Records removed:"];
+                foreach (IReadOnlyDictionary<string, string> fileRow in fileRows.Take(ChangesInToolTip))
+                {
+                    folderLines.Add($"    {System.IO.Path.Combine(fileRow.GetValueOrDefault(Constant.DatabaseColumn.RelativePath) ?? string.Empty, fileRow.GetValueOrDefault(Constant.DatabaseColumn.File) ?? string.Empty)}");
+                }
+                if (fileRows.Count > ChangesInToolTip)
+                {
+                    folderLines.Add($"    … and {fileRows.Count - ChangesInToolTip:N0} more");
+                }
+            }
+
+            // A step that moved files into the DeletedFiles folder: name the files (deleting only a file, not its data, may change no field, e.g.,
+            // when the file wasn't marked for deletion), and list them in the tooltip
+            if (step.DeletedFiles?.Count > 0)
+            {
+                if (fileRows.Count == 0)
+                {
+                    List<string> deletedNames = [.. step.DeletedFiles.Take(FileNamesShown).Select(f => System.IO.Path.GetFileName(f.Path))];
+                    files = step.DeletedFiles.Count == 1
+                        ? deletedNames[0]
+                        : $"{step.DeletedFiles.Count:N0} files: {string.Join(", ", deletedNames)}{(step.DeletedFiles.Count > deletedNames.Count ? ", …" : string.Empty)}";
+                }
+                folderLines.Add(string.Empty);
+                folderLines.Add($"Files moved to the {Constant.File.DeletedFilesFolder} folder:");
+                foreach (FileSetAside deletedFile in step.DeletedFiles.Take(ChangesInToolTip))
+                {
+                    folderLines.Add($"    {deletedFile.Path}");
+                }
+                if (step.DeletedFiles.Count > ChangesInToolTip)
+                {
+                    folderLines.Add($"    … and {step.DeletedFiles.Count - ChangesInToolTip:N0} more");
+                }
+            }
+
+            // A check-in: undone or redone by restoring a copy of the whole database. Shows the databases checked in, relative to the root folder.
+            if (step.DatabaseSnapshot != null)
+            {
+                IReadOnlyList<string> checkedIn = step.DatabaseSnapshot.CheckedInPaths ?? [];
+                files = checkedIn.Count == 0 ? "(whole database)" : string.Join(", ", checkedIn);
+                folderLines = checkedIn.Count == 0 ? [] : [string.Empty, checkedIn.Count == 1 ? "Database checked in:" : "Databases checked in:", .. checkedIn.Select(p => $"    {p}")];
+                folderLines.Add(string.Empty);
+                folderLines.Add(isRedo
+                    ? "Redo restores the database as it was just after the check-in, then reopens the image set."
+                    : "Undo restores the database as it was just before the check-in, then reopens the image set.");
+            }
+
             // Tooltip: the operation, then the first individual changes, each as its file's full path followed by
             // the field, and the values it changed from and to, on separate lines
-            List<string> lines = [step.Name];
+            List<string> lines = [step.Name, .. folderLines];
             foreach (CellChange c in summary.SampleChanges)
             {
                 (string changeFrom, string changeTo) = Shown(c.OldValue, c.NewValue, ValueLengthShownInToolTip);
                 lines.Add(string.Empty);
-                lines.Add(paths.TryGetValue(c.Id, out string path) ? path : $"File ID {c.Id} (no longer present)");
+                lines.Add(paths.TryGetValue(c.Id, out string path) ? path : $"File ID {c.Id} (name unavailable: the database has changed since this step, e.g., by a check-in)");
                 lines.Add($"    Field:  {fileDatabase.UndoFieldLabel(c.DataLabel)}");
                 lines.Add($"    From:   {changeFrom}");
                 lines.Add($"    To:      {changeTo}");
@@ -254,7 +348,7 @@ namespace Timelapse.Dialog
                 lines.Add($"… and {step.Changes.Count - summary.SampleChanges.Count:N0} more changes");
             }
 
-            return new(step.Name, fields, from, to, files, string.Join(Environment.NewLine, lines), isRedo, isNext, false);
+            return new(step.Name, fields, from, to, files, string.Join(Environment.NewLine, lines), isRedo, isNext, false, step);
         }
 
         // A field's change as From and To texts. '(various)' stands for values that differed between the files.
@@ -310,7 +404,7 @@ namespace Timelapse.Dialog
 
         private static string FileName(Dictionary<long, string> paths, long id)
         {
-            return paths.TryGetValue(id, out string path) ? System.IO.Path.GetFileName(path) : "(file no longer present)";
+            return paths.TryGetValue(id, out string path) ? System.IO.Path.GetFileName(path) : "(name unavailable)";
         }
 
         private static bool IsSame(string a, string b)
@@ -397,6 +491,104 @@ namespace Timelapse.Dialog
         }
         #endregion
 
+        #region Details panel and Undo / Redo to here
+        // Show the selected step's details (the same as its tooltip) in the panel below the table
+        private void ShowDetails()
+        {
+            DetailsText.Text = (StepList.SelectedItem as StepRow)?.ToolTip ?? string.Empty;
+            DetailsText.ScrollToHome();
+        }
+
+        private void StepList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            ShowDetails();
+        }
+
+        // The rows can't take the focus, so a click selects its row here (a right-click too, so the panel shows the step the menu acts on)
+        private void StepItem_PreviewMouseButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is ListViewItem { DataContext: StepRow { IsCurrentStateLine: false } row })
+            {
+                StepList.SelectedItem = row;
+            }
+        }
+
+        // Offer 'Undo to here' for a step that can be undone, or 'Redo to here' for one that can be redone; nothing elsewhere
+        private void StepList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            contextRow = e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(StepList, source) is ListViewItem { DataContext: StepRow row }
+                ? row
+                : null;
+            if (contextRow?.Step == null || isStepping)
+            {
+                e.Handled = true;
+                return;
+            }
+            UndoOrRedoToHereMenuItem.Header = contextRow.IsRedo ? "Redo to here" : "Undo to here";
+        }
+
+        /// <summary>
+        /// Undo (or redo) every step down (or up) to and including the one right-clicked, one step at a time, refreshing the table after each,
+        /// so the stack can be seen changing. Each step is undone exactly as by the Undo button, so any dialog it shows appears with the stack
+        /// as it would be had the steps been undone by hand. Stops early if a step isn't undone (e.g., its dialog was cancelled).
+        /// </summary>
+        private async void UndoOrRedoToHereMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            UndoStep target = contextRow?.Step;
+            bool isUndo = contextRow?.IsRedo == false;
+            if (target == null || isStepping)
+            {
+                return;
+            }
+            isStepping = true;
+            RefreshList();
+            try
+            {
+                while (true)
+                {
+                    List<UndoStep> steps = NextSteps(isUndo);
+                    if (steps == null || !steps.Any(s => ReferenceEquals(s, target)))
+                    {
+                        // Done, or the step is no longer there (e.g., the history was cleared)
+                        break;
+                    }
+                    UndoStep next = steps[0];
+                    await undoOrRedo(isUndo);
+                    RefreshList();
+                    List<UndoStep> stepsAfter = NextSteps(isUndo);
+                    if (ReferenceEquals(next, target) || stepsAfter == null || (stepsAfter.Count > 0 && ReferenceEquals(stepsAfter[0], next)))
+                    {
+                        // The last one is done, or the step wasn't undone (e.g., cancelled), so stop
+                        break;
+                    }
+                    await Task.Delay(StepPauseMilliseconds);
+                }
+            }
+            catch (Exception exception)
+            {
+                Trace.WriteLine(exception);
+            }
+            finally
+            {
+                isStepping = false;
+                RefreshList();
+            }
+        }
+
+        // The steps that can be undone (most recent first), or redone (next first), or null if no image set is open.
+        // Fetched each time, as undoing a check-in reopens the image set (which carries on with the same history).
+        private List<UndoStep> NextSteps(bool isUndo)
+        {
+            UndoHistory history = getFileDatabase()?.UndoHistory;
+            if (history == null)
+            {
+                return null;
+            }
+            (List<UndoStep> undoSteps, List<UndoStep> redoSteps) = history.GetSteps();
+            return isUndo ? undoSteps : redoSteps;
+        }
+        #endregion
+
         #region Buttons
         private void UndoButton_Click(object sender, RoutedEventArgs e)
         {
@@ -424,7 +616,7 @@ namespace Timelapse.Dialog
         // Empty the undo and redo stacks. The data itself is unchanged; its edits just can no longer be undone or redone.
         private void ClearButton_Click(object sender, RoutedEventArgs e)
         {
-            getFileDatabase()?.UndoHistory.Clear("You cleared it in the Undo Stack window");
+            getFileDatabase()?.UndoHistory.Clear("You cleared it in the Undo/Redo stack window");
             RefreshList();
         }
 

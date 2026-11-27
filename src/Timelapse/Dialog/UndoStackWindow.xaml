@@ -3,10 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:toolkit="clr-namespace:TimelapseWpf.Toolkit;assembly=TimelapseWpf.Toolkit"
         mc:Ignorable="d"
-        Title="Undo Stack"
-        Width="840" Height="420"
-        MinWidth="400" MinHeight="200"
+        Title="Undo/Redo stack"
+        Width="840" Height="560"
+        MinWidth="400" MinHeight="300"
         ResizeMode="CanResizeWithGrip"
         ShowInTaskbar="False"
         WindowStyle="ToolWindow"
@@ -15,23 +16,33 @@
     <Grid Margin="6">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="2*" MinHeight="80"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*" MinHeight="50"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Margin="0,0,0,5" FontSize="11" TextWrapping="Wrap">
-            Your data edits, most recent first. Greyed edits above the 'current state' line have been undone and can be redone.
-            Hover over an edit to see its individual changes.
-        </TextBlock>
+        <toolkit:FormattedMessageContent x:Name="Message" Grid.Row="0" Margin="-6,-6,-6,5"
+                                         What="Your data edits, most recent first. Greyed edits above the [i]current state[/i] line have been undone and can be redone.
+[li] Click an edit to see its individual changes in the panel below.
+[li] Right-click an edit to undo (or redo) every edit up to and including it."/>
 
-        <ListView Grid.Row="1" Name="StepList" SizeChanged="StepList_SizeChanged">
+        <ListView Grid.Row="1" Name="StepList" SizeChanged="StepList_SizeChanged" SelectionMode="Single"
+                  SelectionChanged="StepList_SelectionChanged" ContextMenuOpening="StepList_ContextMenuOpening">
+            <ListView.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Name="UndoOrRedoToHereMenuItem" Header="Undo to here" Click="UndoOrRedoToHereMenuItem_Click"/>
+                </ContextMenu>
+            </ListView.ContextMenu>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="ToolTip" Value="{Binding ToolTip}"/>
                     <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
                     <Setter Property="Focusable" Value="False"/>
                     <Setter Property="VerticalContentAlignment" Value="Top"/>
+                    <EventSetter Event="PreviewMouseLeftButtonDown" Handler="StepItem_PreviewMouseButtonDown"/>
+                    <EventSetter Event="PreviewMouseRightButtonDown" Handler="StepItem_PreviewMouseButtonDown"/>
                     <Style.Triggers>
                         <!-- Edits that have been undone and can be redone -->
                         <DataTrigger Binding="{Binding IsRedo}" Value="True">
@@ -42,11 +53,27 @@
                         <DataTrigger Binding="{Binding IsNext}" Value="True">
                             <Setter Property="FontWeight" Value="DemiBold"/>
                         </DataTrigger>
-                        <!-- The line between the edits that can be redone and those that can be undone -->
+                        <!-- The line between the edits that can be redone and those that can be undone: a separator across the whole table,
+                             with its text in the middle (rather than in the Operation column, where it would be cut off) -->
                         <DataTrigger Binding="{Binding IsCurrentStateLine}" Value="True">
                             <Setter Property="IsHitTestVisible" Value="False"/>
-                            <Setter Property="Foreground" Value="Gray"/>
-                            <Setter Property="FontSize" Value="10"/>
+                            <Setter Property="ToolTip" Value="{x:Null}"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListViewItem">
+                                        <Grid Margin="0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Rectangle Grid.Column="0" Height="1" Fill="Gray" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Margin="8,0" Text="{Binding Operation}" Foreground="Gray" FontSize="10" FontStyle="Normal"/>
+                                            <Rectangle Grid.Column="2" Height="1" Fill="Gray" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -83,10 +110,17 @@
             </ListView.View>
         </ListView>
 
-        <TextBlock Grid.Row="2" Name="StatusText" Margin="0,5,0,0" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Visibility="Collapsed"/>
+        <!-- Drag to share the height between the table and the details panel -->
+        <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" ResizeBehavior="PreviousAndNext"/>
+
+        <!-- The details of the edit selected in the table (by default, the one the Undo button acts on next) -->
+        <TextBox Grid.Row="3" Name="DetailsText" IsReadOnly="True" TextWrapping="Wrap" FontSize="11"
+                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#FFF8F8F8"/>
+
+        <TextBlock Grid.Row="4" Name="StatusText" Margin="0,5,0,0" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Visibility="Collapsed"/>
 
         <!-- Clear on the left; Undo and Redo on the right, with Close set apart from them -->
-        <DockPanel Grid.Row="3" Margin="0,6,0,0" LastChildFill="False">
+        <DockPanel Grid.Row="5" Margin="0,6,0,0" LastChildFill="False">
             <Button Name="ClearButton" DockPanel.Dock="Left" Content="_Clear" Width="80" Click="ClearButton_Click"
                     ToolTip="Clear the undo stack, so none of these edits can be undone or redone"/>
             <Button Name="CloseButton" DockPanel.Dock="Right" Content="Close" Width="80" Margin="24,0,0,0" IsCancel="True" Click="CloseButton_Click"/>

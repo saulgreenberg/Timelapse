@@ -420,8 +420,12 @@ namespace Timelapse.ControlsMetadata
                 InitializePanelWithControls(Level, FileDatabase.MetadataControlsByLevel[Level]);
             }
             TrySyncControlRowFromMetadata();
+            lastImageLevelLocationStatus = imageLevelLocationStatus;
             SetPanelAppearance(imageLevelLocationStatus);
         }
+
+        // Where the current image is relative to this level, as last determined (see SetRelativePathToCurrentFolder)
+        private ImageLevelLocationStatusEnum lastImageLevelLocationStatus = ImageLevelLocationStatusEnum.Okay;
         #endregion
 
         #region Callbacks: PreviewKeyDown to catch returns, enters, escapes, tabs, etc.
@@ -732,15 +736,57 @@ namespace Timelapse.ControlsMetadata
         {
             if (GlobalReferences.MainWindow.DataHandler.FileDatabase.MetadataControlsByLevel.TryGetValue(Level, out var value))
             {
-                // Becomes a noop if there is no level for this control
-                InitializePanelWithControls(Level, value);
+                // Creating the folder's data, and any fields filled in automatically, are undone together as one step
+                string tableName = FileDatabase.MetadataComposeTableNameFromLevel(Level);
+                bool isUndoGroup = FileDatabase.UndoHistory.BeginGroup($"Create folder data: {FileDatabase.UndoFolderDisplayName(tableName, SubPath)}");
+                try
+                {
+                    // Becomes a noop if there is no level for this control
+                    InitializePanelWithControls(Level, value);
 
-                // If we are using the Camtrap standard, autofill some of the fields to match the standards requirements
-                AutofillFieldsIfCamtrapDPStandards();
+                    // If we are using the Camtrap standard, autofill some of the fields to match the standards requirements
+                    AutofillFieldsIfCamtrapDPStandards();
+                }
+                finally
+                {
+                    if (isUndoGroup)
+                    {
+                        FileDatabase.UndoHistory.EndGroup();
+                    }
+                }
 
                 TrySyncControlRowFromMetadata();
                 SetPanelAppearance(ImageLevelLocationStatusEnum.Okay);
             }
+        }
+
+        // Flash these fields (e.g., those an undo just changed)
+        public void FlashFields(IEnumerable<string> dataLabels)
+        {
+            foreach (string dataLabel in dataLabels)
+            {
+                if (LookupControlByItsDataLabel.TryGetValue(dataLabel, out MetadataDataEntryControl control))
+                {
+                    control.FlashContentControl(FlashEnum.UsePasteFlash);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Show this folder's data as it now is, after an undo or redo changed it: the fields with their values if the folder's data exists,
+        /// or the button to create it if it doesn't (e.g., after undoing its creation).
+        /// </summary>
+        public void RefreshAfterUndo()
+        {
+            if (ControlsPanel.Children.Count == 0
+                && FileDatabase.MetadataTablesIsLevelAndRelativePathPresent(Level, SubPath)
+                && FileDatabase.MetadataControlsByLevel.TryGetValue(Level, out var controlRows))
+            {
+                // The folder's data exists (e.g., redoing its creation), so this only builds the fields: it doesn't create the data again
+                InitializePanelWithControls(Level, controlRows);
+            }
+            TrySyncControlRowFromMetadata();
+            SetPanelAppearance(lastImageLevelLocationStatus);
         }
 
         // Create this folder's metadata, as clicking the button to edit it does, if it hasn't been created yet.

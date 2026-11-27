@@ -686,17 +686,19 @@ namespace Timelapse
             if (deleteData)
             {
                 // if we delete the data for the current image only but not the file , we can sometimes get in the situation (particularly if we delete a duplicate) where the next fileID displayed is not the closest to the existing position.
-                // To resolve this, we get the closest non-deleted file ID before we do the deletion.
+                // To resolve this, we get the closest non-deleted file ID before we do the deletion: the next file whose data remains, or else the previous one.
+                // The files whose data is deleted are skipped (testing the Delete flag alone would pick the current file when only its data is deleted).
+                HashSet<long> deletedIDs = [.. filesToDelete.Select(f => f.ID)];
                 int fileIndex = DataHandler.ImageCache.CurrentRow;
                 bool allDone = false;
                 Mouse.OverrideCursor = Cursors.Wait;
                 int count = DataHandler.FileDatabase.FileTable.Count();
                 for (int nextFileIndex = fileIndex; nextFileIndex < count; nextFileIndex++)
                 {
-                    // Check if is a deleted file. 
+                    // Check if is a deleted file.
                     if (DataHandler.FileDatabase.IsFileRowInRange(nextFileIndex))
                     {
-                        if (DataHandler.FileDatabase.FileTable[nextFileIndex].DeleteFlag == false)
+                        if (!deletedIDs.Contains(DataHandler.FileDatabase.FileTable[nextFileIndex].ID))
                         {
                             // Its not a deleted file, so we have a valid next file to display!
                             currentFileID = DataHandler.FileDatabase.FileTable[nextFileIndex].ID;
@@ -713,7 +715,7 @@ namespace Timelapse
                         // Check if is a deleted file. 
                         if (DataHandler.FileDatabase.IsFileRowInRange(prevFileIndex))
                         {
-                            if (DataHandler.FileDatabase.FileTable[prevFileIndex].DeleteFlag == false)
+                            if (!deletedIDs.Contains(DataHandler.FileDatabase.FileTable[prevFileIndex].ID))
                             {
                                 // Its not a deleted file, so we have a valid next file to display!
                                 currentFileID = DataHandler.FileDatabase.FileTable[prevFileIndex].ID;

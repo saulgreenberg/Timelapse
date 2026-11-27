@@ -12,6 +12,7 @@ using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Images;
+using Timelapse.Undo;
 using Task = System.Threading.Tasks.Task;
 
 // ReSharper disable once CheckNamespace
@@ -80,7 +81,8 @@ namespace Timelapse
 
             // Add the row to the database
             List<ImageRow> imagesToInsert = [duplicate];
-            DataHandler.FileDatabase.AddFiles(imagesToInsert, null);
+            // Recorded for undo below, once the duplicate's detections have been added too
+            DataHandler.FileDatabase.AddFiles(imagesToInsert, null, isRecordedForUndo: true);
 
             // Insert the duplicated image into the filedata table. Note that we have to reset the slider to correctly show the new file count.
             long insertedDuplicateID = DataHandler.FileDatabase.Database.ScalarGetMaxValueAsLong(Constant.DBTables.FileData, Constant.DatabaseColumn.ID);
@@ -320,6 +322,22 @@ namespace Timelapse
                 DataHandler.FileDatabase.IndexCreateForDetectionsIfNeeded();
                 Episodes.Episodes.Reset();
             }
+
+            // Record the new record (its data row and copied detections) as one undo step.
+            // For an extracted frame, undoing it also moves the saved image aside, into the DeletedFiles folder (and redoing moves it back).
+            if (string.IsNullOrEmpty(extractedFrameFileName))
+            {
+                DataHandler.FileDatabase.UndoRecordFileRecordAdded("Duplicate record", insertedDuplicateID, row.ID);
+            }
+            else
+            {
+                string root = DataHandler.FileDatabase.RootPathToImages;
+                FileSetAside createdFile = new(
+                    Path.Combine(root, row.RelativePath ?? string.Empty, extractedFrameFileName),
+                    Path.Combine(root, Constant.File.DeletedFilesFolder, row.RelativePath ?? string.Empty, extractedFrameFileName));
+                DataHandler.FileDatabase.UndoRecordFileRecordAdded("Extract video frame", insertedDuplicateID, row.ID, createdFile);
+            }
+
             TryFileShowWithoutSliderCallback(DirectionEnum.Next);
             return true;
         }

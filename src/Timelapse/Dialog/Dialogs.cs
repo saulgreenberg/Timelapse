@@ -4236,6 +4236,80 @@ namespace Timelapse.Dialog
         }
         #endregion
 
+        #region Undo Dialogs
+        /// <summary>
+        /// Undoing a deletion of files: some of the deleted files are no longer in the DeletedFiles folder (e.g., it was emptied), so they can't
+        /// be put back. Returns true to undo anyway (their data is restored, and they show as missing files), false to leave everything as it is.
+        /// </summary>
+        public static bool UndoDeletedFilesMissingDialog(Window owner, string stepName, IReadOnlyList<string> missingFiles, int deletedCount)
+        {
+            string files = missingFiles.Count == 1
+                ? $"[e]{missingFiles[0]}[/e] is"
+                : $"{missingFiles.Count:N0} of the {deletedCount:N0} deleted files are";
+            var dialog = new FormattedDialog(MessageBoxButtonType.YesNo)
+            {
+                Owner = owner,
+                DialogTitle = "Some deleted files can't be put back",
+                Icon = DialogIconType.Question,
+                Problem = $"You are undoing [i]{stepName}[/i], which moves the deleted files back from the [e]{Constant.File.DeletedFilesFolder}[/e] folder.[br]" +
+                          $"However, {files} no longer in that folder, so they can't be put back.",
+                Reason = $"The [e]{Constant.File.DeletedFilesFolder}[/e] folder, or files in it, may have been deleted or moved.",
+                Solution = $"[li] [b]Yes[/b] to undo anyway. The data will be restored, and the files that are no longer there will show as missing." +
+                           $"[li] [b]No[/b] to leave everything as it is. If you can, put the files back in the [e]{Constant.File.DeletedFilesFolder}[/e] folder, then undo again.",
+            };
+            if (missingFiles.Count > 1)
+            {
+                dialog.Details = string.Join("[br]", System.Linq.Enumerable.Take(missingFiles, 20)) + (missingFiles.Count > 20 ? "[br]..." : string.Empty);
+                dialog.DetailsHeading = "Files no longer there";
+            }
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            return dialog.BuildAndShowDialog() == true;
+        }
+
+        /// <summary>
+        /// Before undoing or redoing a check-in, which replaces the whole database and reopens the image set (which can take a while),
+        /// say what will happen. Returns true to go ahead.
+        /// </summary>
+        public static bool UndoCheckInConfirmDialog(Window owner, string stepName, bool isUndo)
+        {
+            string doing = isUndo ? "Undo" : "Redo";
+            var dialog = new FormattedDialog(MessageBoxButtonType.OKCancel)
+            {
+                Owner = owner,
+                DialogTitle = $"{doing} the check-in?",
+                Icon = DialogIconType.Question,
+                What = $"{doing} [i]{stepName}[/i].",
+                Result = isUndo
+                    ? "[li] Your database is put back as it was just before the check-in, using a copy made then. Everything the check-in added or replaced is removed." +
+                      "[li] The image set is then reopened, which may take as long as opening it normally does." +
+                      "[li] The selection and the file shown return to what they were just before the check-in." +
+                      "[li] You can redo the check-in afterwards, and undo the edits you made before it."
+                    : "[li] Your database is put back as it was just after the check-in, using the copy set aside when you undid it." +
+                      "[li] The image set is then reopened, which may take as long as opening it normally does." +
+                      "[li] The selection and the file shown return to what they were just after the check-in.",
+                Hint = "The databases that were checked in are not changed.",
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            return dialog.BuildAndShowDialog() == true;
+        }
+
+        // The copy of the database needed to undo or redo a check-in is no longer there, so nothing is changed
+        public static void UndoCheckInCopyMissingDialog(Window owner, string stepName, string copyPath)
+        {
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = "The check-in can't be undone or redone",
+                Icon = DialogIconType.Warning,
+                Problem = $"[i]{stepName}[/i] is undone and redone by putting back a copy of your database, but that copy is no longer there:[br][e]{copyPath}[/e]",
+                Reason = $"The copy, or the [e]{Constant.File.BackupFolder}[/e] folder holding it, may have been deleted or moved.",
+                Result = "Nothing was changed.",
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
+        #endregion
+
         #region Template Editor Dialogs: File issues
         public static void EditorTemplateFileNoLongerExistsDialog(Window owner, string templateFileName)
         {

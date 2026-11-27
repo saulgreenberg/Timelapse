@@ -1033,7 +1033,8 @@ namespace Timelapse.Database
         // ( 'IMG_1.JPG', 'relpath', 'folderfoo', ...) ,  
         // ( 'IMG_2.JPG', 'relpath', 'folderfoo', ...)
         // ...
-        public void AddFiles(List<ImageRow> files, Action<ImageRow, int> onFileAdded)
+        // If the caller records the addition for undo itself (isRecordedForUndo, e.g., duplicating a record), the undo history is kept
+        public void AddFiles(List<ImageRow> files, Action<ImageRow, int> onFileAdded, bool isRecordedForUndo = false)
         {
             if (files == null)
             {
@@ -1043,8 +1044,11 @@ namespace Timelapse.Database
 
             List<string> insertCommands = ComposeAddFilesCommands(files, onFileAdded);
 
-            // Adding files (including duplicating a record) isn't undoable, so earlier edits can no longer be undone either
-            UndoHistory.Clear("Files were added");
+            // Adding files isn't undoable, so earlier edits can no longer be undone either
+            if (!isRecordedForUndo)
+            {
+                UndoHistory.Clear("Files were added");
+            }
             // Execute all batches in one transaction — one fsync regardless of image count.
             CreateBackupIfNeeded();
             SqlOperationResult addFilesResult = Database.ExecuteNonQueryWithRollback(insertCommands);
@@ -1555,7 +1559,9 @@ namespace Timelapse.Database
 
         #region Deletions
         // Delete the data (including markers associated with the images identified by the list of IDs.
-        public void DeleteFilesAndMarkers(List<long> fileIDs)
+        // Returns false if the deletion couldn't be saved (the user gave up retrying).
+        // If the caller records the deletion for undo itself (isRecordedForUndo, e.g., Delete data), the undo history is kept.
+        public bool DeleteFilesAndMarkers(List<long> fileIDs, bool isRecordedForUndo = false)
         {
             // Check the arguments for null 
             ThrowIf.IsNullArgument(fileIDs, nameof(fileIDs));
@@ -1563,7 +1569,7 @@ namespace Timelapse.Database
             if (fileIDs.Count < 1)
             {
                 // nothing to do
-                return;
+                return true;
             }
 
             List<string> idClauses = [];
@@ -1571,8 +1577,11 @@ namespace Timelapse.Database
             {
                 idClauses.Add(DatabaseColumn.ID + Sql.Equal + fileID);
             }
-            // Deleting isn't undoable, so earlier edits can no longer be undone either
-            UndoHistory.Clear("Files were deleted");
+            // Deleting isn't undoable (unless recorded by the caller), so earlier edits can no longer be undone either
+            if (!isRecordedForUndo)
+            {
+                UndoHistory.Clear("Files were deleted");
+            }
             // Delete FileData and Markers rows in one transaction so both succeed or both fail
             CreateBackupIfNeeded();
             List<string> deleteStatements = [];
@@ -1598,12 +1607,13 @@ namespace Timelapse.Database
                         {
                             Application.Current.Shutdown();
                         }
-                        return;
+                        return false;
                     }
                     deleteResult = Database.ExecuteNonQueryWithRollback(deleteStatements, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs);
                 }
                 InvalidateAllFoldersCache();
             }
+            return true;
         }
         #endregion
 
@@ -2236,8 +2246,8 @@ namespace Timelapse.Database
 
         public void MetadataTablesAndDatabaseUpsertRow(int level, string relativePathToCurrentImage, Dictionary<string, string> dataLabelsAndValues)
         {
-            // Note: this doesn't clear the undo history, as it is also how a folder's default row is created automatically
-            // when the folder is first shown. Edits to folder data clear it instead (see MetadataDataEntryHandler).
+            // Creating the folder's row is recorded for undo (see UndoRecordFolderRowAdded). The panel that creates it groups this with
+            // any values it then fills in (see MetadataDataEntryPanel.AddMetadata_OnClick), so they are undone together.
             string tableName = MetadataComposeTableNameFromLevel(level);
             string query = $"{Sql.SelectStarFrom} {tableName} {Sql.Where} {DatabaseColumn.FolderDataPath} {Sql.Equal} {Sql.Quote(relativePathToCurrentImage)}";
             DataTable dataTable = Database.GetDataTableFromSelect(query);
@@ -2271,6 +2281,7 @@ namespace Timelapse.Database
 
                 // Now add it to the metadataTable
                 MetadataTableLoadRowsFromDatabase(level);
+                UndoRecordFolderRowAdded(level, relativePathToCurrentImage);
                 return;
             }
 
@@ -2300,8 +2311,7 @@ namespace Timelapse.Database
             {
                 return false;
             }
-            // Folder data edits aren't undoable, so earlier edits can no longer be undone either
-            UndoHistory.Clear("Folder data was changed");
+            string oldValue = row[dataLabel];
             ColumnTuplesWithWhere columnToUpdate = new();
             columnToUpdate.Columns.Add(new(dataLabel, value));
             columnToUpdate.SetWhere(new ColumnTuple(DatabaseColumn.FolderDataPath, relativePathPart));
@@ -2312,6 +2322,7 @@ namespace Timelapse.Database
                 return false;
             }
             row[dataLabel] = value;
+            UndoRecordFolderDataChange(level, relativePathPart, dataLabel, dataLabel, oldValue, value);
             return true;
         }
 

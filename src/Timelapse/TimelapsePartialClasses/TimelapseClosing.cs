@@ -16,8 +16,10 @@ namespace Timelapse
         #region Private Methods - CloseImageSet
         /// <summary>
         /// Close the current image set. Resets the UI, states, datahandler,  filedatabase etc. and saves the state
+        /// isReopeningForUndo: the image set is closed only to be reopened from a copy of its database (undoing or redoing a check-in),
+        /// so the DeletedFiles folder and the copies the undo history needs are left alone.
         /// </summary>
-        private void CloseImageSet()
+        private void CloseImageSet(bool isReopeningForUndo = false)
         {
             // if we are actually viewing any files, reset the items below
             if (IsFileDatabaseAvailable())
@@ -25,10 +27,16 @@ namespace Timelapse
                 // Save any typing not yet saved
                 DataHandler.CommitPendingTypedEdit();
 
+                // The undo history goes with the image set, so the database copies kept for undoing a check-in are no longer needed
+                if (!isReopeningForUndo)
+                {
+                    global::Timelapse.Database.FileDatabase.UndoDeleteDatabaseCopies(DataHandler.FileDatabase.FilePath);
+                }
+
                 // persist image set and registry properties if an image set has been opened
                 if (DataHandler.FileDatabase.CountAllCurrentlySelectedFiles > 0)
                 {
-                    CloseTimelapseAndSaveState(false);
+                    CloseTimelapseAndSaveState(false, isReopeningForUndo);
                 }
 
                 // Stop the virtual thumbnail grid's background worker and clear its pool before
@@ -88,8 +96,14 @@ namespace Timelapse
         /// Note that this may be invoked when an image set is closed but Timelapse is not shut down (as indicated by the isCompleteShutdonw flag). 
         /// If its not a complete shutdown, we leave a few things out as the UI is still up and running.
         /// </summary>
-        private void CloseTimelapseAndSaveState(bool isCompleteShutdown)
+        private void CloseTimelapseAndSaveState(bool isCompleteShutdown, bool isReopeningForUndo = false)
         {
+            // The undo history goes when Timelapse exits, so the database copies kept for undoing a check-in are no longer needed
+            if (isCompleteShutdown)
+            {
+                global::Timelapse.Database.FileDatabase.UndoDeleteDatabaseCopies(DataHandler?.FileDatabase?.FilePath);
+            }
+
             // Save any typing not yet saved, before the data entry controls are removed
             DataHandler?.CommitPendingTypedEdit();
 
@@ -129,7 +143,8 @@ namespace Timelapse
                 // Note that we can only do this if we know where the DeletedFolder is,
                 // i.e. because the datahandler and datahandler.FileDatabae is not null
                 // That is why its in this if statement.
-                if (State.DeleteFolderManagement != DeleteFolderManagementEnum.ManualDelete)
+                // Not when the image set is only being reopened (undoing or redoing a check-in), as the user isn't closing it
+                if (State.DeleteFolderManagement != DeleteFolderManagementEnum.ManualDelete && !isReopeningForUndo)
                 {
                     DeleteTheDeletedFilesFolderIfNeeded();
                 }

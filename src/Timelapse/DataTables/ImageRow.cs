@@ -378,6 +378,13 @@ namespace Timelapse.DataTables
         // CODECLEANUP Should this method really be part of an image row? 
         public bool TryMoveFileToDeletedFilesFolder(string folderPath, bool backupDeletedFile)
         {
+            return TryMoveFileToDeletedFilesFolder(folderPath, backupDeletedFile, out _);
+        }
+
+        // As above, also giving where the file was moved to in the Deleted folder (null if it wasn't moved there), so that it can be moved back (undo)
+        public bool TryMoveFileToDeletedFilesFolder(string folderPath, bool backupDeletedFile, out string movedToPath)
+        {
+            movedToPath = null;
             string sourceFilePath = GetFilePath(folderPath);
             if (!System.IO.File.Exists(sourceFilePath))
             {
@@ -428,15 +435,21 @@ namespace Timelapse.DataTables
                 }
             }
 
-            // Move the file to the backup location.           
-            if (System.IO.File.Exists(destinationFilePath))
+            // Move the file to the backup location, replacing any earlier deleted file of the same name there.
+            // (This used to return once that earlier file was deleted, leaving this file where it was, though reported as deleted.)
+            if (System.IO.File.Exists(destinationFilePath) && false == FilesFolders.TryDeleteFileIfExists(destinationFilePath))
             {
-                return FilesFolders.TryDeleteFileIfExists(destinationFilePath);
+                return false;
             }
 
             // A failure may occur if for some reason we could not move the file, for example, if we have loaded the image in a way that it locks the file.
             // I've changed image loading to avoid this, but its something to watch out for.
-            return FilesFolders.TryMoveFileIfExists(sourceFilePath, destinationFilePath);
+            if (false == FilesFolders.TryMoveFileIfExists(sourceFilePath, destinationFilePath))
+            {
+                return false;
+            }
+            movedToPath = destinationFilePath;
+            return true;
         }
         #endregion
 

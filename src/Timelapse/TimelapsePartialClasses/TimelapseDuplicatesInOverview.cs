@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -91,13 +92,20 @@ namespace Timelapse
                 return position + (index >= 0 ? index : ~index);
             }
 
-            int currentRow = NewPosition(DataHandler.ImageCache.CurrentRow);
+            return TryUpdatePositionsAfterFileTableChanged(NewPosition, NewPosition(DataHandler.ImageCache.CurrentRow));
+        }
+
+        // Update whatever holds a file table position after rows were inserted into or removed from the file table (by duplicating, or by
+        // undoing or redoing that or other records added or removed), without reselecting: newPosition maps each old position to its new one,
+        // and currentRow is the file to make current. Returns false if that couldn't be done.
+        private bool TryUpdatePositionsAfterFileTableChanged(Func<int, int> newPosition, int currentRow)
+        {
             if (false == DataHandler.ImageCache.TryMoveToFile(currentRow))
             {
                 return false;
             }
-            MarkableCanvas.ThumbnailGridVirtualized.RefreshAfterFileTableInsertions(NewPosition);
-            ImageDogear?.UpdatePositions(NewPosition);
+            MarkableCanvas.ThumbnailGridVirtualized.RefreshAfterFileTableInsertions(newPosition);
+            ImageDogear?.UpdatePositions(newPosition);
 
             FileNavigatorSlider_EnableOrDisableValueChangedCallback(false);
             FileNavigatorSlider.Maximum = DataHandler.FileDatabase.CountAllCurrentlySelectedFiles;

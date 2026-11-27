@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Timelapse.Database;
@@ -123,6 +124,56 @@ namespace Timelapse.ControlsMetadata
                 if (tabItem.Content is MetadataDataEntryPanel { Level: 1 } panel)
                 {
                     panel.TryCreateMetadata();
+                }
+            }
+        }
+
+        // The folder (its folder data path) whose data this level's panel shows, i.e., the current image's folder at that level; null if none
+        public string GetFolderOfLevel(int level)
+        {
+            foreach (TabItem tabItem in TabControl.Items)
+            {
+                if (tabItem.Content is MetadataDataEntryPanel panel && panel.Level == level)
+                {
+                    return panel.SubPath;
+                }
+            }
+            return null;
+        }
+
+        // Flash these fields in this level's panel (e.g., those an undo just changed)
+        public void FlashFields(int level, IEnumerable<string> dataLabels)
+        {
+            foreach (TabItem tabItem in TabControl.Items)
+            {
+                if (tabItem.Content is MetadataDataEntryPanel panel && panel.Level == level)
+                {
+                    panel.FlashFields(dataLabels);
+                }
+            }
+        }
+
+        // Show the tab of this level (e.g., so the folder data an undo changed can be seen)
+        public void SelectLevelTab(int level)
+        {
+            foreach (TabItem tabItem in TabControl.Items)
+            {
+                if (tabItem.Content is MetadataDataEntryPanel panel && panel.Level == level)
+                {
+                    TabControl.SelectedItem = tabItem;
+                    return;
+                }
+            }
+        }
+
+        // Show this level's folder data as it now is, after an undo or redo (see MetadataDataEntryPanel.RefreshAfterUndo)
+        public void RefreshAfterUndo(int level)
+        {
+            foreach (TabItem tabItem in TabControl.Items)
+            {
+                if (tabItem.Content is MetadataDataEntryPanel panel && panel.Level == level)
+                {
+                    panel.RefreshAfterUndo();
                 }
             }
         }
