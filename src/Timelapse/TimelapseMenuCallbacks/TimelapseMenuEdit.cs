@@ -1246,39 +1246,45 @@ namespace Timelapse
             // setting the control afterwards writes the same value again, which is then a no-op and isn't recorded.
             const string undoName = "Restore default values";
             bool isUndoGroup = DataHandler.UndoBeginGroup(undoName);
-            // Retrieve the controls
-            foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)
+            try
             {
-                DataEntryControl control = pair.Value;
-                if (control.DataLabel == DatabaseColumn.File || control.DataLabel == DatabaseColumn.RelativePath ||
-                    control.DataLabel == DatabaseColumn.DateTime)
+                // Retrieve the controls
+                foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)
                 {
-                    // Ignore stock controls
-                    continue;
-                }
-                ControlRow imageDatabaseControl = templateDatabase.GetControlFromControls(control.DataLabel);
-                if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
-                {
-                    // Virtual grid mode: update all selected thumbnails
-                    List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
-                    if (selected.Count > 0)
-                        await DataHandler.FileDatabase.UpdateFiles(selected, control.DataLabel, imageDatabaseControl.DefaultValue, new UndoRequest(undoName));
-                }
-                else
-                {
-                    // Single image view: update the database for the current row
-                    if (DataHandler.ImageCache.Current == null)
+                    DataEntryControl control = pair.Value;
+                    if (control.DataLabel == DatabaseColumn.File || control.DataLabel == DatabaseColumn.RelativePath ||
+                        control.DataLabel == DatabaseColumn.DateTime)
                     {
-                        TracePrint.NullException(nameof(DataHandler.ImageCache.Current));
+                        // Ignore stock controls
                         continue;
                     }
-                    await DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, control.DataLabel, imageDatabaseControl.DefaultValue, undoName);
+                    ControlRow imageDatabaseControl = templateDatabase.GetControlFromControls(control.DataLabel);
+                    if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+                    {
+                        // Virtual grid mode: update all selected thumbnails
+                        List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
+                        if (selected.Count > 0)
+                            await DataHandler.FileDatabase.UpdateFiles(selected, control.DataLabel, imageDatabaseControl.DefaultValue, new UndoRequest(undoName));
+                    }
+                    else
+                    {
+                        // Single image view: update the database for the current row
+                        if (DataHandler.ImageCache.Current == null)
+                        {
+                            TracePrint.NullException(nameof(DataHandler.ImageCache.Current));
+                            continue;
+                        }
+                        await DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, control.DataLabel, imageDatabaseControl.DefaultValue, undoName);
+                    }
+                    control.SetContentAndTooltip(imageDatabaseControl.DefaultValue);
                 }
-                control.SetContentAndTooltip(imageDatabaseControl.DefaultValue);
             }
-            if (isUndoGroup)
+            finally
             {
-                DataHandler.UndoEndGroupAfterPendingEdits();
+                if (isUndoGroup)
+                {
+                    DataHandler.UndoEndGroupAfterPendingEdits();
+                }
             }
         }
         #endregion

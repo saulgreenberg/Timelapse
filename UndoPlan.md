@@ -11,7 +11,7 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 
 ## Start of next session: remind Saul of these (saved 2026-11-27)
 
-**Where things stand:** the undo work is finished and tested by Saul, and committed in 1728e74. The P2.6 wrap-up below is built but not yet committed.
+**Where things stand:** the undo work is finished, tested by Saul, and committed (1728e74, then P2.6 in 2845662). Fixes from two code reviews (2026-11-27) are built but not yet committed or tested; see "Code review fixes" below.
 
 **Done in P2.6 (uncommitted, builds):**
 - **Menu:** "Show Undo/Redo window..." moved from Options to Edit, just after Redo. The window is titled "Undo/Redo operations".
@@ -23,7 +23,7 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
   - DeletedFiles is only emptied when the image set closes.
 
 **Saul's decisions (2026-11-27), built:**
-1. **The value limit is raised to 5,000,000** (`UndoHistory.DefaultMaximumCells`). That's about 160 MB at most for field edits.
+1. **The value limit was raised to 5,000,000, then set back to 2,000,000** after the code review (`UndoHistory.DefaultMaximumCells`). The real memory use is about 80–150 bytes per value, not 32, so 2,000,000 values is about 160–300 MB at most. A larger action just isn't undoable.
 2. **Find missing file is undoable**, as "Find missing file (N files)". It's recorded as a bulk RelativePath change. Undo and redo reselect and rebuild the folder list (`UndoReloadInMemoryTables` calls `InvalidateAllFoldersCache` when a step changed RelativePath).
 3. **Left not undoable, as Saul agreed:**
    - **Find missing folders:** it runs as the image set opens, so there's no earlier history to keep.
@@ -40,6 +40,37 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 - Undo/Redo window: rows no longer have tooltips, as the Operation details panel shows the same text.
 - **Deleted the `UndoTiming` folder,** at Saul's request: the timing scripts, their CSV results and the model tests. They remain in git history up to 1728e74.
 - **Saul checked everything** and P2.6 is committed. The undo work is complete.
+
+**Code review fixes (2026-11-27, built, not yet tested or committed):** Saul ran `/code-review high` on a review copy (the worktree `D:\@Timelapse\UndoReview`, to be removed when he says "clean up"). Then a review agent compared the code with this plan.
+- **Groups:**
+  - Each action now collects only its own steps. The open groups are kept by id, and an AsyncLocal (`currentGroupId`) carries the action's group with its writes.
+  - A second action that starts before the first's group has ended (e.g., a marker click right after a QuickPaste) gets its own step.
+  - `Clear()` during a group makes the group discard its remaining steps, rather than dropping the group, so the rest aren't recorded on their own.
+  - Typing saved just before an action is its own step (`UndoHistory.StartOutsideGroup`).
+  - Undo waits up to 3 s for an action's group to end.
+  - QuickPaste, Copy previous values, Restore defaults and Remove marker end their group in a `finally`.
+- **Closing** waits for typed text to be written (`CommitPendingTypedEditAndWait`).
+- **Check-in:**
+  - **Copy timing:** the before copy is made only when Check in is clicked, on a background thread (`MergeCheckinDatabaseFiles.BeforeMerge`). Closing the dialog without checking in no longer clears the history.
+  - **Data kept on undo:** undo and redo keep the image set's notes (log) and QuickPaste entries.
+  - **Missing database:** if the database can't be put back after being moved aside, Timelapse doesn't reopen (opening a missing .ddb creates an empty one). It shows where the data is (`Dialogs.UndoCheckInDatabaseMissingDialog`).
+  - **Copies kept:** only this session's copies are deleted at close. Copies kept after a failure are never deleted. Matching is by folder, so renaming the database no longer orphans copies.
+- **File table:**
+  - Redoing a duplicate whose original isn't in the selection leaves it out of the file table.
+  - The position map uses binary search.
+- **Undo writes** NULL back as NULL, not as an empty string.
+- **Too-large steps:**
+  - Bulk updates and Overview duplicates check the value limit before reading anything.
+  - The limit is back to 2,000,000.
+- **Template choices:** adding choices to the template (the Populate from recognitions dialogs) clears the history.
+- **Merging steps** combines DeletedFiles and RecordInsertedAfter.
+- **Not changed:**
+  - Undo of values that differ per file still uses one UPDATE per file (slow for a million files, but correct).
+  - The bounding-box threshold isn't kept across a check-in undo.
+- **Plan corrections:**
+  - Folder data is now created only by "Click to edit" and by CamtrapDP's data package creation on load. Both record "Create folder data".
+  - Folder-data steps don't merge, as they are saved only when the focus leaves the field.
+  - Check-out doesn't write the open database, so it doesn't need to clear the history.
 
 **Undoable now, from simple to complex:**
 - field edits, including several files at once in the Overview;
@@ -91,7 +122,7 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P2.0–P2.2 | Row changes (model and applying); markers undoable | Done 2026-11-26; automated marker check passed; Saul checked markers by hand, including undo in the Overview | (this commit) |
 | P2.0–P2.2 fix | Markers redrawn after undo in the Overview | Done; Saul checked | c31075a |
 | P2.3–P2.5 | Folder data, duplicates and extract frame, Delete data, deleting files, check-in, Undo/Redo operations window | Done; Saul tested 2026-11-27 | 1728e74 |
-| P2.6 | Wrap-up: menu move, switches removed, dialog text | Built 2026-11-27; waiting on Saul for the value limit and the Find missing / Folder editor decision | (not yet committed) |
+| P2.6 | Wrap-up: menu move, switches removed, dialog text, Find missing file | Done; Saul checked 2026-11-27 | 2845662 |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
 ## Phase 1 summary for review (2026-11-26)

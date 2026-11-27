@@ -24,7 +24,7 @@ The check-in calls `fileDatabase.CreateBackupIfNeeded()`. That only copies the .
 1. **Before the check-in:** always copy the .ddb (after saving any pending typing) to `Backups\UndoCheckIn\<name>.before.<timestamp>.ddb`.
    - It goes in a subfolder, so it never counts towards or ages out the regular backups.
    - If the copy fails, the check-in goes ahead as now: not undoable, and the history is cleared.
-2. **After a check-in that merged at least one database:** copy the result to `...after.<timestamp>.ddb`. Then record one undo step, "Check in (N databases)", holding the two copies.
+2. **After a check-in that merged at least one database:** record one undo step, "Check in (N databases)", holding the before copy and a path for an after copy. *Changed (Saul, 2026-11-27):* no after copy is made at check-in. The first undo creates it by renaming the database (see "Saul's first test" below).
    - The new `UndoStep.DatabaseSnapshot` would be a record of (BeforePath, AfterPath).
    - If nothing merged, or the copy fails, the history is cleared as now.
 3. **Undo:**
@@ -32,16 +32,16 @@ The check-in calls `fileDatabase.CreateBackupIfNeeded()`. That only copies the .
    - Then close the image set quietly: save the pending typing, but skip the DeletedFiles prompt and the copy clean-up.
    - Copy the before copy over the .ddb, then reopen the image set (template + .ddb), as opening it normally does.
    - Hand the same undo history to the reopened database, and move the step to the redo list.
-4. **Redo:** the same, with the after copy.
+4. **Redo:** the same, with the after copy. Undo and redo swap the files by renaming, with no copying.
 5. **Earlier undo steps are kept** across a check-in, rather than cleared as now. They only ever apply once the check-in is undone, when the database is again exactly as it was before it. The usual check, that fields still hold the values a step left, still guards them.
-6. **Clean-up:** the `UndoCheckIn` copies are deleted when the image set is closed (not by the quiet close used for undo), and when Timelapse exits.
+6. **Clean-up:** this session's `UndoCheckIn` copies are deleted when the image set is closed (not by the quiet close used for undo), and when Timelapse exits. *Changed after the code review:* copies from earlier sessions, and copies kept because an undo failed partway, are never deleted automatically, as they may hold the only copy of the data.
 
 ## Effects to know about
 
 - **Undoing or redoing reopens the image set,** taking about as long as opening it. The busy indicator shows.
 - **The selection, sort and current file come back as saved in the restored copy,** i.e., as they were just before (or just after) the check-in.
 - **The source databases aren't restored.** Checking in only changes one if its IDs were very large (renumbered first). The data is the same either way.
-- **Disk space:** two extra copies of the .ddb while the step is in the history, deleted at close.
+- **Disk space:** one extra copy of the .ddb while the step is in the history, deleted at close.
 
 ## Saul's answers (2026-11-27)
 
@@ -93,7 +93,7 @@ On a practice copy with a checked-out database in a subfolder:
 
 1. Make an edit, then check in.
    - "Check in (1 database)" is on the Undo Stack, and the edit is still below it.
-   - `Backups\UndoCheckIn` holds a before and an after copy.
+   - `Backups\UndoCheckIn` holds a before copy only.
 2. Ctrl+Z: the confirmation dialog appears.
    - Cancel changes nothing.
    - OK reopens the image set without the checked-in data. Ctrl+Z again undoes the earlier edit.

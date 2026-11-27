@@ -104,10 +104,27 @@ namespace Timelapse.Undo
         {
             Version++;
             ReselectAfterApplying |= later.ReselectAfterApplying;
+            // A step holds one created file and one database snapshot, and no action groups steps that have either
             CreatedFile ??= later.CreatedFile;
-            DeletedFiles ??= later.DeletedFiles;
             DatabaseSnapshot ??= later.DatabaseSnapshot;
-            RecordInsertedAfter ??= later.RecordInsertedAfter;
+            // Files deleted and records put back are combined, so undoing or redoing the merged step handles every one of them
+            DeletedFiles = DeletedFiles == null ? later.DeletedFiles
+                : later.DeletedFiles == null ? DeletedFiles
+                : [.. DeletedFiles, .. later.DeletedFiles];
+            if (RecordInsertedAfter == null || later.RecordInsertedAfter == null)
+            {
+                RecordInsertedAfter ??= later.RecordInsertedAfter;
+            }
+            else
+            {
+                Dictionary<long, long> combined = new(RecordInsertedAfter);
+                foreach ((long id, long after) in later.RecordInsertedAfter)
+                {
+                    // The earliest position is kept, as undoing goes back to before the first step
+                    combined.TryAdd(id, after);
+                }
+                RecordInsertedAfter = combined;
+            }
             FileTableSelectQuery ??= later.FileTableSelectQuery;
             // Undoing a group goes back to before its first step; redoing it goes forward to after its last
             if (FileToShowAfterUndo < 0)

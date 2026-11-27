@@ -360,22 +360,33 @@ namespace Timelapse
 
             // A check-in is undone by putting back a copy of the database from just before it (the database as it then is being set aside for redoing it),
             // so first save any typing, and let any edit being saved finish, so that the copy holds everything
-            await DataHandler.CommitPendingTypedEditAsync();
             await DataHandler.UndoWaitForPendingEditsAsync();
-            string undoBeforeCopy = DataHandler.FileDatabase.UndoTryCopyDatabase("before");
 
             MergeCheckinDatabaseFiles mergeSelectedDatabaseFiles =
                 new(this,
                     DataHandler.FileDatabase.FilePath,
                     DataHandler.FileDatabase.Database,
                     DataHandler.FileDatabase);
+            // The copy is made only once the user starts the check-in, not when the dialog opens, as a large database takes a while to copy.
+            // If the dialog checks in more than once, the copy from before the first check-in is kept.
+            FileDatabase fileDatabaseBeforeMerge = DataHandler.FileDatabase;
+            string undoBeforeCopy = null;
+            bool isMergeStarted = false;
+            mergeSelectedDatabaseFiles.BeforeMerge = () =>
+            {
+                if (!isMergeStarted)
+                {
+                    isMergeStarted = true;
+                    undoBeforeCopy = fileDatabaseBeforeMerge.UndoTryCopyDatabase("before");
+                }
+            };
             bool? result = mergeSelectedDatabaseFiles.ShowDialog();
             int mergedCount = mergeSelectedDatabaseFiles.MergedDatabaseCount;
             List<string> mergedPaths = mergeSelectedDatabaseFiles.MergedDatabaseRelativePaths;
-            if (mergedCount == 0 || undoBeforeCopy == null)
+            if (isMergeStarted && (mergedCount == 0 || undoBeforeCopy == null))
             {
                 // Not recorded (e.g., nothing was checked in, or the copy couldn't be made), so earlier edits can no longer be undone.
-                // Cleared whatever the result, as a merge may have been partly done before being cancelled.
+                // Cleared whenever a merge started, as it may have been partly done before being cancelled. Not if the dialog was just closed.
                 DataHandler.FileDatabase.UndoHistory.Clear("Databases were checked in (merged)");
                 if (undoBeforeCopy != null)
                 {

@@ -33,14 +33,19 @@ namespace Timelapse
         // copy the data values from the previous control to the current one
         private void CopyPreviousValues_Click()
         {
-            // Times only the pasting: the writes it triggers are deferred, and are timed separately as edits
-
             // The fields set by copying are undone together as one step
             bool isUndoGroup = DataHandler?.UndoBeginGroup("Copy previous values") == true;
-            bool isCopied = TryCopyPreviousValuesPasteValues();
-            if (isUndoGroup)
+            bool isCopied;
+            try
             {
-                DataHandler.UndoEndGroupAfterPendingEdits();
+                isCopied = TryCopyPreviousValuesPasteValues();
+            }
+            finally
+            {
+                if (isUndoGroup)
+                {
+                    DataHandler.UndoEndGroupAfterPendingEdits();
+                }
             }
             if (isCopied == false)
             {

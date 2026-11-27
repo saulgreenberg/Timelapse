@@ -4308,6 +4308,28 @@ namespace Timelapse.Dialog
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
             dialog.BuildAndShowDialog();
         }
+
+        // Undoing or redoing a check-in set the database aside, but could neither put the copy in its place nor move the database back,
+        // so the image set is left closed rather than reopened (opening a missing database would create a new, empty one)
+        public static void UndoCheckInDatabaseMissingDialog(Window owner, string stepName, string databasePath, string setAsidePath)
+        {
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = "Your database needs to be put back",
+                Icon = DialogIconType.Error,
+                Problem = $"While undoing or redoing [i]{stepName}[/i], your database was moved aside, but could not be moved back to where it belongs:[br][e]{databasePath}[/e]",
+                Reason = "Another program (e.g., File Explorer, a backup program or antivirus) may have been using the files.",
+                Solution = $"Your data is safe, in:[br][e]{setAsidePath}[/e][br 2]"
+                           + "[ni] Close Timelapse."
+                           + $"[ni] Copy that file to [e]{databasePath}[/e]."
+                           + "[ni] Open the image set again.",
+                Result = "The image set was closed, and wasn't reopened, so that Timelapse doesn't create a new, empty database in its place.",
+                Hint = "Don't open this image set before copying the file back.",
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
         #endregion
 
         #region Template Editor Dialogs: File issues

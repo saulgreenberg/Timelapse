@@ -9,6 +9,7 @@ using Timelapse.ControlsDataEntry;
 using Timelapse.DebuggingSupport;
 using Timelapse.EventArguments;
 using Timelapse.Images;
+using Timelapse.Undo;
 
 // ReSharper disable once CheckNamespace
 namespace Timelapse
@@ -50,70 +51,75 @@ namespace Timelapse
             // The counter's change and the marker's removal are undone together as one step
             bool isUndoGroup = DataHandler.UndoBeginGroup($"Remove marker: {counter.Label}");
             Task counterWrite = Task.CompletedTask;
-
-            // Part 1. Decrement the counter only if there is a number in it
-            string oldCounterData = counter.Content;
-            if (!string.IsNullOrEmpty(oldCounterData))
+            try
             {
-                int count = Convert.ToInt32(oldCounterData);
-                count = (count == 0) ? 0 : count - 1;           // Make sure its never negative, which could happen if a person manually enters the count 
-                string newCounterData = count.ToString();
-
-                if (!newCounterData.Equals(oldCounterData))
+                // Part 1. Decrement the counter only if there is a number in it
+                string oldCounterData = counter.Content;
+                if (!string.IsNullOrEmpty(oldCounterData))
                 {
-                    // Don't bother updating if the value hasn't changed (i.e., already at a 0 count)
-                    // Update the datatable and database with the new counter values
-                    DataHandler.IsProgrammaticControlUpdate = true;
-                    counter.SetContentAndTooltip(newCounterData);
-                    DataHandler.IsProgrammaticControlUpdate = false;
-                    // Fire-and-forget: avoids blocking the UI thread on a database write while tagging
-                    // (this event handler fires synchronously on every marker add/delete).
-                    counterWrite = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, newCounterData, $"Edit {counter.Label}");
+                    int count = Convert.ToInt32(oldCounterData);
+                    count = (count == 0) ? 0 : count - 1;           // Make sure its never negative, which could happen if a person manually enters the count 
+                    string newCounterData = count.ToString();
+
+                    if (!newCounterData.Equals(oldCounterData))
+                    {
+                        // Don't bother updating if the value hasn't changed (i.e., already at a 0 count)
+                        // Update the datatable and database with the new counter values
+                        DataHandler.IsProgrammaticControlUpdate = true;
+                        counter.SetContentAndTooltip(newCounterData);
+                        DataHandler.IsProgrammaticControlUpdate = false;
+                        // Fire-and-forget: avoids blocking the UI thread on a database write while tagging
+                        // (this event handler fires synchronously on every marker add/delete).
+                        counterWrite = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, newCounterData, $"Edit {counter.Label}");
+                    }
+                }
+
+                // Part 2. Remove the marker in memory and from the database
+                // Each marker in the countercoords list reperesents a different control. 
+                // So just check the first markers's DataLabel in each markersForCounters list to see if it matches the counter's datalabel.
+                MarkersForCounter markersForCounter = null;
+                foreach (MarkersForCounter markers in markersOnCurrentFile)
+                {
+                    // If there are no markers, we don't have to do anything.
+                    if (markers.Markers.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    if (markers.Markers[0].DataLabel == e.Marker.DataLabel)
+                    {
+                        // We found the marker counter associated with that control
+                        markersForCounter = markers;
+                        break;
+                    }
+                }
+
+                // Part 3. Remove the found metatag from the metatagcounter and from the database
+                if (markersForCounter != null)
+                {
+                    markersForCounter.RemoveMarker(e.Marker);
+                    if (!markersOnCurrentFile.Any(x => x.Markers.Count > 0))
+                    {
+                        DataHandler.FileDatabase.MarkersRemoveMarkerRow(DataHandler.ImageCache.Current.ID);
+                    }
+                    else
+                    {
+                        DataHandler.FileDatabase.MarkersUpdateMarkerRow(DataHandler.ImageCache.Current.ID, markersForCounter);
+                    }
                 }
             }
-
-            // Part 2. Remove the marker in memory and from the database
-            // Each marker in the countercoords list reperesents a different control. 
-            // So just check the first markers's DataLabel in each markersForCounters list to see if it matches the counter's datalabel.
-            MarkersForCounter markersForCounter = null;
-            foreach (MarkersForCounter markers in markersOnCurrentFile)
+            finally
             {
-                // If there are no markers, we don't have to do anything.
-                if (markers.Markers.Count == 0)
+                if (isUndoGroup)
                 {
-                    continue;
+                    MarkerUndoEndGroupAfter(counterWrite, UndoHistory.LeaveGroup());
                 }
-
-                if (markers.Markers[0].DataLabel == e.Marker.DataLabel)
-                {
-                    // We found the marker counter associated with that control
-                    markersForCounter = markers;
-                    break;
-                }
-            }
-
-            // Part 3. Remove the found metatag from the metatagcounter and from the database
-            if (markersForCounter != null)
-            {
-                markersForCounter.RemoveMarker(e.Marker);
-                if (!markersOnCurrentFile.Any(x => x.Markers.Count > 0))
-                {
-                    DataHandler.FileDatabase.MarkersRemoveMarkerRow(DataHandler.ImageCache.Current.ID);
-                }
-                else
-                {
-                    DataHandler.FileDatabase.MarkersUpdateMarkerRow(DataHandler.ImageCache.Current.ID, markersForCounter);
-                }
-            }
-            if (isUndoGroup)
-            {
-                MarkerUndoEndGroupAfter(counterWrite);
             }
             MarkableCanvas_UpdateMarkers(); // Refresh the Markable Canvas, where it will also delete the markers at the same time
         }
 
         // End a marker's undo group once its counter write (which isn't awaited, so as not to block marking) has been saved and recorded
-        private async void MarkerUndoEndGroupAfter(Task counterWrite)
+        private async void MarkerUndoEndGroupAfter(Task counterWrite, int groupId)
         {
             try
             {
@@ -123,7 +129,7 @@ namespace Timelapse
             {
                 TracePrint.CatchException(exception.Message);
             }
-            DataHandler?.FileDatabase?.UndoHistory.EndGroup();
+            DataHandler?.FileDatabase?.UndoHistory.EndGroup(groupId);
         }
         #endregion
 
@@ -231,7 +237,7 @@ namespace Timelapse
             {
                 if (isUndoGroup)
                 {
-                    MarkerUndoEndGroupAfter(counterWrite);
+                    MarkerUndoEndGroupAfter(counterWrite, UndoHistory.LeaveGroup());
                 }
             }
         }

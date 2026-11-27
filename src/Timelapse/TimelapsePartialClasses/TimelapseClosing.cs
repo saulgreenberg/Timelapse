@@ -24,8 +24,8 @@ namespace Timelapse
             // if we are actually viewing any files, reset the items below
             if (IsFileDatabaseAvailable())
             {
-                // Save any typing not yet saved
-                DataHandler.CommitPendingTypedEdit();
+                // Save any typing not yet saved, and wait for it to be written, as the database is disposed below
+                DataHandler.CommitPendingTypedEditAndWait();
 
                 // The undo history goes with the image set, so the database copies kept for undoing a check-in are no longer needed
                 if (!isReopeningForUndo)
@@ -104,8 +104,9 @@ namespace Timelapse
                 global::Timelapse.Database.FileDatabase.UndoDeleteDatabaseCopies(DataHandler?.FileDatabase?.FilePath);
             }
 
-            // Save any typing not yet saved, before the data entry controls are removed
-            DataHandler?.CommitPendingTypedEdit();
+            // Save any typing not yet saved, before the data entry controls are removed, and wait for it to be written,
+            // as Timelapse may be exiting
+            DataHandler?.CommitPendingTypedEditAndWait();
 
             FilePlayer_Stop();
 

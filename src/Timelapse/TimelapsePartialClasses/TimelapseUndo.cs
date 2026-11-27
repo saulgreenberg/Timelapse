@@ -12,6 +12,7 @@ using Timelapse.Database;
 using Timelapse.DataTables;
 using Timelapse.Dialog;
 using Timelapse.Enums;
+using Timelapse.QuickPaste;
 using Timelapse.Undo;
 
 // ReSharper disable once CheckNamespace
@@ -29,6 +30,9 @@ namespace Timelapse
 
         // Undoing or redoing at least this many values shows the busy indicator (as for large updates, see FileDatabase.UpdateFilesCore)
         private const int UndoBusyIndicatorThreshold = 10000;
+
+        // How long an undo or redo waits for an action that groups its edits (e.g., a QuickPaste) to finish recording them
+        private const int UndoGroupWaitLimitMs = 3000;
 
         // The Undo/Redo operations window (Edit > Show Undo/Redo window...), or null when it isn't open
         private UndoStackWindow undoStackWindow;
@@ -114,6 +118,20 @@ namespace Timelapse
                 // Let any edit still being saved (e.g., the last keystroke) finish first, and end its step, so that it is the one undone
                 await DataHandler.UndoWaitForPendingEditsAsync();
                 UndoHistory history = fileDatabase.UndoHistory;
+
+                // Likewise let an action that groups its edits (e.g., a QuickPaste just done) finish recording them, as its group
+                // is ended a moment later (see DataEntryHandler.UndoEndGroupAfterPendingEdits); otherwise the step before it would be undone.
+                // A group still open after the time limit is left alone, and nothing is undone.
+                Stopwatch groupWait = Stopwatch.StartNew();
+                while (history.IsGroupOpen && groupWait.ElapsedMilliseconds < UndoGroupWaitLimitMs)
+                {
+                    await Task.Delay(10);
+                }
+                if (history.IsGroupOpen)
+                {
+                    ToastNotifier.ShowInformationByCursor(UndoNotAvailableMessage);
+                    return;
+                }
                 history.Seal();
                 UndoStep step = isUndo ? history.PeekUndo() : history.PeekRedo();
                 if (step == null)
@@ -456,6 +474,10 @@ namespace Timelapse
             string databasePath = DataHandler.FileDatabase.FilePath;
             string templatePath = templateDatabase?.FilePath;
             UndoHistory history = DataHandler.FileDatabase.UndoHistory;
+            // The image set's notes (log) and QuickPaste entries aren't undo steps, so they are kept as they are now, rather than going back
+            // to those in the copy. Both are saved to the image set whenever they change, so these are their current values.
+            string keptLog = DataHandler.FileDatabase.ImageSet.Log;
+            string keptQuickPasteJson = DataHandler.FileDatabase.ImageSet.QuickPasteAsJSON;
             Mouse.OverrideCursor = Cursors.Wait;
             CloseImageSet(isReopeningForUndo: true);
 
@@ -485,12 +507,30 @@ namespace Timelapse
                 }
             }
 
+            if (!System.IO.File.Exists(databasePath))
+            {
+                // Neither the copy nor the database itself could be put in place, so the database is only under the set-aside name.
+                // Don't reopen, as opening a missing database creates a new, empty one. Keep both files, and say where the data is.
+                Mouse.OverrideCursor = null;
+                global::Timelapse.Database.FileDatabase.UndoKeepDatabaseCopy(setAsidePath);
+                global::Timelapse.Database.FileDatabase.UndoKeepDatabaseCopy(copyPath);
+                Dialogs.UndoCheckInDatabaseMissingDialog(this, step.Name, databasePath, setAsidePath);
+                return;
+            }
+
             Tuple<bool, string> opened = await TryOpenTemplateAndBeginLoadFoldersAsync(templatePath, databasePath, false);
             Mouse.OverrideCursor = null;
             if (!opened.Item1 || DataHandler?.FileDatabase == null)
             {
-                // The undo history went with the image set
-                StatusBar.SetMessage($"The image set could not be reopened after {(isUndo ? "undoing" : "redoing")} '{step.Name}'. Open it again to continue.");
+                // The undo history went with the image set. If the swap was done, the database as it was is now only in the set-aside copy,
+                // so keep that copy (it is otherwise deleted when the image set closes), and say where it is.
+                string kept = string.Empty;
+                if (isReplaced)
+                {
+                    global::Timelapse.Database.FileDatabase.UndoKeepDatabaseCopy(setAsidePath);
+                    kept = $" The database as it was before is kept in {setAsidePath}";
+                }
+                StatusBar.SetMessage($"The image set could not be reopened after {(isUndo ? "undoing" : "redoing")} '{step.Name}'. Open it again to continue.{kept}");
                 return;
             }
             DataHandler.FileDatabase.UndoAdoptHistory(history);
@@ -499,6 +539,12 @@ namespace Timelapse
                 StatusBar.SetMessage($"Could not {(isUndo ? "undo" : "redo")} '{step.Name}', as the database could not be replaced (another program may have it open). Nothing was changed.");
                 return;
             }
+
+            // Put back the notes and QuickPaste entries kept above
+            DataHandler.FileDatabase.ImageSet.Log = keptLog;
+            DataHandler.FileDatabase.ImageSet.QuickPasteAsJSON = keptQuickPasteJson;
+            quickPasteEntries = QuickPasteOperations.QuickPasteEntriesFromJSON(DataHandler.FileDatabase, keptQuickPasteJson);
+            QuickPasteRefreshWindowAndJSON();
             if (isUndo && ReferenceEquals(history.PeekUndo(), step))
             {
                 history.UndoApplied(step);

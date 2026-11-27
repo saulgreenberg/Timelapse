@@ -169,15 +169,24 @@ namespace Timelapse
             }
 
             // Update the template file's control, then the data file's control
+            bool isTemplateChanged = false;
             if (tdbChoices.AddChoices(itemsToAdd) > 0)
             {
                 tdbControl.List = tdbChoices.GetAsJson;
                 templateDatabase.SyncControlToDatabase(tdbControl);
+                isTemplateChanged = true;
             }
             if (ddbChoices.AddChoices(itemsToAdd) > 0)
             {
                 ddbControl.List = ddbChoices.GetAsJson;
                 DataHandler.FileDatabase.SyncControlToDatabase(ddbControl);
+                isTemplateChanged = true;
+            }
+            if (isTemplateChanged)
+            {
+                // As for other template changes, earlier edits can no longer be undone: e.g., undoing a check-in would put back the data file's
+                // template without these choices, while the template file keeps them. The populate that follows is still undoable.
+                DataHandler.FileDatabase.UndoHistory.Clear("Choices were added to the template");
             }
 
             // Syncing reloads the data file's controls, so refresh using the reloaded control:

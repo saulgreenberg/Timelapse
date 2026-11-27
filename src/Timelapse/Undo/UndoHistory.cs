@@ -14,7 +14,7 @@ namespace Timelapse.Undo
     {
         #region Constants and static
         public const int DefaultMaximumSteps = 100;
-        public const int DefaultMaximumCells = 5_000_000;
+        public const int DefaultMaximumCells = 2_000_000;
 
         // Raised (with the changed history as sender) after any history's steps change: a step recorded or merged,
         // undone or redone, or the history cleared. It may be raised on a background thread, and many times in a row
@@ -48,10 +48,21 @@ namespace Timelapse.Undo
         private int totalCells;
         private string lastClearReason;
 
-        // While a group is open, recorded steps are collected into this one step.
-        // If it grows too large to keep, it discards its remaining steps until it is ended.
-        private UndoStep openGroup;
-        private bool isOpenGroupTooLarge;
+        // The open groups, by id. While an action's group is open, the steps recorded by that action (see currentGroupId) are collected
+        // into its one step. A group that grows too large to keep discards its remaining steps until it is ended.
+        // Several can be open at once: an action's group is ended a moment after the action (once its writes are done), and another
+        // action may start meanwhile (e.g., a marker click just after a QuickPaste). Each action's steps go into its own group.
+        private sealed class OpenGroup(UndoStep step)
+        {
+            public UndoStep Step { get; set; } = step;
+            public bool IsTooLarge { get; set; }
+        }
+        private readonly Dictionary<int, OpenGroup> openGroups = [];
+        private static int lastGroupId;
+
+        // The group of the action whose steps are being recorded, or 0 if none. An AsyncLocal, so it flows with the action's writes
+        // onto the threads, continuations and queued dispatcher operations that record them, and other actions' writes aren't affected.
+        private static readonly AsyncLocal<int> currentGroupId = new();
         #endregion
 
         #region Constructor
@@ -82,7 +93,7 @@ namespace Timelapse.Undo
                 lock (historyLock)
                 {
                     isChanged = true;
-                    return RecordLocked(step);
+                    return RecordLocked(step, isGroupBeingEnded: false);
                 }
             }
             finally
@@ -95,26 +106,24 @@ namespace Timelapse.Undo
         }
 
         // The body of Record. Call only while holding historyLock.
-        private bool RecordLocked(UndoStep step)
+        // isGroupBeingEnded: the step is an ended group's, so it goes on the stack rather than into a group.
+        private bool RecordLocked(UndoStep step, bool isGroupBeingEnded)
         {
             {
-                if (openGroup != null)
+                if (!isGroupBeingEnded && currentGroupId.Value != 0 && openGroups.TryGetValue(currentGroupId.Value, out OpenGroup group))
                 {
                     // A group that grows too large can't be undone, and neither can anything before it.
-                    // The group stays open but discards the rest of its steps, so they aren't recorded separately.
-                    if (isOpenGroupTooLarge)
+                    // The group stays open but discards the rest of its steps, so they aren't recorded separately (see ClearLocked).
+                    if (group.IsTooLarge)
                     {
                         return false;
                     }
-                    if (openGroup.CellCount + step.CellCount > MaximumCells)
+                    if (group.Step.CellCount + step.CellCount > MaximumCells)
                     {
-                        UndoStep group = openGroup;
                         ClearLocked("An action was too large to undo");
-                        openGroup = new(group.Name, []);
-                        isOpenGroupTooLarge = true;
                         return false;
                     }
-                    openGroup.Merge(step);
+                    group.Step.Merge(step);
                     return true;
                 }
                 if (step.CellCount > MaximumCells)
@@ -163,47 +172,99 @@ namespace Timelapse.Undo
 
         #region Public methods: Groups
         /// <summary>
-        /// Start collecting recorded steps into one step with the given name, e.g., the several fields set by a QuickPaste.
-        /// Groups can't be nested: while one is open, a second BeginGroup is ignored (and returns false).
+        /// Start collecting the steps the current action records into one step with the given name, e.g., the several fields set by a QuickPaste.
+        /// The steps collected are those recorded by writes started from here on, in this action (see currentGroupId).
+        /// Groups can't be nested: within an action whose group is open, a second BeginGroup is ignored (and returns false), and its steps join the first.
+        /// End the group with EndGroup in the same action, or with LeaveGroup then EndGroup(id) once the action's writes are done.
         /// </summary>
         public bool BeginGroup(string name)
         {
             lock (historyLock)
             {
-                if (openGroup != null)
+                if (currentGroupId.Value != 0 && openGroups.ContainsKey(currentGroupId.Value))
                 {
                     return false;
                 }
-                openGroup = new(name, []);
+                int id = Interlocked.Increment(ref lastGroupId);
+                openGroups[id] = new(new(name, []));
+                currentGroupId.Value = id;
                 return true;
             }
         }
 
         /// <summary>
-        /// Stop collecting, and record the group as one step if it has any changes. The group is sealed.
+        /// Stop the current action's group (see BeginGroup), and record it as one step if it has any changes. The group is sealed.
         /// Returns whether a step was recorded.
         /// </summary>
         public bool EndGroup()
         {
-            UndoStep group;
-            bool wasTooLarge;
-            lock (historyLock)
-            {
-                group = openGroup;
-                wasTooLarge = isOpenGroupTooLarge;
-                openGroup = null;
-                isOpenGroupTooLarge = false;
-            }
-            if (group == null || wasTooLarge || group.CellCount == 0)
-            {
-                return false;
-            }
-            bool recorded = Record(group);
-            Seal();
-            return recorded;
+            return EndGroup(LeaveGroup());
         }
 
-        public bool IsGroupOpen { get { lock (historyLock) { return openGroup != null; } } }
+        /// <summary>
+        /// Stop the given group (from LeaveGroup), and record it as one step if it has any changes. The group is sealed.
+        /// Returns whether a step was recorded.
+        /// </summary>
+        public bool EndGroup(int groupId)
+        {
+            OpenGroup group;
+            bool isChanged = false;
+            try
+            {
+                lock (historyLock)
+                {
+                    if (!openGroups.Remove(groupId, out group) || group.IsTooLarge || group.Step.CellCount == 0)
+                    {
+                        return false;
+                    }
+                    isChanged = true;
+                    bool recorded = RecordLocked(group.Step, isGroupBeingEnded: true);
+                    if (undoSteps.Count > 0)
+                    {
+                        undoSteps[^1].IsSealed = true;
+                    }
+                    return recorded;
+                }
+            }
+            finally
+            {
+                if (isChanged)
+                {
+                    Changed?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The current action's group id (0 if none), which the action is no longer in: later writes in this flow aren't collected into it.
+        /// Call at the end of an action whose group is ended later (see EndGroup(int)), so that what runs next isn't taken as part of it.
+        /// </summary>
+        public static int LeaveGroup()
+        {
+            int id = currentGroupId.Value;
+            currentGroupId.Value = 0;
+            return id;
+        }
+
+        public bool IsGroupOpen { get { lock (historyLock) { return openGroups.Count > 0; } } }
+
+        /// <summary>
+        /// Start a write whose steps are recorded on their own, not into the current action's group: e.g., saving typing
+        /// that was finished before a QuickPaste began, whose write may only start once the QuickPaste's group is open.
+        /// </summary>
+        public static T StartOutsideGroup<T>(Func<T> start)
+        {
+            int previous = currentGroupId.Value;
+            currentGroupId.Value = 0;
+            try
+            {
+                return start();
+            }
+            finally
+            {
+                currentGroupId.Value = previous;
+            }
+        }
         #endregion
 
         #region Public methods: Undo and redo bookkeeping
@@ -276,7 +337,7 @@ namespace Timelapse.Undo
         #region Public methods: Clear
         /// <summary>
         /// Discard all undo and redo history, e.g., after an operation that isn't recorded,
-        /// or when an undo couldn't be applied. Any open group is discarded too.
+        /// or when an undo couldn't be applied. Any open group discards its steps until it is ended.
         /// </summary>
         public void Clear(string reason)
         {
@@ -299,8 +360,13 @@ namespace Timelapse.Undo
         {
             undoSteps.Clear();
             redoSteps.Clear();
-            openGroup = null;
-            isOpenGroupTooLarge = false;
+            foreach (OpenGroup group in openGroups.Values)
+            {
+                // An open group stays open, but discards the rest of its steps: its earlier ones are gone, so the rest
+                // must not be recorded on their own either (e.g., a CSV import whose main update was too large to undo)
+                group.Step = new(group.Step.Name, []);
+                group.IsTooLarge = true;
+            }
             totalCells = 0;
             lastClearReason = reason;
         }

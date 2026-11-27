@@ -277,55 +277,59 @@ namespace Timelapse
                 return; // This shouldn't happen, but just in case...
             }
 
-            // Times only this method: the writes it triggers are deferred, and are timed separately as edits
-
             // The fields set by this paste are undone together as one step
             bool isUndoGroup = DataHandler.UndoBeginGroup($"QuickPaste: {quickPasteEntry.Title}");
-            foreach (QuickPasteItem item in quickPasteEntry.Items)
+            try
             {
-                if (item.Use == false)
+                foreach (QuickPasteItem item in quickPasteEntry.Items)
                 {
-                    continue;
-                }
-
-                // Find the data entry control that matches the quickPasteItem's DataLabel
-                foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)
-                {
-                    DataEntryControl control = pair.Value;
-                    if (control.DataLabel == item.DataLabel)
+                    if (item.Use == false)
                     {
-                        // Changing a counter value does not trigger a ValueChanged event if the values are the same.
-                        // which means multiple images may not be updated even if other images have the same value.
-                        // To get around this, we set a bogus value and then the real value, which means that the
-                        // ValueChanged event will be triggered. Inefficient, but seems to work.
-                        if (IsDisplayingMultipleImagesInOverview() && control is DataEntryCounter counter)
-                        {
-                            counter.SetBogusCounterContentAndTooltip();
-                        }
+                        continue;
+                    }
 
-                        control.SetContentAndTooltip(item.Value);
-                        if (control is DataEntryMultiChoice or DataEntryChoice or DataEntryDateTimeCustom or DataEntryDate or DataEntryTime)
+                    // Find the data entry control that matches the quickPasteItem's DataLabel
+                    foreach (KeyValuePair<string, DataEntryControl> pair in DataEntryControls.ControlsByDataLabelThatAreVisible)
+                    {
+                        DataEntryControl control = pair.Value;
+                        if (control.DataLabel == item.DataLabel)
                         {
-                            // SAULXXX For some reason, I have to do this explicitly for the above controls. It warrants looking into,
-                            // as other controls don't need this. Likely a function of handling this control in a slightly different way.
-                            // I had to make updateRowsDepending... public to make this work. If I fix this, make it private again.
-                            DataHandler.UpdateRowsDependingOnThumbnailGridState(control.DataLabel, control.Content);
+                            // Changing a counter value does not trigger a ValueChanged event if the values are the same.
+                            // which means multiple images may not be updated even if other images have the same value.
+                            // To get around this, we set a bogus value and then the real value, which means that the
+                            // ValueChanged event will be triggered. Inefficient, but seems to work.
+                            if (IsDisplayingMultipleImagesInOverview() && control is DataEntryCounter counter)
+                            {
+                                counter.SetBogusCounterContentAndTooltip();
+                            }
+
+                            control.SetContentAndTooltip(item.Value);
+                            if (control is DataEntryMultiChoice or DataEntryChoice or DataEntryDateTimeCustom or DataEntryDate or DataEntryTime)
+                            {
+                                // SAULXXX For some reason, I have to do this explicitly for the above controls. It warrants looking into,
+                                // as other controls don't need this. Likely a function of handling this control in a slightly different way.
+                                // I had to make updateRowsDepending... public to make this work. If I fix this, make it private again.
+                                DataHandler.UpdateRowsDependingOnThumbnailGridState(control.DataLabel, control.Content);
+                            }
+                            if (flash == FlashEnum.FlashPreview)
+                            {
+                                control.FlashPreviewControlValue();
+                            }
+                            else
+                            {
+                                control.FlashContentControl(FlashEnum.UsePasteFlash);
+                            }
+                            break;
                         }
-                        if (flash == FlashEnum.FlashPreview)
-                        {
-                            control.FlashPreviewControlValue();
-                        }
-                        else
-                        {
-                            control.FlashContentControl(FlashEnum.UsePasteFlash);
-                        }
-                        break;
                     }
                 }
             }
-            if (isUndoGroup)
+            finally
             {
-                DataHandler.UndoEndGroupAfterPendingEdits();
+                if (isUndoGroup)
+                {
+                    DataHandler.UndoEndGroupAfterPendingEdits();
+                }
             }
         }
         #endregion

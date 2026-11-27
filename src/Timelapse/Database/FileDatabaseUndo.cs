@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Timelapse.Constant;
@@ -326,6 +327,14 @@ namespace Timelapse.Database
             {
                 return;
             }
+            // As for Delete data, a step too large to keep is known before reading the records (each holds a value per column)
+            long estimatedValues = (long)fileIDs.Count * Math.Max(1, UndoCountColumns(DBTables.FileData));
+            if (estimatedValues > UndoHistory.MaximumCells)
+            {
+                UndoHistory.Clear($"'{name}' changed too many fields to be undone");
+                UndoShowTooLargeMessage(name, (int)Math.Min(int.MaxValue, estimatedValues));
+                return;
+            }
             List<RowChange> rows = UndoReadFileRecordRows(fileIDs, isInsert: true);
             if (rows == null)
             {
@@ -379,12 +388,24 @@ namespace Timelapse.Database
             return Path.Combine(Path.GetDirectoryName(databasePath) ?? string.Empty, Constant.File.BackupFolder, UndoCheckInFolder);
         }
 
+        // The copies made this session (by any image set), so that only they are deleted when their image set closes. Copies not made
+        // this session, or kept because an undo of a check-in failed partway (see UndoKeepDatabaseCopy), may hold the only copy of some data,
+        // so they are never deleted automatically. Static, as undoing a check-in reopens the image set (a new FileDatabase).
+        private static readonly HashSet<string> undoDatabaseCopiesThisSession = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Lock undoDatabaseCopiesLock = new();
+
         /// <summary>
         /// A new path for a copy of the database kept for undoing or redoing a check-in (label says which, e.g., "before"), in the UndoCheckIn folder.
+        /// The path is noted as one of this session's copies, so whatever is put there is deleted when the image set closes.
         /// </summary>
         public string UndoDatabaseCopyPath(string label)
         {
-            return Path.Combine(UndoCheckInFolderPath(FilePath), $"{Path.GetFileNameWithoutExtension(FilePath)}.{label}.{DateTime.Now:yyyy-MM-dd.HH-mm-ss-fff}{Path.GetExtension(FilePath)}");
+            string path = Path.Combine(UndoCheckInFolderPath(FilePath), $"{Path.GetFileNameWithoutExtension(FilePath)}.{label}.{DateTime.Now:yyyy-MM-dd.HH-mm-ss-fff}{Path.GetExtension(FilePath)}");
+            lock (undoDatabaseCopiesLock)
+            {
+                undoDatabaseCopiesThisSession.Add(path);
+            }
+            return path;
         }
 
         /// <summary>
@@ -408,8 +429,19 @@ namespace Timelapse.Database
         }
 
         /// <summary>
-        /// Delete the check-in copies of this database (see UndoTryCopyDatabase), e.g., when the image set closes, as the undo history goes with it.
-        /// Copies left by an earlier session (e.g., if Timelapse crashed) go too.
+        /// Keep a check-in copy when its image set closes, as it may hold the only copy of the data (e.g., an undo of a check-in failed partway)
+        /// </summary>
+        public static void UndoKeepDatabaseCopy(string copyPath)
+        {
+            lock (undoDatabaseCopiesLock)
+            {
+                undoDatabaseCopiesThisSession.Remove(copyPath);
+            }
+        }
+
+        /// <summary>
+        /// Delete this session's check-in copies of this database (see UndoTryCopyDatabase), e.g., when the image set closes, as the undo history goes with it.
+        /// All of this session's copies in the database's UndoCheckIn folder go, so copies made under an earlier name of the database go too.
         /// </summary>
         public static void UndoDeleteDatabaseCopies(string databasePath)
         {
@@ -420,15 +452,17 @@ namespace Timelapse.Database
             try
             {
                 string folder = UndoCheckInFolderPath(databasePath);
-                if (!Directory.Exists(folder))
+                List<string> copies;
+                lock (undoDatabaseCopiesLock)
                 {
-                    return;
+                    copies = [.. undoDatabaseCopiesThisSession.Where(copy => string.Equals(Path.GetDirectoryName(copy), folder, StringComparison.OrdinalIgnoreCase))];
+                    undoDatabaseCopiesThisSession.ExceptWith(copies);
                 }
-                foreach (string copy in Directory.GetFiles(folder, $"{Path.GetFileNameWithoutExtension(databasePath)}.*{Path.GetExtension(databasePath)}"))
+                foreach (string copy in copies)
                 {
                     FilesFolders.TryDeleteFileIfExists(copy);
                 }
-                if (Directory.GetFileSystemEntries(folder).Length == 0)
+                if (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0)
                 {
                     Directory.Delete(folder);
                 }
@@ -470,6 +504,20 @@ namespace Timelapse.Database
             if (rows == null)
             {
                 UndoHistory.Clear($"'{undo.Name}' changed fields in a way that can't be undone");
+                return null;
+            }
+
+            // An update too large to keep is known from its size alone, before anything is built: e.g., a CSV import of a million files
+            // would otherwise build a dictionary of every field only to refuse it. (This counts a field set twice twice, which is rare.)
+            long fieldCount = 0;
+            for (int i = 0; i < updates.Count; i++)
+            {
+                fieldCount += (long)rows[i].Length * updates[i].Columns.Count;
+            }
+            if (fieldCount > UndoHistory.MaximumCells)
+            {
+                UndoHistory.Clear($"'{undo.Name}' changed too many fields to be undone");
+                UndoShowTooLargeMessage(undo.Name, (int)Math.Min(int.MaxValue, fieldCount));
                 return null;
             }
 
@@ -703,7 +751,7 @@ namespace Timelapse.Database
         private bool UndoRowsHoldExpectedValues(UndoStep step, bool isUndo)
         {
             foreach (IGrouping<(string Table, string KeyColumn, string Columns), RowChange> group in step.RowChanges.GroupBy(change =>
-                (change.Table, change.KeyColumn, (isUndo ? change.After : change.Before) is { } expected ? string.Join("", expected.Keys) : null)))
+                (change.Table, change.KeyColumn, (isUndo ? change.After : change.Before) is { } expected ? string.Join("\u001F", expected.Keys) : null)))
             {
                 (string table, string keyColumn, string columnsKey) = group.Key;
                 foreach (RowChange[] chunk in group.Chunk(UndoIdsPerStatement))
@@ -901,9 +949,26 @@ namespace Timelapse.Database
                         continue;
                     }
                     long followsId = step.RecordInsertedAfter?.GetValueOrDefault(id, -1) ?? step.FileToShowAfterUndo;
-                    int index = followsId == UndoStep.NoRecordBefore
-                        ? 0
-                        : followsId >= 0 && FileTable.Find(followsId) is ImageRow follows ? FileTable.IndexOf(follows) + 1 : FileTable.RowCount;
+                    int index;
+                    if (followsId == UndoStep.NoRecordBefore)
+                    {
+                        index = 0;
+                    }
+                    else if (followsId >= 0 && FileTable.Find(followsId) is ImageRow follows)
+                    {
+                        index = FileTable.IndexOf(follows) + 1;
+                    }
+                    else if (step.FileTableSelectQuery == null)
+                    {
+                        // The record it follows (e.g., a duplicate's original) isn't in the current selection (e.g., another folder is shown),
+                        // so neither is this one: it is only in the database
+                        continue;
+                    }
+                    else
+                    {
+                        // The same query selects the files (see UndoReloadInMemoryTables), so the record belongs in the selection
+                        index = FileTable.RowCount;
+                    }
                     FileTable.InsertRow(index, row);
                     insertedIds.Add(id);
                 }
@@ -911,20 +976,38 @@ namespace Timelapse.Database
             // The inserted rows' final positions, once all are in
             List<int> insertedPositions = [.. insertedIds.Select(id => FileTable.Find(id) is ImageRow row ? FileTable.IndexOf(row) : -1).Where(index => index >= 0).Order()];
 
+            // Each inserted position less its rank: as the positions are sorted and distinct, these never decrease, so they can be binary searched.
+            // A position p (once removals are taken off) moves on by one for each insertion at or before it, which is the number of these that are <= p.
+            List<int> insertedLessRank = [.. insertedPositions.Select((inserted, rank) => inserted - rank)];
             int count = FileTable.RowCount;
             undoFileTablePositionMap = position =>
             {
-                // A removed position becomes the file that followed it; each insertion at or before a position moves it on by one
-                int newPosition = position - removedPositions.Count(removed => removed < position);
-                foreach (int inserted in insertedPositions)
-                {
-                    if (inserted <= newPosition)
-                    {
-                        newPosition++;
-                    }
-                }
+                // A removed position becomes the file that followed it; each insertion at or before a position moves it on by one.
+                // Binary searches, as the display may map many positions after a large undo (e.g., Delete data of thousands of files).
+                int newPosition = position - UndoCountAtOrBelow(removedPositions, position - 1);
+                newPosition += UndoCountAtOrBelow(insertedLessRank, newPosition);
                 return Math.Clamp(newPosition, 0, Math.Max(0, count - 1));
             };
+        }
+
+        // The number of values in a sorted list that are at most the given value
+        private static int UndoCountAtOrBelow(List<int> sorted, int value)
+        {
+            int low = 0;
+            int high = sorted.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (sorted[middle] <= value)
+                {
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+            return low;
         }
 
         // Maps each file table position before the last in-place undo or redo (see UndoUpdateFileTableRows) to its position after; null if none
@@ -954,7 +1037,8 @@ namespace Timelapse.Database
             Dictionary<(string DataLabel, string Value), List<long>> idsByFieldAndValue = [];
             foreach (CellChange change in step.Changes)
             {
-                (string, string) key = (change.DataLabel, (isUndo ? change.OldValue : change.NewValue) ?? string.Empty);
+                // A missing (NULL) value stays missing, rather than becoming an empty string
+                (string, string) key = (change.DataLabel, isUndo ? change.OldValue : change.NewValue);
                 if (!idsByFieldAndValue.TryGetValue(key, out List<long> ids))
                 {
                     ids = [];
@@ -968,7 +1052,7 @@ namespace Timelapse.Database
             {
                 foreach (long[] chunk in ids.Chunk(UndoIdsPerStatement))
                 {
-                    statements.Add($"UPDATE {DBTables.FileData} SET {dataLabel} = {Sql.Quote(value)} WHERE {DatabaseColumn.ID} IN ({string.Join(",", chunk)})");
+                    statements.Add($"UPDATE {DBTables.FileData} SET {dataLabel} = {UndoSqlValue(value)} WHERE {DatabaseColumn.ID} IN ({string.Join(",", chunk)})");
                 }
             }
             return statements;

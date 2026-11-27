@@ -60,6 +60,9 @@ namespace Timelapse.Dialog
 
         // The databases checked in, each as its path (including its file name) relative to the root folder, e.g., for showing in the undo step
         public List<string> MergedDatabaseRelativePaths { get; private set; } = [];
+
+        // Run (on a background thread) once the user has chosen to check in, just before the merge changes the database, e.g., to copy it
+        public Action BeforeMerge { get; set; }
         #endregion
 
         #region Constructor, Loaded, Closing
@@ -312,6 +315,13 @@ namespace Timelapse.Dialog
 
             // Create a backup if needed before attempting doing the merge;
             fileDatabase.CreateBackupIfNeeded();
+
+            // Let the caller copy the database as it is before the merge (e.g., for undoing the check-in), now that the user has chosen to check in.
+            // On a background thread, as a large database takes a while to copy.
+            if (BeforeMerge != null)
+            {
+                await Task.Run(BeforeMerge).ConfigureAwait(true);
+            }
 
             // Try to merge the selected databases into destination ddb file.
             // .ddb files found in a Backup folder are ignored

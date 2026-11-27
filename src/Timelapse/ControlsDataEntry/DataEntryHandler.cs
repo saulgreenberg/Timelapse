@@ -94,7 +94,10 @@ namespace Timelapse.ControlsDataEntry
             }
             pendingTypedEdit = null;
             Interlocked.Increment(ref pendingEditWrites);
-            return UpdateRowsAsync(edit.Target, edit.Control.DataLabel, edit.Content).ContinueWith(OnEditWriteCompleted, TaskScheduler.Default);
+            // The typing was finished before whatever saves it, so it is its own undo step even if that is an action whose group opens
+            // before the write is recorded (e.g., a QuickPaste, see UndoBeginGroup)
+            return UndoHistory.StartOutsideGroup(() => UpdateRowsAsync(edit.Target, edit.Control.DataLabel, edit.Content))
+                .ContinueWith(OnEditWriteCompleted, TaskScheduler.Default);
         }
 
         // As above, for callers that don't need to wait for the write
@@ -102,6 +105,26 @@ namespace Timelapse.ControlsDataEntry
         {
             _ = CommitPendingTypedEditAsync();
         }
+
+        /// <summary>
+        /// As CommitPendingTypedEdit, but returns only once every queued edit has been written (or after a time limit), for callers that
+        /// can't await: e.g., closing the image set, which then disposes the database. The dispatcher keeps running meanwhile, as some writes need it.
+        /// </summary>
+        public void CommitPendingTypedEditAndWait()
+        {
+            CommitPendingTypedEdit();
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            while (Volatile.Read(ref pendingEditWrites) > 0 && stopwatch.ElapsedMilliseconds < CommitAndWaitLimitMs)
+            {
+                DispatcherFrame frame = new();
+                Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.Background);
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(10);
+            }
+        }
+
+        // How long closing waits for queued edits to be written, so a write that never finishes can't stop Timelapse closing
+        private const int CommitAndWaitLimitMs = 30000;
 
         // Typing into a focused field is saved later (see CommitPendingTypedEditAsync), as writing every keystroke is slow on slow drives and file servers.
         // Any other change to the field's text (e.g., by QuickPaste, Copy Previous or Restore defaults) is saved straight away, as before.
@@ -115,7 +138,12 @@ namespace Timelapse.ControlsDataEntry
                 // Queued rather than written here, as this is inside WPF's text input (see UpdateRowsDependingOnThumbnailGridState)
                 PendingTypedEdit edit = pendingTypedEdit;
                 pendingTypedEdit = null;
-                QueueEditWrite(edit.Target, edit.Control.DataLabel, edit.Content);
+                // Its own undo step, as the typing was finished before this change (e.g., a QuickPaste setting the same field)
+                UndoHistory.StartOutsideGroup(() =>
+                {
+                    QueueEditWrite(edit.Target, edit.Control.DataLabel, edit.Content);
+                    return true;
+                });
             }
             if (isTyping == false)
             {
@@ -153,6 +181,8 @@ namespace Timelapse.ControlsDataEntry
         /// </summary>
         public void UndoEndGroupAfterPendingEdits()
         {
+            // The action is over, so what runs next isn't part of its group (e.g., another action that starts before this group is ended)
+            int groupId = UndoHistory.LeaveGroup();
             Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
             {
                 await UndoWaitForPendingEditsAsync();
@@ -160,7 +190,7 @@ namespace Timelapse.ControlsDataEntry
                 {
                     return;
                 }
-                FileDatabase.UndoHistory.EndGroup();
+                FileDatabase.UndoHistory.EndGroup(groupId);
             }));
         }
 
