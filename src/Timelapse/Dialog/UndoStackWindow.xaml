@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:toolkit="clr-namespace:TimelapseWpf.Toolkit;assembly=TimelapseWpf.Toolkit"
         mc:Ignorable="d"
-        Title="Undo/Redo stack"
+        Title="Undo/Redo operations"
         Width="840" Height="560"
         MinWidth="400" MinHeight="300"
         ResizeMode="CanResizeWithGrip"
@@ -37,8 +37,6 @@
             </ListView.ContextMenu>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
-                    <Setter Property="ToolTip" Value="{Binding ToolTip}"/>
-                    <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
                     <Setter Property="Focusable" Value="False"/>
                     <Setter Property="VerticalContentAlignment" Value="Top"/>
                     <EventSetter Event="PreviewMouseLeftButtonDown" Handler="StepItem_PreviewMouseButtonDown"/>
@@ -57,7 +55,6 @@
                              with its text in the middle (rather than in the Operation column, where it would be cut off) -->
                         <DataTrigger Binding="{Binding IsCurrentStateLine}" Value="True">
                             <Setter Property="IsHitTestVisible" Value="False"/>
-                            <Setter Property="ToolTip" Value="{x:Null}"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListViewItem">
@@ -114,18 +111,27 @@
         <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" ResizeBehavior="PreviousAndNext"/>
 
         <!-- The details of the edit selected in the table (by default, the one the Undo button acts on next) -->
-        <TextBox Grid.Row="3" Name="DetailsText" IsReadOnly="True" TextWrapping="Wrap" FontSize="11"
-                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#FFF8F8F8"/>
+        <DockPanel Grid.Row="3">
+            <TextBlock DockPanel.Dock="Top" Text="Operation details" FontWeight="SemiBold" Margin="0,0,0,3"/>
+            <TextBox Name="DetailsText" IsReadOnly="True" TextWrapping="Wrap" FontSize="11"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#FFF8F8F8"/>
+        </DockPanel>
 
         <TextBlock Grid.Row="4" Name="StatusText" Margin="0,5,0,0" FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Visibility="Collapsed"/>
 
-        <!-- Clear on the left; Undo and Redo on the right, with Close set apart from them -->
+        <!-- Undo and Redo on the far left, then Clear set apart from them; Close on the right -->
         <DockPanel Grid.Row="5" Margin="0,6,0,0" LastChildFill="False">
-            <Button Name="ClearButton" DockPanel.Dock="Left" Content="_Clear" Width="80" Click="ClearButton_Click"
-                    ToolTip="Clear the undo stack, so none of these edits can be undone or redone"/>
-            <Button Name="CloseButton" DockPanel.Dock="Right" Content="Close" Width="80" Margin="24,0,0,0" IsCancel="True" Click="CloseButton_Click"/>
-            <Button Name="RedoButton" DockPanel.Dock="Right" Content="Re_do" Width="80" Click="RedoButton_Click"/>
-            <Button Name="UndoButton" DockPanel.Dock="Right" Content="_Undo" Width="80" Margin="0,0,6,0" Click="UndoButton_Click"/>
+            <DockPanel.Resources>
+                <!-- Taller buttons, as in the other dialogs -->
+                <Style TargetType="Button">
+                    <Setter Property="Padding" Value="0,6"/>
+                </Style>
+            </DockPanel.Resources>
+            <Button Name="UndoButton" DockPanel.Dock="Left" Content="_Undo" Width="80" Margin="0,0,6,0" Click="UndoButton_Click"/>
+            <Button Name="RedoButton" DockPanel.Dock="Left" Content="Re_do" Width="80" Click="RedoButton_Click"/>
+            <Button Name="ClearButton" DockPanel.Dock="Left" Content="_Clear" Width="80" Margin="24,0,0,0" Click="ClearButton_Click"
+                    ToolTip="Clear the list, so none of these edits can be undone or redone"/>
+            <Button Name="CloseButton" DockPanel.Dock="Right" Content="Close" Width="80" IsCancel="True" Click="CloseButton_Click"/>
         </DockPanel>
     </Grid>
 </Window>

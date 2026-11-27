@@ -428,7 +428,7 @@ namespace Timelapse.Dialog
                 {
                     // update image properties
                     // Undoable only if the files were moved into the DeletedFiles folder (backed up), so they can be put back
-                    bool isUndoable = backupDeletedFiles && UndoHistory.IsRecordingEnabled;
+                    bool isUndoable = backupDeletedFiles;
                     if (fileDatabase.UpdateFiles(imagesToUpdate, ThrottleValues.BackgroundWriteExtendedBusyTimeoutMs, isRecordedForUndo: isUndoable) && isUndoable)
                     {
                         fileDatabase.UndoRecordFilesDeleted($"Delete files ({count:N0} {(count == 1 ? "file" : "files")})", deleteFlagChanges, filesSetAside);

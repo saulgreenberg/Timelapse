@@ -70,11 +70,6 @@ namespace Timelapse.Database
                 // Too large to keep, so the history was cleared (see UndoHistory.Record). Say so in the status bar.
                 UndoShowTooLargeMessage(step.Name, step.CellCount);
             }
-            if (UndoTiming.IsEnabled)
-            {
-                // Lets the timing log show what was recorded, to check recording and merging while testing
-                UndoTiming.Note($"Undo recorded={recorded}: {step.Name} -> history {(UndoHistory.CanUndo ? UndoHistory.UndoName : "empty")}", UndoHistory.TotalCells);
-            }
         }
 
         // May be called from a background thread
@@ -128,7 +123,7 @@ namespace Timelapse.Database
             UndoRecord(new($"Create folder data: {UndoFolderDisplayName(table, folderDataPath)}", [], null, rows));
         }
 
-        // How a folder of folder data is shown to the user (e.g., in the Undo Stack window): a folder icon, the name of its level, and the folder,
+        // How a folder of folder data is shown to the user (e.g., in the Undo/Redo operations window): a folder icon, the name of its level, and the folder,
         // e.g., "📁 Station:Station4". The folder data path can include the folders above; only the folder itself is shown.
         public string UndoFolderDisplayName(string table, string folderDataPath)
         {
@@ -240,11 +235,6 @@ namespace Timelapse.Database
         /// </summary>
         public List<RowChange> UndoCaptureFilesRemoved(IReadOnlyCollection<long> fileIDs, string name)
         {
-            if (!UndoHistory.IsRecordingEnabled)
-            {
-                UndoHistory.Clear("Files were deleted");
-                return null;
-            }
             // Each file's data row alone holds a value per column, so a removal too large to keep is known before reading anything
             long estimatedValues = (long)fileIDs.Count * Math.Max(1, UndoCountColumns(DBTables.FileData));
             if (estimatedValues > UndoHistory.MaximumCells)
@@ -253,9 +243,7 @@ namespace Timelapse.Database
                 UndoShowTooLargeMessage(name, (int)Math.Min(int.MaxValue, estimatedValues));
                 return null;
             }
-            long timingStart = UndoTiming.Start();
             List<RowChange> rows = UndoReadFileRecordRows(fileIDs, isInsert: false);
-            UndoTiming.Stop(timingStart, "Delete data undo capture", fileIDs.Count);
             if (rows == null)
             {
                 UndoHistory.Clear($"The data '{name}' removes could not be read, so it can't be undone");
@@ -468,7 +456,7 @@ namespace Timelapse.Database
 
         /// <summary>
         /// The changes a bulk update is about to make, with each field's current (old) value read from the database, or null if the
-        /// update can't be recorded: its rows can't be identified, it changes more fields than the history can hold, or recording is off.
+        /// update can't be recorded: its rows can't be identified, or it changes more fields than the history can hold.
         /// In that case the undo history is cleared, as the update can't be undone and earlier edits could no longer be undone safely.
         /// The old values are read from the database rather than the in-memory rows, as callers may already have changed those rows
         /// (e.g., the date corrections), and the update may change rows outside the current selection (e.g., a CSV import).
@@ -478,12 +466,6 @@ namespace Timelapse.Database
         {
             ThrowIf.IsNullArgument(updates, nameof(updates));
             ThrowIf.IsNullArgument(undo, nameof(undo));
-            if (!UndoHistory.IsRecordingEnabled)
-            {
-                UndoHistory.Clear("Fields were changed by an operation that isn't undoable");
-                return null;
-            }
-            long timingStart = UndoTiming.Start();
             List<long[]> rows = UndoResolveRows(updates);
             if (rows == null)
             {
@@ -522,7 +504,6 @@ namespace Timelapse.Database
             {
                 changes.Add(new(id, dataLabel, oldValues[(id, dataLabel)], newValue));
             }
-            UndoTiming.Stop(timingStart, "Bulk update undo capture", changes.Count);
             return changes;
         }
 
@@ -536,10 +517,8 @@ namespace Timelapse.Database
             {
                 return;
             }
-            long timingStart = UndoTiming.Start();
             int fileCount = changes.Select(change => change.Id).Distinct().Count();
             UndoRecord(new($"{undo.Name} ({fileCount:N0} {(fileCount == 1 ? "file" : "files")})", changes) { ReselectAfterApplying = true });
-            UndoTiming.Stop(timingStart, "Bulk update undo record", changes.Count);
         }
 
         // The current values of the given fields, as stored, read for up to UndoIdsPerStatement files per query.
@@ -838,6 +817,11 @@ namespace Timelapse.Database
             {
                 MarkersLoadRowsFromDatabase();
             }
+            if (step.Changes.Any(change => change.DataLabel == DatabaseColumn.RelativePath))
+            {
+                // Files now point at other folders (e.g., Find missing file), so the folder list is rebuilt when next needed
+                InvalidateAllFoldersCache();
+            }
             if (step.RowChanges.Any(change => change.Table == DBTables.Detections || change.Table == DBTables.DetectionsVideo))
             {
                 // The in-memory copy of the detections is rebuilt when next needed (see GetDetectionsFromFileID)
@@ -993,7 +977,7 @@ namespace Timelapse.Database
         /// <summary>
         /// The relative path and file name of each of the given file IDs, for showing which files an undo step affects.
         /// Read from the database rather than the in-memory file table, as that table may be being updated on a background
-        /// thread (e.g., during a large Copy to all) while the Undo Stack window is refreshed. IDs no longer present are left out.
+        /// thread (e.g., during a large Copy to all) while the Undo/Redo operations window is refreshed. IDs no longer present are left out.
         /// </summary>
         public Dictionary<long, string> UndoGetFilePaths(IReadOnlyCollection<long> ids)
         {

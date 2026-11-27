@@ -1135,8 +1135,8 @@ namespace Timelapse
                     columnTuplesWithWhereList.Add(columnTuplesWithWhere);
                 }
 
-                // Now update the database
-                DataHandler.FileDatabase.UpdateFiles(columnTuplesWithWhereList);
+                // Now update the database, as one undoable step (undoing it points the files back at their old folder)
+                DataHandler.FileDatabase.UpdateFiles(columnTuplesWithWhereList, undo: new UndoRequest("Find missing file"));
                 DataHandler.FileDatabase.InvalidateAllFoldersCache();
                 await FilesSelectAndShowAsync().ConfigureAwait(true);
             }
@@ -1241,7 +1241,6 @@ namespace Timelapse
 
         private async Task MenuItemRestoreDefaultValuesAsync()
         {
-            long timingStart = UndoTiming.Start();
 
             // All the fields restored are undone together as one step. Each write below is named so it is recorded (into the group);
             // setting the control afterwards writes the same value again, which is then a no-op and isn't recorded.
@@ -1281,7 +1280,6 @@ namespace Timelapse
             {
                 DataHandler.UndoEndGroupAfterPendingEdits();
             }
-            UndoTiming.Stop(timingStart, "Restore defaults");
         }
         #endregion
 

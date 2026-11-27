@@ -1237,7 +1237,7 @@ namespace Timelapse.Dialog
                 Icon = DialogIconType.Question,
                 // Height = 290,
                 // Width = 630,
-                What = "[i]Copy Forward[/i] is not undoable, and can overwrite existing values.",
+                What = "[i]Copy Forward[/i] can overwrite existing values. You can undo it afterwards ([i]Edit > Undo[/i] or Ctrl+Z).",
             };
             string emptyText = !checkForZero && string.IsNullOrEmpty(text)
                 ? "(empty)"
@@ -1262,7 +1262,7 @@ namespace Timelapse.Dialog
                 DialogTitle = title,
                 Icon = DialogIconType.Question,
                 // Height = 290,
-                What = "[i]Copy to All[/i] is not undoable, and can overwrite existing values.",
+                What = "[i]Copy to All[/i] can overwrite existing values. You can undo it afterwards ([i]Edit > Undo[/i] or Ctrl+Z).",
             };
             dialog.Result += !checkForZero && string.IsNullOrEmpty(text)
                 ? $"This operation will clear this field across all {filesAffected} of your selected files."
@@ -1285,7 +1285,7 @@ namespace Timelapse.Dialog
                 Icon = DialogIconType.Question,
                 DialogTitle = title,
                 // Height = 315,
-                What = "[i]Propagate to Here[/i] is not undoable, and can overwrite existing values.",
+                What = "[i]Propagate to Here[/i] can overwrite existing values. You can undo it afterwards ([i]Edit > Undo[/i] or Ctrl+Z).",
                 Reason = $"[li] The last non-empty value «[b]{text}[/b]» was seen {imagesAffected} file{plural} back."
                          + $"[li] That value will be used to update the selected field for those files between that last file and the current one. {imagesAffected} file{plural} will be affected.",
                 DontShowAgain =
@@ -2107,7 +2107,7 @@ namespace Timelapse.Dialog
                 What = $"You have selected {count:N0} records in the overview.",
                 Result = $"[li]{count:N0} duplicate records will be created, filled in with {(useCurrentValues ? "their current" : "default")} values."
                          + "[li]The records will then be unselected.",
-                Hint = "Duplicates can't be undone as a group. To remove them, you would have to delete each one."
+                Hint = "You can remove all of these duplicates at once by undoing ([i]Edit > Undo[/i] or Ctrl+Z)."
             };
             return dialog.BuildAndShowDialog();
         }

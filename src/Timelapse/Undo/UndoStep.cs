@@ -64,7 +64,7 @@ namespace Timelapse.Undo
         public int CellCount => changes.Count + rowValueCount + (DeletedFiles?.Count ?? 0) + (DatabaseSnapshot != null ? 1 : 0);
 
         // Increases each time a later step is merged into this one, which can change its values without changing its cell count
-        // (e.g., typing a backspace), so that anything summarizing the step (e.g., the Undo Stack window) knows to do so again
+        // (e.g., typing a backspace), so that anything summarizing the step (e.g., the Undo/Redo operations window) knows to do so again
         public int Version { get; private set; }
         #endregion
 

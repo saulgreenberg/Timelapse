@@ -14,7 +14,7 @@ using Timelapse.Undo;
 namespace Timelapse.Dialog
 {
     /// <summary>
-    /// The Undo/Redo stack window (Options > Show Undo Stack): a table of the open image set's undo history, one row per edit,
+    /// The Undo/Redo operations window (Edit > Show Undo/Redo window...): a table of the open image set's undo history, one row per edit,
     /// showing its operation, the field(s) it changed, the values changed from and to, and the file(s) it changed,
     /// with Undo and Redo buttons that step down and up the stack, a Clear button that empties it, and a Close button.
     /// A panel below the table shows the selected edit's details. Right-clicking an edit offers to undo (or redo) every edit up to it.
@@ -24,7 +24,7 @@ namespace Timelapse.Dialog
     {
         #region Row shown in the table
         // One row of the table, and the step it shows. The 'current state' line is a row too, with only its Operation text.
-        public sealed record StepRow(string Operation, string Fields, string From, string To, string Files, string ToolTip,
+        public sealed record StepRow(string Operation, string Fields, string From, string To, string Files, string Details,
                                      bool IsRedo, bool IsNext, bool IsCurrentStateLine, UndoStep Step = null);
         #endregion
 
@@ -32,13 +32,13 @@ namespace Timelapse.Dialog
         // How many file names are listed in the Files column for an edit that changed several files
         private const int FileNamesShown = 3;
 
-        // How many individual changes are listed in a row's tooltip
-        private const int ChangesInToolTip = 10;
+        // How many individual changes are listed in a step's details
+        private const int ChangesInDetails = 10;
 
-        // Longer values are shortened around the part that was edited: in the table, in a table cell listing several fields, and in tooltips
+        // Longer values are shortened around the part that was edited: in the table, in a table cell listing several fields, and in the details panel
         private const int ValueLengthShown = 40;
         private const int ValueLengthShownPerField = 20;
-        private const int ValueLengthShownInToolTip = 150;
+        private const int ValueLengthShownInDetails = 150;
 
         // When a long value is shortened, how much unchanged text is kept on each side of the edited part
         private const int ContextLength = 8;
@@ -134,7 +134,7 @@ namespace Timelapse.Dialog
             List<StepSummary> undoSummaries = [.. undoSteps.Select(GetSummary)];
             List<StepSummary> redoSummaries = [.. redoSteps.Select(GetSummary)];
 
-            // Look up the paths of all the files named in the table and the tooltips at once
+            // Look up the paths of all the files named in the table and the details at once
             List<long> ids = [.. undoSummaries.Concat(redoSummaries)
                 .SelectMany(s => s.SampleIds.Concat(s.SampleChanges.Select(c => c.Id)))
                 .Distinct()];
@@ -199,7 +199,7 @@ namespace Timelapse.Dialog
                 {
                     sampleIds.Add(change.Id);
                 }
-                if (sampleChanges.Count < ChangesInToolTip)
+                if (sampleChanges.Count < ChangesInDetails)
                 {
                     sampleChanges.Add(change);
                 }
@@ -258,9 +258,9 @@ namespace Timelapse.Dialog
                 int labelStart = step.Name.IndexOf(": ", StringComparison.Ordinal);
                 fields = labelStart >= 0 ? step.Name[(labelStart + 2)..] : dataLabel;
                 (from, to) = Shown(folderChange.Before.GetValueOrDefault(dataLabel), folderChange.After[dataLabel], ValueLengthShown);
-                // e.g., "📁 Station:Station4", with the folder's full path in the tooltip
+                // e.g., "📁 Station:Station4", with the folder's full path in the details
                 files = fileDatabase.UndoFolderDisplayName(folderChange.Table, folderChange.Key);
-                (string folderFrom, string folderTo) = Shown(folderChange.Before.GetValueOrDefault(dataLabel), folderChange.After[dataLabel], ValueLengthShownInToolTip);
+                (string folderFrom, string folderTo) = Shown(folderChange.Before.GetValueOrDefault(dataLabel), folderChange.After[dataLabel], ValueLengthShownInDetails);
                 folderLines = [string.Empty, $"{files}    ({folderChange.Key})", $"    Field:  {fields}", $"    From:   {folderFrom}", $"    To:      {folderTo}"];
             }
 
@@ -285,18 +285,18 @@ namespace Timelapse.Dialog
                     : $"{fileRows.Count:N0} files: {string.Join(", ", rowNames)}{(fileRows.Count > rowNames.Count ? ", …" : string.Empty)}";
                 bool isAdded = step.RowChanges.First(c => c.Table == Constant.DBTables.FileData).IsInsert;
                 folderLines = [string.Empty, isAdded ? "Records added:" : "Records removed:"];
-                foreach (IReadOnlyDictionary<string, string> fileRow in fileRows.Take(ChangesInToolTip))
+                foreach (IReadOnlyDictionary<string, string> fileRow in fileRows.Take(ChangesInDetails))
                 {
                     folderLines.Add($"    {System.IO.Path.Combine(fileRow.GetValueOrDefault(Constant.DatabaseColumn.RelativePath) ?? string.Empty, fileRow.GetValueOrDefault(Constant.DatabaseColumn.File) ?? string.Empty)}");
                 }
-                if (fileRows.Count > ChangesInToolTip)
+                if (fileRows.Count > ChangesInDetails)
                 {
-                    folderLines.Add($"    … and {fileRows.Count - ChangesInToolTip:N0} more");
+                    folderLines.Add($"    … and {fileRows.Count - ChangesInDetails:N0} more");
                 }
             }
 
             // A step that moved files into the DeletedFiles folder: name the files (deleting only a file, not its data, may change no field, e.g.,
-            // when the file wasn't marked for deletion), and list them in the tooltip
+            // when the file wasn't marked for deletion), and list them in the details
             if (step.DeletedFiles?.Count > 0)
             {
                 if (fileRows.Count == 0)
@@ -308,13 +308,13 @@ namespace Timelapse.Dialog
                 }
                 folderLines.Add(string.Empty);
                 folderLines.Add($"Files moved to the {Constant.File.DeletedFilesFolder} folder:");
-                foreach (FileSetAside deletedFile in step.DeletedFiles.Take(ChangesInToolTip))
+                foreach (FileSetAside deletedFile in step.DeletedFiles.Take(ChangesInDetails))
                 {
                     folderLines.Add($"    {deletedFile.Path}");
                 }
-                if (step.DeletedFiles.Count > ChangesInToolTip)
+                if (step.DeletedFiles.Count > ChangesInDetails)
                 {
-                    folderLines.Add($"    … and {step.DeletedFiles.Count - ChangesInToolTip:N0} more");
+                    folderLines.Add($"    … and {step.DeletedFiles.Count - ChangesInDetails:N0} more");
                 }
             }
 
@@ -330,12 +330,12 @@ namespace Timelapse.Dialog
                     : "Undo restores the database as it was just before the check-in, then reopens the image set.");
             }
 
-            // Tooltip: the operation, then the first individual changes, each as its file's full path followed by
+            // Details: the operation, then the first individual changes, each as its file's full path followed by
             // the field, and the values it changed from and to, on separate lines
             List<string> lines = [step.Name, .. folderLines];
             foreach (CellChange c in summary.SampleChanges)
             {
-                (string changeFrom, string changeTo) = Shown(c.OldValue, c.NewValue, ValueLengthShownInToolTip);
+                (string changeFrom, string changeTo) = Shown(c.OldValue, c.NewValue, ValueLengthShownInDetails);
                 lines.Add(string.Empty);
                 lines.Add(paths.TryGetValue(c.Id, out string path) ? path : $"File ID {c.Id} (name unavailable: the database has changed since this step, e.g., by a check-in)");
                 lines.Add($"    Field:  {fileDatabase.UndoFieldLabel(c.DataLabel)}");
@@ -492,10 +492,10 @@ namespace Timelapse.Dialog
         #endregion
 
         #region Details panel and Undo / Redo to here
-        // Show the selected step's details (the same as its tooltip) in the panel below the table
+        // Show the selected step's details in the panel below the table
         private void ShowDetails()
         {
-            DetailsText.Text = (StepList.SelectedItem as StepRow)?.ToolTip ?? string.Empty;
+            DetailsText.Text = (StepList.SelectedItem as StepRow)?.Details ?? string.Empty;
             DetailsText.ScrollToHome();
         }
 
@@ -616,11 +616,11 @@ namespace Timelapse.Dialog
         // Empty the undo and redo stacks. The data itself is unchanged; its edits just can no longer be undone or redone.
         private void ClearButton_Click(object sender, RoutedEventArgs e)
         {
-            getFileDatabase()?.UndoHistory.Clear("You cleared it in the Undo/Redo stack window");
+            getFileDatabase()?.UndoHistory.Clear("You cleared it in the Undo/Redo operations window");
             RefreshList();
         }
 
-        // Closing unchecks Options > Show Undo Stack (see the Closed handler in TimelapseUndo.cs)
+        // Closing unchecks Edit > Show Undo/Redo window... (see the Closed handler in TimelapseUndo.cs)
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             Close();

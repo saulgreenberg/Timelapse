@@ -11,70 +11,62 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 
 ## Start of next session: remind Saul of these (saved 2026-11-27)
 
-**Uncommitted:** everything since c31075a. That's P2.3–P2.5 (folder data, duplicates and extract frame, Delete data), the Overview duplicate fixes, folder creation undo, the tab switching, field flashing, and the folder-field focus fixes. It builds in the scratch copy. Saul hasn't yet said to commit; ask.
+**Where things stand:** the undo work is finished and tested by Saul, and committed in 1728e74. The P2.6 wrap-up below is built but not yet committed.
 
-**For Saul to test** (scratch build `C:\Users\saulg\AppData\Local\Temp\claude\C--Users-saulg\ba3af10c-ace0-49f7-93b2-690a59bd497f\scratchpad\undocopy\src\Timelapse\bin\Release\net10.0-windows\win-x64\Timelapse.exe`, preferably on `C:\Users\saulg\Desktop\TestSets\PracticeImageSet-UndoCopy`):
-1. **H18, Extract video frame:** extract a frame, then Ctrl+Z. The record is gone, and the .jpg is in `DeletedFiles\<folder>\`. Ctrl+Y restores both.
-2. **H19, Delete data:**
-   - "Only the data associated with the current file" on a file with markers and recognition boxes, then Ctrl+Z: its data, markers and boxes return. Do the same for several files marked for deletion.
-   - Deleting the *files* too still greys out Undo.
-3. **H20, mixed run** with the Undo Stack window open: a marker, a field edit, a duplicate (single image and Overview), a folder-data creation and edit, and a Delete data. Undo everything back to the start, then redo it all.
-4. **What undo shows:** the tab switching, going to the changed file or folder, and the green flash on changed fields.
+**Done in P2.6 (uncommitted, builds):**
+- **Menu:** "Show Undo/Redo window..." moved from Options to Edit, just after Redo. The window is titled "Undo/Redo operations".
+- **Switches removed:** the `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING` switches, `UndoTiming.cs` and every timing call. `FilesSelectAndShowAsync` is one method again.
+- **Dialog text:** Copy Forward, Copy to All and Propagate to Here now say they can be undone, instead of "is not undoable". So does the Overview's "Duplicate records" dialog.
+- **Checked:** these all leave the history correct:
+  - the SQLite console only displays statements;
+  - deleting old recognition data happens inside the recognition import, which clears the history;
+  - DeletedFiles is only emptied when the image set closes.
 
-**For Claude to do:**
-1. Commit a checkpoint, when Saul says so.
-2. Time Delete data's capture once, about 10,000 files on the 100k copy. It's the one uncertain cost.
-3. P2.6 wrap-up:
-   - remove `TIMELAPSE_UNDO` and `TIMELAPSE_UNDO_TIMING`;
-   - revisit the 2,000,000-value limit;
-   - update this plan's summary.
-4. Later, as Saul asked: make deleting the *files* (not only their data) undoable, by moving them back from DeletedFiles and re-inserting their records. It's riskier, since files on disk are involved.
+**Saul's decisions (2026-11-27), built:**
+1. **The value limit is raised to 5,000,000** (`UndoHistory.DefaultMaximumCells`). That's about 160 MB at most for field edits.
+2. **Find missing file is undoable**, as "Find missing file (N files)". It's recorded as a bulk RelativePath change. Undo and redo reselect and rebuild the folder list (`UndoReloadInMemoryTables` calls `InvalidateAllFoldersCache` when a step changed RelativePath).
+3. **Left not undoable, as Saul agreed:**
+   - **Find missing folders:** it runs as the image set opens, so there's no earlier history to keep.
+   - **The Folder editor's rename and move:** it moves real folders and files, so an undo could fail partway and leave the disk and the database out of step. Renaming back in the Folder editor already undoes a rename.
 
-**Open questions, answered by Saul 2026-11-27:**
-1. **After redoing Delete data:** Saul changed his mind. It should show the file just after the (first) deleted one that remains, falling back to the one just before (e.g., when the last file was deleted). *Done:* `UndoRecordRowsRemoved` finds both from the file table when the data is deleted (`FileToShowAfterRedo`). Undoing shows the first deleted file, in file table order.
-2. **CamtrapDP's automatic fields:** Saul asked when they are created. They're filled in only when "Click to edit data for this folder" creates a folder's data (`AutofillFieldsIfCamtrapDPStandards`):
-   - data package level: the package ID and Created date;
-   - deployment level: the DeploymentID, LocationID and start and end dates.
+**To test (Saul):**
+1. **Find missing file:** rename a folder in Explorer, open the image set, use Edit > Find missing file on a file in it, then Ctrl+Z. The files show as missing again. Ctrl+Y finds them again.
+2. **Edit menu:** "Show Undo/Redo window..." sits just after Redo.
+3. **Dialog text:** Copy Forward, Copy to All, Propagate to Here and Duplicate records now say they can be undone.
 
-   They are already part of that one "Create folder data" step, not a separate one. *Saul agreed:* keep it as one step.
-3. **Undoing Delete data in place:** do it if there's no risk. *Done.* The file table remembers the query that selected it (`FileTable.SelectQuery`). The step keeps that query and the record each file followed (`FileTableSelectQuery`, `RecordInsertedAfter`, with `NoRecordBefore` for the first). While the same query selects the files, undo and redo update the file table in place, in both views (`UndoIsFileTableUpdatedInPlace`). Otherwise, or for a random sample, an empty selection, or files not all in the table, they reselect as before. The rows are read 500 at a time, and consecutive files are put back in order.
-   - In the Overview, only "Delete data of files marked for deletion" is available. The "current file" deletes are disabled there, as before, so mark files for deletion first.
-   - *To test:* undo and redo of Delete data, for one file and for several (including consecutive ones and the first file), in both views. Also change the selection between the delete and the undo, which should reselect.
+**Cleanup (2026-11-27):**
+- Removed two `using` lines that only the timing code needed.
+- Removed the model test of the recording switch. The other 55 model tests pass.
+- Undo/Redo window: rows no longer have tooltips, as the Operation details panel shows the same text.
+- **Deleted the `UndoTiming` folder,** at Saul's request: the timing scripts, their CSV results and the model tests. They remain in git history up to 1728e74.
+- **Saul checked everything** and P2.6 is committed. The undo work is complete.
 
-**Saul, 2026-11-27:** H18 to H20 passed. Don't time Delete data.
+**Undoable now, from simple to complex:**
+- field edits, including several files at once in the Overview;
+- markers;
+- Copy previous values and QuickPaste;
+- Copy forward, Copy to all and Propagate;
+- duplicates and Extract video frame;
+- folder data: creating and editing;
+- every Populate, and Dark classification;
+- every date correction;
+- CSV import;
+- Find missing file;
+- Delete data;
+- Delete files, and Delete files and data;
+- Check in (see CheckInUndoPlan.md).
 
-**Deleting files undoable (built 2026-11-27, not yet tested by Saul):**
-- **Delete files and data:** now recorded like Delete data ("Delete files and data (N files)"), plus the files moved into DeletedFiles (`UndoStep.DeletedFiles`, a list of `FileSetAside` with the file's ID).
-- **Delete files only:** recorded as "Delete files (N files)". Its Delete flags are recorded as cleared (`UndoRecordFilesDeleted`), along with the moved files. It reselects, as the deletion does.
-- **Not recorded:** files deleted outright (DeleteFolderManagement = ImmediatelyDelete, or a path too long to back up). As before, these clear the history.
-- **Undo:**
-  - First checks that each file is still in DeletedFiles (or already back in place).
-  - If any aren't, it asks: Yes undoes anyway (the data comes back and those files show as missing); No changes nothing and keeps the history (`Dialogs.UndoDeletedFilesMissingDialog`).
-  - Then it releases the image cache, writes the data, and moves the files back on a background thread (`UndoMoveDeletedFilesAsync`).
-- **Redo** moves the files aside again.
-- **Conflicts:** a file is never overwritten. If something is in the way, it's left, with a status bar note.
-- `CellCount` counts moved files, so a step that only moves a file (deleting an unmarked current file) isn't empty. `UndoApplyAsync` skips the write when there's nothing to write.
-- **Fixed an existing bug** in `ImageRow.TryMoveFileToDeletedFilesFolder`: if DeletedFiles already held a file of the same name, it deleted that one and returned "deleted", leaving the file in place. It now replaces it and moves the file.
-- **To test (Saul):**
-  1. Delete files only, and files and data, for the current file and for marked files: undo, then redo.
-  2. Empty DeletedFiles (or remove one file from it), then undo, and try both Yes and No.
-  3. With "delete immediately" set, Undo is greyed out.
-
-**Later, at the end:** evaluate the changes and risk of making Find missing file/folders and the Folder editor's rename/move undoable. Saul isn't sure they're worth it.
-
-**Separate plan (Saul):** an undoable check-in. *Built, and Saul's first test passed (2026-11-27).* It now makes one copy and swaps files on undo and redo. See CheckInUndoPlan.md, which also has the remaining test.
-
-**Undo/Redo stack window (built 2026-11-27, not yet tested by Saul):**
-- **Retitled** "Undo/Redo stack".
-- **Header:** the description is now a FormattedMessageContent "What".
-- **Current state line:** a single separator across the whole table, with its text centred.
-- **Details panel:** at the bottom, with a splitter. It shows the selected step's tooltip text. After every change, it selects the next step to undo, or else the next step to redo. A click selects another step.
-- **Right-click:** "Undo to here" or "Redo to here" steps one at a time, 400 ms apart, through the same undo or redo as the button. It stops if a step doesn't happen (e.g., a cancelled dialog). The buttons are disabled meanwhile.
-- **Check-in steps** show the checked-in .ddb paths, relative to the root folder (`DatabaseSnapshot.CheckedInPaths`).
-- **Not changed:** the menu item is still "Show Undo Stack".
-- **Saul's feedback (2026-11-27), fixed:**
-  - **"Delete files" showed "0 files:".** The Files column now names the files from `DeletedFiles`, and the tooltip lists the files moved.
-  - **Delete data of the current file went to the last file.** `MenuItemDeleteFiles` (TimelapseMenuEdit.cs) now skips the files being deleted, not just those marked for deletion, so it shows the next file, or else the previous one. This was an existing bug.
+**Not undoable** (each clears the history):
+- adding files;
+- deleting files outright;
+- Check out;
+- importing recognitions;
+- Find missing folders;
+- the Folder editor's rename and move;
+- template changes;
+- populating from metadata on load;
+- a repaired corrupt date;
+- any operation over the value limit.
 
 ## Status
 
@@ -98,8 +90,8 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | B6 | After-timing and hand tests | Done 2026-11-26: CSV timing +8% (within target); Saul's hand tests H13–H15 passed, and the busy indicators worked | 36d21f0 |
 | P2.0–P2.2 | Row changes (model and applying); markers undoable | Done 2026-11-26; automated marker check passed; Saul checked markers by hand, including undo in the Overview | (this commit) |
 | P2.0–P2.2 fix | Markers redrawn after undo in the Overview | Done; Saul checked | c31075a |
-| P2.3–P2.5 | Folder data, duplicates and extract frame, Delete data | Built 2026-11-26; model tests pass. **Waiting on Saul:** hand tests H17–H19 | (not yet committed) |
-| P2.6 | Wrap-up | After H17–H19 | |
+| P2.3–P2.5 | Folder data, duplicates and extract frame, Delete data, deleting files, check-in, Undo/Redo operations window | Done; Saul tested 2026-11-27 | 1728e74 |
+| P2.6 | Wrap-up: menu move, switches removed, dialog text | Built 2026-11-27; waiting on Saul for the value limit and the Find missing / Folder editor decision | (not yet committed) |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
 ## Phase 1 summary for review (2026-11-26)

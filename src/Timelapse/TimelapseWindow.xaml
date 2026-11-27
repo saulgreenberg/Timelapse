@@ -245,6 +245,9 @@
                               ToolTip="Undo your last data edit"/>
                     <MenuItem Name="MenuItemRedo" Header="Re_do" Click="MenuItemRedo_Click" InputGestureText="Ctrl+Y"
                               ToolTip="Redo the data edit you last undid"/>
+                    <!-- Undo/Redo operations window: checked while the window is open -->
+                    <MenuItem Name="MenuItemShowUndoStack" Header="Show Undo/Redo window..." IsCheckable="True" IsChecked="False" Click="MenuItemShowUndoStack_Click"
+                              ToolTip="Show a window listing your data edits that can be undone or redone, and the files each one changed, with Undo and Redo buttons"/>
                     <Separator Name="MenuSUndo"/>
 
                     <!-- Find image -->
@@ -330,10 +333,6 @@
                         <MenuItem Name="MenuItemMagnifyingGlassIncrease" InputGestureText="U" Header="_Increase magnification" Click="MenuItemMagnifyingGlassIncrease_Click" ToolTip="Increase the magnification of the magnifying glass"/>
                         <MenuItem Name="MenuItemMagnifyingGlassDecrease" InputGestureText="D" Header="_Decrease magnification" Click="MenuItemMagnifyingGlassDecrease_Click" ToolTip="Decrease the magnification of the magnifying glass"/>
                     </MenuItem>
-
-                    <!-- Undo Stack window: checked while the window is open -->
-                    <MenuItem Name="MenuItemShowUndoStack" Header="Show Undo Stack" IsCheckable="True" IsChecked="False" Click="MenuItemShowUndoStack_Click"
-                              ToolTip="Show a window listing your data edits that can be undone or redone, and the files each one changed, with Undo and Redo buttons"/>
 
                     <Separator/>
 

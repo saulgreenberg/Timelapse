@@ -37,7 +37,6 @@ namespace Timelapse
         // The argument specifies whether we should force the update
         public void FileShow(int fileIndex, bool forceUpdate)
         {
-            long timingStart = UndoTiming.Start();
             // Save any typing first, so the fields show the saved values (it is saved to the file it was typed for)
             DataHandler?.CommitPendingTypedEdit();
             if (false == FileShowHelperPart1(fileIndex, forceUpdate, out bool newFileToDisplay, out ImageRow imageCacheCurrent))
@@ -48,12 +47,10 @@ namespace Timelapse
             FileShowSealUndoStepIfNewFile(newFileToDisplay);
             BoundingBoxes bboxes = GetBoundingBoxesForCurrentFile(imageCacheCurrent.ID);
             FileShowHelperPart2(imageCacheCurrent, newFileToDisplay, bboxes, fileIndex);
-            UndoTiming.Stop(timingStart, "Show file");
         }
 
         private async Task FileShowAsync(int fileIndex, bool forceUpdate)
         {
-            long timingStart = UndoTiming.Start();
             // Save any typing first, as in FileShow
             if (DataHandler != null)
             {
@@ -67,7 +64,6 @@ namespace Timelapse
             FileShowSealUndoStepIfNewFile(newFileToDisplay);
             BoundingBoxes bboxes = await GetBoundingBoxesForCurrentFileAsync(imageCacheCurrent.ID);
             FileShowHelperPart2(imageCacheCurrent, newFileToDisplay, bboxes, fileIndex);
-            UndoTiming.Stop(timingStart, "Show file");
         }
 
         // Moving to another file ends the current undo step, so edits made after coming back to a file start a new step

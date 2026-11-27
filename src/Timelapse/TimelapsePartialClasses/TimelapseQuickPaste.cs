@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using Timelapse.ControlsDataEntry;
-using Timelapse.DebuggingSupport;
 using Timelapse.Enums;
 using Timelapse.Extensions;
 using Timelapse.QuickPaste;
@@ -279,7 +278,6 @@ namespace Timelapse
             }
 
             // Times only this method: the writes it triggers are deferred, and are timed separately as edits
-            long timingStart = UndoTiming.Start();
 
             // The fields set by this paste are undone together as one step
             bool isUndoGroup = DataHandler.UndoBeginGroup($"QuickPaste: {quickPasteEntry.Title}");
@@ -329,7 +327,6 @@ namespace Timelapse
             {
                 DataHandler.UndoEndGroupAfterPendingEdits();
             }
-            UndoTiming.Stop(timingStart, "QuickPaste");
         }
         #endregion
 

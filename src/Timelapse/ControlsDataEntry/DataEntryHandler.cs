@@ -160,11 +160,7 @@ namespace Timelapse.ControlsDataEntry
                 {
                     return;
                 }
-                bool recorded = FileDatabase.UndoHistory.EndGroup();
-                if (UndoTiming.IsEnabled)
-                {
-                    UndoTiming.Note($"Undo group recorded={recorded} -> history {FileDatabase.UndoHistory.UndoName ?? "empty"}", FileDatabase.UndoHistory.TotalCells);
-                }
+                FileDatabase.UndoHistory.EndGroup();
             }));
         }
 
@@ -665,10 +661,8 @@ namespace Timelapse.ControlsDataEntry
             // Update the affected files. Note that we start on the row after the one with a value in it to the current row.
             Mouse.OverrideCursor = Cursors.Wait;
             //this.FileDatabase.UpdateFiles(valueSource, control.DataLabel, indexToCopyFrom + 1, currentRowIndex);
-            long timingStart = UndoTiming.Start();
             await FileDatabase.UpdateFiles(valueSource, control, indexToCopyFrom + 1, currentRowIndex,
                 new UndoRequest($"Propagate from last value: {FileDatabase.UndoFieldLabel(control.DataLabel)}"));
-            UndoTiming.Stop(timingStart, "Propagate from last value", filesAffected);
             control.SetContentAndTooltip(newContent);
             Mouse.OverrideCursor = null;
         }
@@ -719,9 +713,7 @@ namespace Timelapse.ControlsDataEntry
                 return;
             }
 
-            long timingStart = UndoTiming.Start();
             await FileDatabase.UpdateFiles(imageRow, control, new UndoRequest($"Copy to all: {FileDatabase.UndoFieldLabel(control.DataLabel)}"));
-            UndoTiming.Stop(timingStart, "Copy to all", filesAffected);
             Mouse.OverrideCursor = null;
         }
 
@@ -773,10 +765,8 @@ namespace Timelapse.ControlsDataEntry
             // Update the files from the next row (as we are copying from the current row) to the end.
             Mouse.OverrideCursor = Cursors.Wait;
             int nextRowIndex = GetCurrentRowIndex() + 1;
-            long timingStart = UndoTiming.Start();
             await FileDatabase.UpdateFiles(imageRow, control, nextRowIndex, FileDatabase.CountAllCurrentlySelectedFiles - 1,
                 new UndoRequest($"Copy forward: {FileDatabase.UndoFieldLabel(control.DataLabel)}"));
-            UndoTiming.Stop(timingStart, "Propagate forward", imagesAffected);
             Mouse.OverrideCursor = null;
         }
 
@@ -1227,7 +1217,6 @@ namespace Timelapse.ControlsDataEntry
             {
                 return;
             }
-            long timingStart = UndoTiming.Start();
             ImageRow image = ImageCache.Current;
             string oldValue = image.GetValueDatabaseString(DatabaseColumn.DateTime);
             image.SetDateTime(dateTime);
@@ -1241,7 +1230,6 @@ namespace Timelapse.ControlsDataEntry
                     [new CellChange(image.ID, DatabaseColumn.DateTime, oldValue, image.GetValueDatabaseString(DatabaseColumn.DateTime))],
                     $"{DatabaseColumn.DateTime}|{image.ID}"));
             }
-            UndoTiming.Stop(timingStart, "Date/time edit");
         }
 
         // When the text in a particular note box changes, update the particular note field(s) in the database
@@ -1636,7 +1624,6 @@ namespace Timelapse.ControlsDataEntry
         // Update the target's rows in memory and in the database, recording the edit so it can be undone
         private async Task UpdateRowsAsync(EditTarget target, string datalabel, string content)
         {
-            long timingStart = UndoTiming.Start();
             if (target.SelectedRows != null)
             {
                 // Virtual grid mode: update all selected thumbnails
@@ -1644,13 +1631,11 @@ namespace Timelapse.ControlsDataEntry
                 if (selected.Count == 0) return;
                 await FileDatabase.UpdateFiles(selected, datalabel, content.Trim(),
                     new UndoRequest($"Edit {FileDatabase.UndoFieldLabel(datalabel)} ({selected.Count:N0} {(selected.Count == 1 ? "file" : "files")})", MergeWithSameFiles: true));
-                UndoTiming.Stop(timingStart, "Edit in Overview", selected.Count);
             }
             else
             {
                 // Single image view: update the database for the file's row, recording the edit so it can be undone
                 await FileDatabase.UpdateFileAsync(target.FileId, datalabel, content, $"Edit {FileDatabase.UndoFieldLabel(datalabel)}");
-                UndoTiming.Stop(timingStart, "Edit");
             }
         }
         #endregion

@@ -14,15 +14,11 @@ namespace Timelapse.Undo
     {
         #region Constants and static
         public const int DefaultMaximumSteps = 100;
-        public const int DefaultMaximumCells = 2_000_000;
-
-        // Temporary switch for timing comparisons (see UndoPlan.md, P1.0 and P1.9):
-        // setting the environment variable TIMELAPSE_UNDO to 0 turns recording off.
-        public static readonly bool IsRecordingEnabled = Environment.GetEnvironmentVariable("TIMELAPSE_UNDO") != "0";
+        public const int DefaultMaximumCells = 5_000_000;
 
         // Raised (with the changed history as sender) after any history's steps change: a step recorded or merged,
         // undone or redone, or the history cleared. It may be raised on a background thread, and many times in a row
-        // (e.g., once per keystroke), so a listener such as the Undo Stack window should marshal to its own thread and
+        // (e.g., once per keystroke), so a listener such as the Undo/Redo operations window should marshal to its own thread and
         // batch its updates. Static, so a listener keeps working when a new image set (and so a new history) is opened.
         public static event EventHandler Changed;
         #endregion
@@ -70,12 +66,12 @@ namespace Timelapse.Undo
         /// <summary>
         /// Record a step after its edit was successfully written. Any redo history is discarded.
         /// If the latest step is unsealed and has the same non-null merge key, the step is merged into it.
-        /// Returns false if nothing was recorded: recording is off, every change was a no-op,
+        /// Returns false if nothing was recorded: every change was a no-op,
         /// or the step was too large to keep (in which case the whole history is cleared, so no older step can be undone past it).
         /// </summary>
         public bool Record(UndoStep step)
         {
-            if (!IsRecordingEnabled || step == null || step.CellCount == 0)
+            if (step == null || step.CellCount == 0)
             {
                 return false;
             }

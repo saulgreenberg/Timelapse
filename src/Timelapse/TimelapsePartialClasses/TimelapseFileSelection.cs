@@ -43,15 +43,6 @@ namespace Timelapse
         #region FilesSelectAndShow: Full version
         private async Task<bool> FilesSelectAndShowAsync(long imageID, FileSelectionEnum selection)
         {
-            long timingStart = UndoTiming.Start();
-            bool result = await FilesSelectAndShowTimedAsync(imageID, selection).ConfigureAwait(true);
-            UndoTiming.Stop(timingStart, "Select and show files", DataHandler?.FileDatabase?.CountAllCurrentlySelectedFiles ?? 0);
-            return result;
-        }
-
-        // The body of FilesSelectAndShowAsync, separated only so it can be timed (UndoTiming) despite its many returns
-        private async Task<bool> FilesSelectAndShowTimedAsync(long imageID, FileSelectionEnum selection)
-        {
             // change selection
             // if the data grid is bound the file database automatically updates its contents on SelectFiles()
             if (DataHandler?.FileDatabase == null)

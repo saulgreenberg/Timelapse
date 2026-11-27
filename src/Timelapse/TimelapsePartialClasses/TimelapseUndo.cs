@@ -30,11 +30,11 @@ namespace Timelapse
         // Undoing or redoing at least this many values shows the busy indicator (as for large updates, see FileDatabase.UpdateFilesCore)
         private const int UndoBusyIndicatorThreshold = 10000;
 
-        // The Undo Stack window (Options > Show Undo Stack), or null when it isn't open
+        // The Undo/Redo operations window (Edit > Show Undo/Redo window...), or null when it isn't open
         private UndoStackWindow undoStackWindow;
         #endregion
 
-        #region Undo Stack window
+        #region Undo/Redo operations window
         private void MenuItemShowUndoStack_Click(object sender, RoutedEventArgs e)
         {
             if (MenuItemShowUndoStack.IsChecked)
