@@ -11,7 +11,7 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 
 ## Start of next session: remind Saul of these (saved 2026-11-27)
 
-**Where things stand:** the undo work is finished, tested by Saul, and committed (1728e74, then P2.6 in 2845662). Fixes from two code reviews (2026-11-27) are built but not yet committed or tested; see "Code review fixes" below.
+**Where things stand:** the undo work is finished, tested by Saul, and committed (1728e74, then P2.6 in 2845662). Fixes from two code reviews (2026-11-27) are committed in ed14fcf; see "Code review fixes" below.
 
 **Done in P2.6 (uncommitted, builds):**
 - **Menu:** "Show Undo/Redo window..." moved from Options to Edit, just after Redo. The window is titled "Undo/Redo operations".
@@ -41,7 +41,7 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 - **Deleted the `UndoTiming` folder,** at Saul's request: the timing scripts, their CSV results and the model tests. They remain in git history up to 1728e74.
 - **Saul checked everything** and P2.6 is committed. The undo work is complete.
 
-**Code review fixes (2026-11-27, built, not yet tested or committed):** Saul ran `/code-review high` on a review copy (the worktree `D:\@Timelapse\UndoReview`, to be removed when he says "clean up"). Then a review agent compared the code with this plan.
+**Code review fixes (2026-11-27, committed in ed14fcf):** Saul ran `/code-review high` on a review copy (a temporary worktree, `D:\@Timelapse\UndoReview`, since removed). Then a review agent compared the code with this plan.
 - **Groups:**
   - Each action now collects only its own steps. The open groups are kept by id, and an AsyncLocal (`currentGroupId`) carries the action's group with its writes.
   - A second action that starts before the first's group has ended (e.g., a marker click right after a QuickPaste) gets its own step.
@@ -123,6 +123,7 @@ A working plan for adding undo and redo of database edits. Keep it up to date: i
 | P2.0–P2.2 fix | Markers redrawn after undo in the Overview | Done; Saul checked | c31075a |
 | P2.3–P2.5 | Folder data, duplicates and extract frame, Delete data, deleting files, check-in, Undo/Redo operations window | Done; Saul tested 2026-11-27 | 1728e74 |
 | P2.6 | Wrap-up: menu move, switches removed, dialog text, Find missing file | Done; Saul checked 2026-11-27 | 2845662 |
+| R | Fixes from the /code-review and review-agent findings | Done 2026-11-27 | ed14fcf |
 | S | Snapshots for merges, imports, deletions | Later, separate feature | |
 
 ## Phase 1 summary for review (2026-11-26)
