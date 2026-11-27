@@ -4273,6 +4273,7 @@ namespace Timelapse.Dialog
         public static bool UndoCheckInConfirmDialog(Window owner, string stepName, bool isUndo)
         {
             string doing = isUndo ? "Undo" : "Redo";
+            // ReSharper disable once RedundantArgumentDefaultValue
             var dialog = new FormattedDialog(MessageBoxButtonType.OKCancel)
             {
                 Owner = owner,

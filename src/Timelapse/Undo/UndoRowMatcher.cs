@@ -26,7 +26,7 @@ namespace Timelapse.Undo
             Dictionary<string, List<(long Id, string RelativePath)>> rowsByFile = null;
             foreach ((long? id, string file, string relativePath) in wheres)
             {
-                if (id is long knownId)
+                if (id is { } knownId)
                 {
                     rows.Add([knownId]);
                     continue;

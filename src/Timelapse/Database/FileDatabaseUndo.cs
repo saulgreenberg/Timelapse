@@ -270,10 +270,11 @@ namespace Timelapse.Database
             long firstRemoved = -1;
             long beforeFirst = -1;
             long afterFirst = -1;
-            int count = FileTable?.RowCount ?? 0;
+            FileTable fileTable = FileTable;
+            int count = fileTable?.RowCount ?? 0;
             for (int i = 0; i < count; i++)
             {
-                long id = FileTable[i].ID;
+                long id = fileTable![i].ID;
                 if (removed.Contains(id))
                 {
                     recordAfter[id] = previousId;
@@ -804,19 +805,19 @@ namespace Timelapse.Database
             List<string> statements = [];
             if (isUndo)
             {
-                statements.AddRange(UndoBuildUpdateStatements(step, isUndo));
+                statements.AddRange(UndoBuildUpdateStatements(step, isUndo: true));
                 for (int i = step.RowChanges.Count - 1; i >= 0; i--)
                 {
-                    statements.Add(UndoBuildRowStatement(step.RowChanges[i], isUndo));
+                    statements.Add(UndoBuildRowStatement(step.RowChanges[i], isUndo: true));
                 }
             }
             else
             {
                 foreach (RowChange change in step.RowChanges)
                 {
-                    statements.Add(UndoBuildRowStatement(change, isUndo));
+                    statements.Add(UndoBuildRowStatement(change, isUndo: false));
                 }
-                statements.AddRange(UndoBuildUpdateStatements(step, isUndo));
+                statements.AddRange(UndoBuildUpdateStatements(step, isUndo: false));
             }
             return statements;
         }
@@ -851,8 +852,9 @@ namespace Timelapse.Database
         {
             // Not when the selection is, or would become, empty, as reselecting also handles showing no files
             UndoIsFileTableUpdatedInPlace = !step.ReselectAfterApplying
-                || (step.FileTableSelectQuery != null && step.Changes.Count == 0 && string.Equals(FileTable?.SelectQuery, step.FileTableSelectQuery, StringComparison.Ordinal)
-                    && FileTable.RowCount > (isUndo ? 0 : step.RowChanges.Count(change => change.Table == DBTables.FileData)));
+                || (step.FileTableSelectQuery != null && step.Changes.Count == 0 && FileTable is { } fileTable
+                    && string.Equals(fileTable.SelectQuery, step.FileTableSelectQuery, StringComparison.Ordinal)
+                    && fileTable.RowCount > (isUndo ? 0 : step.RowChanges.Count(change => change.Table == DBTables.FileData)));
             if (UndoIsFileTableUpdatedInPlace)
             {
                 UndoUpdateFileTableRows(step, isUndo);
@@ -954,7 +956,7 @@ namespace Timelapse.Database
                     {
                         index = 0;
                     }
-                    else if (followsId >= 0 && FileTable.Find(followsId) is ImageRow follows)
+                    else if (followsId >= 0 && FileTable.Find(followsId) is { } follows)
                     {
                         index = FileTable.IndexOf(follows) + 1;
                     }
@@ -974,7 +976,7 @@ namespace Timelapse.Database
                 }
             }
             // The inserted rows' final positions, once all are in
-            List<int> insertedPositions = [.. insertedIds.Select(id => FileTable.Find(id) is ImageRow row ? FileTable.IndexOf(row) : -1).Where(index => index >= 0).Order()];
+            List<int> insertedPositions = [.. insertedIds.Select(id => FileTable.Find(id) is { } row ? FileTable.IndexOf(row) : -1).Where(index => index >= 0).Order()];
 
             // Each inserted position less its rank: as the positions are sorted and distinct, these never decrease, so they can be binary searched.
             // A position p (once removals are taken off) moves on by one for each insertion at or before it, which is the number of these that are <= p.

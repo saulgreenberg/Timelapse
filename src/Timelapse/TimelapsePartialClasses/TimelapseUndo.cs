@@ -9,7 +9,6 @@ using System.Windows.Input;
 using Timelapse.Constant;
 using Timelapse.Controls;
 using Timelapse.Database;
-using Timelapse.DataTables;
 using Timelapse.Dialog;
 using Timelapse.Enums;
 using Timelapse.QuickPaste;
@@ -378,7 +377,7 @@ namespace Timelapse
                 }
                 id = changedId;
             }
-            if (id < 0 || DataHandler.ImageCache.Current?.ID == id || fileDatabase.FileTable?.Find(id) is not ImageRow row)
+            if (id < 0 || DataHandler.ImageCache.Current?.ID == id || fileDatabase.FileTable?.Find(id) is not { } row)
             {
                 return;
             }
@@ -408,7 +407,7 @@ namespace Timelapse
             if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
             {
                 // Update the Overview in place, as duplicating does, as reselecting can be slow with many files. Reselect only if that fails.
-                int currentRow = fileToShow >= 0 && DataHandler.FileDatabase.FileTable.Find(fileToShow) is ImageRow shown
+                int currentRow = fileToShow >= 0 && DataHandler.FileDatabase.FileTable.Find(fileToShow) is { } shown
                     ? DataHandler.FileDatabase.FileTable.IndexOf(shown)
                     : newPosition?.Invoke(Math.Max(0, DataHandler.ImageCache.CurrentRow)) ?? 0;
                 if (newPosition != null && TryUpdatePositionsAfterFileTableChanged(newPosition, currentRow))
@@ -421,7 +420,7 @@ namespace Timelapse
             }
             Episodes.Episodes.Reset();
             FileNavigatorSliderReset();
-            int index = fileToShow >= 0 && DataHandler.FileDatabase.FileTable.Find(fileToShow) is ImageRow row
+            int index = fileToShow >= 0 && DataHandler.FileDatabase.FileTable.Find(fileToShow) is { } row
                 ? DataHandler.FileDatabase.FileTable.IndexOf(row)
                 : Math.Min(Math.Max(0, DataHandler.ImageCache.CurrentRow), DataHandler.FileDatabase.FileTable.RowCount - 1);
             if (index >= 0)
@@ -440,7 +439,10 @@ namespace Timelapse
             bool isMoved = false;
             try
             {
-                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to));
+                if (System.IO.Path.GetDirectoryName(to) is { } toFolder)
+                {
+                    System.IO.Directory.CreateDirectory(toFolder);
+                }
                 isMoved = !System.IO.File.Exists(to) && Util.FilesFolders.TryMoveFileIfExists(from, to);
             }
             catch (Exception exception)
@@ -580,7 +582,10 @@ namespace Timelapse
                     }
                     try
                     {
-                        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to));
+                        if (System.IO.Path.GetDirectoryName(to) is { } toFolder)
+                        {
+                            System.IO.Directory.CreateDirectory(toFolder);
+                        }
                         if (!Util.FilesFolders.TryMoveFileIfExists(from, to))
                         {
                             failed.Add(System.IO.Path.GetFileName(from));

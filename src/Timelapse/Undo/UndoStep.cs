@@ -201,7 +201,7 @@ namespace Timelapse.Undo
                 // An earlier pair of changes to this row may have cancelled out (null): then this change starts afresh
                 RowChange existing = rowChanges[index];
                 RowChange combined = existing == null ? change : existing.Then(change);
-                if (combined != null && combined.IsNoChange)
+                if (combined is { IsNoChange: true })
                 {
                     combined = null;
                 }

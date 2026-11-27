@@ -144,11 +144,13 @@ namespace Timelapse.ControlsMetadata
         // Flash these fields in this level's panel (e.g., those an undo just changed)
         public void FlashFields(int level, IEnumerable<string> dataLabels)
         {
+            // Read once, as it may be used for more than one panel
+            List<string> labels = [.. dataLabels];
             foreach (TabItem tabItem in TabControl.Items)
             {
                 if (tabItem.Content is MetadataDataEntryPanel panel && panel.Level == level)
                 {
-                    panel.FlashFields(dataLabels);
+                    panel.FlashFields(labels);
                 }
             }
         }

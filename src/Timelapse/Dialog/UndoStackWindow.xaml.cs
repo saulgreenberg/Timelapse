@@ -74,7 +74,7 @@ namespace Timelapse.Dialog
             InitializeComponent();
             this.getFileDatabase = getFileDatabase;
             this.undoOrRedo = undoOrRedo;
-            refreshTimer = new(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => { refreshTimer.Stop(); RefreshList(); }, Dispatcher);
+            refreshTimer = new(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (sender, _) => { (sender as DispatcherTimer)?.Stop(); RefreshList(); }, Dispatcher);
             refreshTimer.Stop();
             imageSetTimer = new(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
             {
@@ -183,7 +183,7 @@ namespace Timelapse.Dialog
         #region Building the rows
         private StepSummary GetSummary(UndoStep step)
         {
-            if (summaries.TryGetValue(step, out StepSummary summary) && summary.Version == step.Version)
+            if (summaries.TryGetValue(step, out StepSummary summary) && summary?.Version == step.Version)
             {
                 return summary;
             }
@@ -208,7 +208,7 @@ namespace Timelapse.Dialog
                     fieldOrder.Add(change.DataLabel);
                     byField[change.DataLabel] = (change.OldValue, false, change.NewValue, false);
                 }
-                else if (!(field.OldVarious && field.NewVarious))
+                else if (field is not { OldVarious: true, NewVarious: true })
                 {
                     byField[change.DataLabel] = (field.Old, field.OldVarious || !IsSame(field.Old, change.OldValue),
                                                  field.New, field.NewVarious || !IsSame(field.New, change.NewValue));
@@ -252,7 +252,7 @@ namespace Timelapse.Dialog
             // A folder data edit changes a field of a folder's row rather than of files: show that field, its values, and the folder
             List<string> folderLines = [];
             if (summary.FieldChanges.Count == 0
-                && step.RowChanges.FirstOrDefault(c => FileDatabase.UndoTryGetFolderLevel(c.Table, out _) && c.Before != null && c.After != null) is RowChange folderChange)
+                && step.RowChanges.FirstOrDefault(c => FileDatabase.UndoTryGetFolderLevel(c.Table, out _) && c.Before != null && c.After != null) is { } folderChange)
             {
                 string dataLabel = folderChange.After.Keys.First();
                 int labelStart = step.Name.IndexOf(": ", StringComparison.Ordinal);
@@ -266,7 +266,7 @@ namespace Timelapse.Dialog
 
             // A folder's data created (or removed): show the folder
             if (summary.FieldChanges.Count == 0 && folderLines.Count == 0
-                && step.RowChanges.FirstOrDefault(c => FileDatabase.UndoTryGetFolderLevel(c.Table, out _) && (c.IsInsert || c.IsRemove)) is RowChange folderRow)
+                && step.RowChanges.FirstOrDefault(c => FileDatabase.UndoTryGetFolderLevel(c.Table, out _) && (c.IsInsert || c.IsRemove)) is { } folderRow)
             {
                 files = fileDatabase.UndoFolderDisplayName(folderRow.Table, folderRow.Key);
                 folderLines = [string.Empty, $"{files}    ({folderRow.Key})", folderRow.IsInsert ? "    Folder data created" : "    Folder data removed"];
@@ -534,44 +534,48 @@ namespace Timelapse.Dialog
         /// </summary>
         private async void UndoOrRedoToHereMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            UndoStep target = contextRow?.Step;
-            bool isUndo = contextRow?.IsRedo == false;
-            if (target == null || isStepping)
-            {
-                return;
-            }
-            isStepping = true;
-            RefreshList();
+            // Everything is caught, as an exception in an async void method would otherwise end Timelapse
             try
             {
-                while (true)
+                UndoStep target = contextRow?.Step;
+                bool isUndo = contextRow?.IsRedo == false;
+                if (target == null || isStepping)
                 {
-                    List<UndoStep> steps = NextSteps(isUndo);
-                    if (steps == null || !steps.Any(s => ReferenceEquals(s, target)))
-                    {
-                        // Done, or the step is no longer there (e.g., the history was cleared)
-                        break;
-                    }
-                    UndoStep next = steps[0];
-                    await undoOrRedo(isUndo);
+                    return;
+                }
+                isStepping = true;
+                try
+                {
                     RefreshList();
-                    List<UndoStep> stepsAfter = NextSteps(isUndo);
-                    if (ReferenceEquals(next, target) || stepsAfter == null || (stepsAfter.Count > 0 && ReferenceEquals(stepsAfter[0], next)))
+                    while (true)
                     {
-                        // The last one is done, or the step wasn't undone (e.g., cancelled), so stop
-                        break;
+                        List<UndoStep> steps = NextSteps(isUndo);
+                        if (steps == null || !steps.Any(s => ReferenceEquals(s, target)))
+                        {
+                            // Done, or the step is no longer there (e.g., the history was cleared)
+                            break;
+                        }
+                        UndoStep next = steps[0];
+                        await undoOrRedo(isUndo);
+                        RefreshList();
+                        List<UndoStep> stepsAfter = NextSteps(isUndo);
+                        if (ReferenceEquals(next, target) || stepsAfter == null || (stepsAfter.Count > 0 && ReferenceEquals(stepsAfter[0], next)))
+                        {
+                            // The last one is done, or the step wasn't undone (e.g., cancelled), so stop
+                            break;
+                        }
+                        await Task.Delay(StepPauseMilliseconds);
                     }
-                    await Task.Delay(StepPauseMilliseconds);
+                }
+                finally
+                {
+                    isStepping = false;
+                    RefreshList();
                 }
             }
             catch (Exception exception)
             {
                 Trace.WriteLine(exception);
-            }
-            finally
-            {
-                isStepping = false;
-                RefreshList();
             }
         }
 

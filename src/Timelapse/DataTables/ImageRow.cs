@@ -375,13 +375,8 @@ namespace Timelapse.DataTables
         #region Delete File
         // Delete the file, where we also try to back it up by moving it into the Deleted folder
         // TODO File deletion backups is problematic as files in different relative paths could have the same file name (overwritting possible, ambiguity). Perhaps mirror the file structure as otherwise a previously deleted file could be overwritten
-        // CODECLEANUP Should this method really be part of an image row? 
-        public bool TryMoveFileToDeletedFilesFolder(string folderPath, bool backupDeletedFile)
-        {
-            return TryMoveFileToDeletedFilesFolder(folderPath, backupDeletedFile, out _);
-        }
-
-        // As above, also giving where the file was moved to in the Deleted folder (null if it wasn't moved there), so that it can be moved back (undo)
+        // CODECLEANUP Should this method really be part of an image row?
+        // Also gives where the file was moved to in the Deleted folder (null if it wasn't moved there), so that it can be moved back (undo)
         public bool TryMoveFileToDeletedFilesFolder(string folderPath, bool backupDeletedFile, out string movedToPath)
         {
             movedToPath = null;

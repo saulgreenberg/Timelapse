@@ -119,17 +119,23 @@ namespace Timelapse
         }
 
         // End a marker's undo group once its counter write (which isn't awaited, so as not to block marking) has been saved and recorded
+        // The group is ended whether or not the write succeeded. Everything is caught, as an exception in an async void method would otherwise end Timelapse.
         private async void MarkerUndoEndGroupAfter(Task counterWrite, int groupId)
         {
             try
             {
-                await counterWrite;
+                // Waits for the write without rethrowing its exception, which is logged below
+                await counterWrite.ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(true);
+                if (counterWrite.IsFaulted)
+                {
+                    TracePrint.CatchException(counterWrite.Exception?.GetBaseException().Message);
+                }
+                DataHandler?.FileDatabase?.UndoHistory.EndGroup(groupId);
             }
             catch (Exception exception)
             {
                 TracePrint.CatchException(exception.Message);
             }
-            DataHandler?.FileDatabase?.UndoHistory.EndGroup(groupId);
         }
         #endregion
 

@@ -183,21 +183,27 @@ namespace Timelapse.ControlsDataEntry
         {
             // The action is over, so what runs next isn't part of its group (e.g., another action that starts before this group is ended)
             int groupId = UndoHistory.LeaveGroup();
-            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
+            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => _ = UndoEndGroupWhenWrittenAsync(groupId)));
+        }
+
+        // End the group once the edits queued for it have been written. Everything is caught, as nothing awaits this.
+        private async Task UndoEndGroupWhenWrittenAsync(int groupId)
+        {
+            try
             {
                 await UndoWaitForPendingEditsAsync();
-                if (FileDatabase == null)
-                {
-                    return;
-                }
-                FileDatabase.UndoHistory.EndGroup(groupId);
-            }));
+                FileDatabase?.UndoHistory.EndGroup(groupId);
+            }
+            catch (Exception exception)
+            {
+                TracePrint.CatchException(exception.Message);
+            }
         }
 
         // Saves any typing not yet saved, then completes once no queued edit writes are pending
         public async Task UndoWaitForPendingEditsAsync()
         {
-            CommitPendingTypedEdit();
+            await CommitPendingTypedEditAsync();
             while (Volatile.Read(ref pendingEditWrites) > 0)
             {
                 await Task.Delay(10);
@@ -1627,11 +1633,6 @@ namespace Timelapse.ControlsDataEntry
             }
         }
 
-        public Task UpdateRowsDependingOnThumbnailGridStateAsync(string datalabel, string content)
-        {
-            EditTarget target = GetEditTarget();
-            return target == null ? Task.CompletedTask : UpdateRowsAsync(target, datalabel, content);
-        }
 
         // Queue the write as described in UpdateRowsDependingOnThumbnailGridState.
         // Count the write as pending until it completes, so undo can wait for queued edits (see UndoWaitForPendingEditsAsync)

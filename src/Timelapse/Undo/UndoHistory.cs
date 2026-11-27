@@ -32,8 +32,6 @@ namespace Timelapse.Undo
         public string UndoName { get { lock (historyLock) { return undoSteps.Count > 0 ? undoSteps[^1].Name : null; } } }
         public string RedoName { get { lock (historyLock) { return redoSteps.Count > 0 ? redoSteps[^1].Name : null; } } }
 
-        // The number of recorded cells across both stacks, which the cell limit applies to
-        public int TotalCells { get { lock (historyLock) { return totalCells; } } }
 
         // Why the history was last cleared (e.g., "Recognitions were imported"), for status messages and debugging
         public string LastClearReason { get { lock (historyLock) { return lastClearReason; } } }
@@ -66,6 +64,7 @@ namespace Timelapse.Undo
         #endregion
 
         #region Constructor
+        // ReSharper disable once ConvertToPrimaryConstructor
         public UndoHistory(int maximumSteps = DefaultMaximumSteps, int maximumCells = DefaultMaximumCells)
         {
             MaximumSteps = maximumSteps;
@@ -207,13 +206,12 @@ namespace Timelapse.Undo
         /// </summary>
         public bool EndGroup(int groupId)
         {
-            OpenGroup group;
             bool isChanged = false;
             try
             {
                 lock (historyLock)
                 {
-                    if (!openGroups.Remove(groupId, out group) || group.IsTooLarge || group.Step.CellCount == 0)
+                    if (!openGroups.Remove(groupId, out OpenGroup group) || group.IsTooLarge || group.Step.CellCount == 0)
                     {
                         return false;
                     }

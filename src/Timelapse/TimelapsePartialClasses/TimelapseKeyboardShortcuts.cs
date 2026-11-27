@@ -313,6 +313,7 @@ namespace Timelapse
                     // If the shift key is down, modify the increment so it goes to the beginning of the next episode.
                     if (IsCondition.IsKeyShiftDown())
                     {
+                        // ReSharper disable once PossibleNullReferenceException
                         if (DataHandler.ImageCache.Current == null)
                         {
                             // Shouldn't happen
@@ -335,6 +336,7 @@ namespace Timelapse
                     // Now show the file at the indicated increment / diretion
                     // Bypass the throttle if the next bitmap is already cached — the display will be instant
                     // and there is no I/O risk. Falls back to the normal throttle on a cache miss.
+                    // ReSharper disable once PossibleNullReferenceException
                     int tentativeRow = DataHandler.ImageCache.CurrentRow + (direction == DirectionEnum.Next ? increment : -increment);
                     bool nextBitmapCached = currentKey.IsRepeat && DataHandler?.ImageCache?.IsBitmapCached(tentativeRow) == true;
                     if (currentKey.IsRepeat == false || nextBitmapCached || keyRepeatCount % State.Throttles.RepeatedKeyAcceptanceInterval == 0)
