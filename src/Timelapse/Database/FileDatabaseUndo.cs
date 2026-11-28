@@ -476,9 +476,23 @@ namespace Timelapse.Database
 
         // Record a check-in, once done, as a step undone and redone by swapping the database with its copy from before or after it.
         // Only the before copy exists to begin with: undoing moves the database to afterCopyPath and the before copy into its place, and redoing the reverse.
-        public void UndoRecordCheckIn(string name, string beforeCopyPath, string afterCopyPath, IReadOnlyList<string> checkedInPaths)
+        // thresholdBefore: the bounding box display threshold before the check-in (see DatabaseSnapshot); the one after is read now.
+        public void UndoRecordCheckIn(string name, string beforeCopyPath, string afterCopyPath, IReadOnlyList<string> checkedInPaths, float? thresholdBefore)
         {
-            UndoRecord(new(name, []) { DatabaseSnapshot = new(beforeCopyPath, afterCopyPath, checkedInPaths) });
+            UndoRecord(new(name, [])
+            {
+                DatabaseSnapshot = new(beforeCopyPath, afterCopyPath, checkedInPaths)
+                {
+                    BoundingBoxThresholdBefore = thresholdBefore,
+                    BoundingBoxThresholdAfter = UndoGetBoundingBoxThreshold()
+                }
+            });
+        }
+
+        // The bounding box display threshold stored in the database, or null if it can't be read (e.g., an older database without one)
+        public float? UndoGetBoundingBoxThreshold()
+        {
+            return TryGetBoundingBoxDisplayThreshold(out float threshold) ? threshold : null;
         }
         #endregion
 

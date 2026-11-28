@@ -502,6 +502,12 @@ namespace Timelapse
             // to those in the copy. Both are saved to the image set whenever they change, so these are their current values.
             string keptLog = DataHandler.FileDatabase.ImageSet.Log;
             string keptQuickPasteJson = DataHandler.FileDatabase.ImageSet.QuickPasteAsJSON;
+            // The bounding box display threshold is kept too, but only if the user changed it since the check-in (or its last undo or redo):
+            // otherwise it goes back to the copy's, as the check-in itself resets it (see DatabaseSnapshot)
+            DatabaseSnapshot snapshot = step.DatabaseSnapshot;
+            float? currentThreshold = DataHandler.FileDatabase.UndoGetBoundingBoxThreshold();
+            float? leftThreshold = isUndo ? snapshot.BoundingBoxThresholdAfter : snapshot.BoundingBoxThresholdBefore;
+            bool isThresholdKept = currentThreshold.HasValue && leftThreshold.HasValue && !currentThreshold.Value.Equals(leftThreshold.Value);
             Mouse.OverrideCursor = Cursors.Wait;
             CloseImageSet(isReopeningForUndo: true);
 
@@ -569,6 +575,22 @@ namespace Timelapse
             DataHandler.FileDatabase.ImageSet.QuickPasteAsJSON = keptQuickPasteJson;
             quickPasteEntries = QuickPasteOperations.QuickPasteEntriesFromJSON(DataHandler.FileDatabase, keptQuickPasteJson);
             QuickPasteRefreshWindowAndJSON();
+            if (isThresholdKept && DataHandler.FileDatabase.TrySetBoundingBoxDisplayThreshold(currentThreshold.Value))
+            {
+                State.BoundingBoxDisplayThresholdResetToValueInDataBase();
+            }
+            // The database set aside holds the threshold as it was; the one now in place, the threshold now stored
+            float? nowThreshold = DataHandler.FileDatabase.UndoGetBoundingBoxThreshold();
+            if (isUndo)
+            {
+                snapshot.BoundingBoxThresholdAfter = currentThreshold;
+                snapshot.BoundingBoxThresholdBefore = nowThreshold;
+            }
+            else
+            {
+                snapshot.BoundingBoxThresholdBefore = currentThreshold;
+                snapshot.BoundingBoxThresholdAfter = nowThreshold;
+            }
             if (isUndo && ReferenceEquals(history.PeekUndo(), step))
             {
                 history.UndoApplied(step);

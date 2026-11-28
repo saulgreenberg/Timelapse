@@ -371,12 +371,14 @@ namespace Timelapse
             // If the dialog checks in more than once, the copy from before the first check-in is kept.
             FileDatabase fileDatabaseBeforeMerge = DataHandler.FileDatabase;
             string undoBeforeCopy = null;
+            float? undoThresholdBefore = null;
             bool isMergeStarted = false;
             mergeSelectedDatabaseFiles.BeforeMerge = () =>
             {
                 if (!isMergeStarted)
                 {
                     isMergeStarted = true;
+                    undoThresholdBefore = fileDatabaseBeforeMerge.UndoGetBoundingBoxThreshold();
                     undoBeforeCopy = fileDatabaseBeforeMerge.UndoTryCopyDatabase("before");
                 }
             };
@@ -437,7 +439,7 @@ namespace Timelapse
             // Earlier edits stay undoable: they apply once the check-in is undone, when the database is again as it was before it.
             if (undoBeforeCopy != null && DataHandler?.FileDatabase != null)
             {
-                DataHandler.FileDatabase.UndoRecordCheckIn($"Check in ({mergedCount:N0} {(mergedCount == 1 ? "database" : "databases")})", undoBeforeCopy, DataHandler.FileDatabase.UndoDatabaseCopyPath("after"), mergedPaths);
+                DataHandler.FileDatabase.UndoRecordCheckIn($"Check in ({mergedCount:N0} {(mergedCount == 1 ? "database" : "databases")})", undoBeforeCopy, DataHandler.FileDatabase.UndoDatabaseCopyPath("after"), mergedPaths, undoThresholdBefore);
             }
         }
         #endregion
