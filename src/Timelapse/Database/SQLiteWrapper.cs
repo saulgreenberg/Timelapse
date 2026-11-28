@@ -652,6 +652,11 @@ public class SQLiteWrapper
                         {
                             OnRetryEnd?.Invoke();
                         }
+                        if (exception is OutOfMemoryException)
+                        {
+                            // Let go of what was loaded so far, so there is memory for the dialog reporting it (Timelapse then shuts down)
+                            dataTable = new();
+                        }
                         ReportReadError("GetDataTableFromSelectAsync", SqlOperationResult.Fail(
                             $"SQL read failure in GetDataTableFromSelectAsync: {exception.Message}" +
                             (attempt > 0 ? $" (failed after {attempt} retry attempt(s), was retrying on {lastRetryReason})" : ""),

@@ -247,6 +247,7 @@ namespace Timelapse
                         UndoRefreshFolderData(step);
                         UndoFlashChangedFields(step);
                         StatusBar.SetMessage($"{(isUndo ? "Undid" : "Redid")}: {step.Name}");
+                        UndoNoticeIfStepFilesNotSelected(fileDatabase, step, isUndo);
                         break;
                     case UndoApplyResult.Changed:
                         history.Clear("The data was changed in another way after the edit was made");
@@ -382,6 +383,27 @@ namespace Timelapse
                 return;
             }
             FileShow(fileDatabase.FileTable.IndexOf(row));
+        }
+
+        // If none of the files whose fields or markers the step changed is in the current selection (e.g., other files were selected since),
+        // nothing visibly changes, so say so briefly beside the cursor. Otherwise the undo could seem to have done nothing.
+        // Not for steps that add or remove files (e.g., deleting files or their data), whose files may no longer exist.
+        private void UndoNoticeIfStepFilesNotSelected(FileDatabase fileDatabase, UndoStep step, bool isUndo)
+        {
+            if (step.RowChanges.Any(change => change.Table == DBTables.FileData))
+            {
+                return;
+            }
+            IEnumerable<long> ids = step.Changes.Select(change => change.Id)
+                .Concat(step.RowChanges.Where(change => change.Table == DBTables.Markers).Select(change => long.Parse(change.Key, CultureInfo.InvariantCulture)));
+            // Stop at the first file that is selected, as usually one is; count the files only when none is
+            if (!ids.Any() || ids.Any(id => fileDatabase.FileTable?.Find(id) != null))
+            {
+                return;
+            }
+            int count = ids.Distinct().Count();
+            string files = count == 1 ? "a file that isn't" : $"{count:N0} files that aren't";
+            ToastNotifier.ShowInformationByCursor($"{(isUndo ? "Undid" : "Redid")} '{step.Name}' for {files} in the current selection");
         }
 
         // Reload and redraw the markers of the file shown in the single-image view: after an undo or redo changed markers, and

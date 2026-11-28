@@ -375,6 +375,21 @@ namespace Timelapse.Controls
             catch { /* cancellation errors are acceptable */ }
         }
 
+        // Let go of the file table and its rows (e.g., before a new selection is loaded), keeping the layout and zoom level.
+        // The cells are given their files again when the grid is next refreshed.
+        public void ReleaseFileTable()
+        {
+            CancelUpdate();
+            FileTable = null;
+            foreach (ThumbnailInCell cell in pool)
+            {
+                cell.ImageRow = null;
+            }
+            // Its thumbnails are keyed by position in the file table, so they don't match the new one
+            bitmapCache.Clear();
+            cacheInsertionOrder.Clear();
+        }
+
         public void SelectInitialCellOnly()
         {
             selectedIndices.Clear();

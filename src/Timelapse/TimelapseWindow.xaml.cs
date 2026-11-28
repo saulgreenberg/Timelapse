@@ -262,6 +262,9 @@ namespace Timelapse
             DataGridSelectionsTimer.Tick += DataGridSelectionsTimer_Tick;
             DataGridSelectionsTimer.Interval = ThrottleValues.DataGridTimerInterval;
 
+            // Ignore input while files are selected
+            FilesSelectRegisterIgnoringInput();
+
             // Get the window and its size from its previous location
             // SAULXX: Note that this is actually redundant, as if AvalonLayout_TryLoad succeeds it will do it again.
             // Maybe integrate this call with that?
@@ -884,6 +887,11 @@ namespace Timelapse
         // Note that because multiple selections are enabled, we show the image of the row that received the mouse-up
         private void DataGrid_RowSelected(object sender, MouseButtonEventArgs e)
         {
+            // Only the mouse-down is ignored while files are selected (see IgnoreInputWhileSelectingFiles), so ignore its mouse-up too
+            if (IsSelectingFiles)
+            {
+                return;
+            }
             if (sender is DataGridRow row)
             {
                 FileNavigatorSlider_EnableOrDisableValueChangedCallback(false);

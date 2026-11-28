@@ -1967,6 +1967,16 @@ namespace Timelapse.Database
             onFileDataTableRowChanged = onRowChanged;
             FileTable.BindDataGrid(dataGrid, onRowChanged);
         }
+
+        // Let go of the file table bound to the data grid (e.g., before a new selection is loaded). BindToDataGrid binds it again.
+        public void UnbindDataGrid()
+        {
+            if (boundGrid != null)
+            {
+                boundGrid.ItemsSource = null;
+                boundGrid.DataContext = null;
+            }
+        }
         #endregion
 
         #region File retrieval and manipulation

@@ -28,6 +28,11 @@ namespace Timelapse
         // - regenerate the list of markers used by the markableCanvas
         private void MarkableCanvas_RaiseMarkerEvent(object sender, MarkerEventArgs e)
         {
+            // Markers are added on mouse-up, which isn't ignored while files are selected (see IgnoreInputWhileSelectingFiles)
+            if (IsSelectingFiles)
+            {
+                return;
+            }
             if (DataHandler.ImageCache.Current == null)
             {
                 // Shouldn't happen
@@ -70,7 +75,7 @@ namespace Timelapse
                         DataHandler.IsProgrammaticControlUpdate = false;
                         // Fire-and-forget: avoids blocking the UI thread on a database write while tagging
                         // (this event handler fires synchronously on every marker add/delete).
-                        counterWrite = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, newCounterData, $"Edit {counter.Label}");
+                        counterWrite = DataHandler.TrackEditWrite(DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, newCounterData, $"Edit {counter.Label}"));
                     }
                 }
 
@@ -181,7 +186,7 @@ namespace Timelapse
                 DataHandler.IsProgrammaticControlUpdate = true;
                 // Fire-and-forget: avoids blocking the UI thread on a database write while tagging
                 // (this event handler fires synchronously on every marker add/delete).
-                counterWrite = DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, counterContent, $"Edit {counter.Label}");
+                counterWrite = DataHandler.TrackEditWrite(DataHandler.FileDatabase.UpdateFileAsync(DataHandler.ImageCache.Current.ID, counter.DataLabel, counterContent, $"Edit {counter.Label}"));
                 counter.SetContentAndTooltip(counterContent);
                 DataHandler.IsProgrammaticControlUpdate = false;
 

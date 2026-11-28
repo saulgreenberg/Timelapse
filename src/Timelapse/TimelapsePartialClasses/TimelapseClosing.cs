@@ -113,7 +113,8 @@ namespace Timelapse
             // Removes the controls from the DataEntryPanel
             DataEntryControls.Reset();
 
-            if (DataHandler is { FileDatabase.CountAllCurrentlySelectedFiles: > 0 })
+            // While files are selected (e.g., closing during a long selection) there are no files in memory yet, but the image set's state is still saved
+            if (DataHandler is { FileDatabase.CountAllCurrentlySelectedFiles: > 0 } || (IsSelectingFiles && DataHandler?.FileDatabase != null))
             {
                 // save image set properties to the database
                 DataHandler.FileDatabase.FileSelectionEnum = FileSelectionEnum.All;
@@ -128,6 +129,10 @@ namespace Timelapse
                 if (DataHandler.ImageCache is { Current: not null })
                 {
                     DataHandler.FileDatabase.ImageSet.MostRecentFileID = DataHandler.ImageCache.Current.ID;
+                }
+                else if (IsSelectingFiles)
+                {
+                    DataHandler.FileDatabase.ImageSet.MostRecentFileID = selectingFileID;
                 }
 
                 // Saved in a form older versions of Timelapse can also restore (see ToJsonForSaving)

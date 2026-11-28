@@ -482,8 +482,20 @@ namespace Timelapse.Database
             // Async call allows busyindicator to run smoothly
             // System.Diagnostics.Debug.Print($"SelectFilesAsync Query: {Environment.NewLine}{query}");
             GlobalReferences.TimelapseState.IsNewSelection = true;
-            DataTable filesTable = await Database.GetDataTableFromSelectAsync(query);
-            FileTable = new(filesTable) { SelectQuery = query };
+            // Writes to the file table wait until the new one is in place, so none is made to the one being released
+            await _fileTableWriteSemaphore.WaitAsync();
+            try
+            {
+                // Release the current file table first, so a large one isn't held in memory while the new one is loaded.
+                // Its rows are left intact, so anything still holding one (e.g., an image being prefetched) can keep using it.
+                FileTable = null;
+                DataTable filesTable = await Database.GetDataTableFromSelectAsync(query);
+                FileTable = new(filesTable) { SelectQuery = query };
+            }
+            finally
+            {
+                _fileTableWriteSemaphore.Release();
+            }
         }
         #endregion
 

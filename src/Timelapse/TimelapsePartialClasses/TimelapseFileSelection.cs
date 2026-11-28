@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using Timelapse.Constant;
 using Timelapse.Controls;
 using Timelapse.Database;
@@ -43,6 +46,33 @@ namespace Timelapse
         #region FilesSelectAndShow: Full version
         private async Task<bool> FilesSelectAndShowAsync(long imageID, FileSelectionEnum selection)
         {
+            // One selection at a time: input is ignored while files are selected (see IgnoreInputWhileSelectingFiles),
+            // but just in case another selection is started meanwhile (e.g., from a menu opened with the keyboard), it is ignored too
+            if (IsSelectingFiles)
+            {
+                return false;
+            }
+            IsSelectingFiles = true;
+            selectingFileID = imageID;
+            try
+            {
+                return await FilesSelectAndShowCoreAsync(imageID, selection).ConfigureAwait(true);
+            }
+            catch
+            {
+                // Don't leave Timelapse looking busy, and ignoring the mouse, if the selection failed
+                BusyCancelIndicator.Reset(false);
+                Mouse.OverrideCursor = null;
+                throw;
+            }
+            finally
+            {
+                IsSelectingFiles = false;
+            }
+        }
+
+        private async Task<bool> FilesSelectAndShowCoreAsync(long imageID, FileSelectionEnum selection)
+        {
             // change selection
             // if the data grid is bound the file database automatically updates its contents on SelectFiles()
             if (DataHandler?.FileDatabase == null)
@@ -51,8 +81,11 @@ namespace Timelapse
                 return false;
             }
 
-            // The selection reads the database, so save any typing first
-            await DataHandler.CommitPendingTypedEditAsync();
+            // The selection reads the database, so save any typing first, and wait for any edits still being written
+            // (otherwise they could be made to the current selection after it is released, and be missing from the new one).
+            // Input is already ignored, so show that Timelapse is busy.
+            Mouse.OverrideCursor = Cursors.Wait;
+            await DataHandler.UndoWaitForPendingEditsAsync();
 
             // Set a string to indicate the current selection
             var status = selection switch
@@ -97,6 +130,7 @@ namespace Timelapse
                 // As we don't know how long it will take, we display an indeterminate progress bar
                 //BusyCancelIndicator.EnableForSelection(true);
                 //BusyCancelIndicator.Message = "Selecting files from the database. Please wait...";
+                FilesSelectReleaseCurrentSelection();
                 await DataHandler.FileDatabase.SelectFilesAsync(selection).ConfigureAwait(true);
                 //BusyCancelIndicator.EnableForSelection(false);
                 DataHandler.FileDatabase.BindToDataGrid();
@@ -197,7 +231,61 @@ namespace Timelapse
         }
         #endregion
 
+        #region Ignoring input while files are selected
+        // True while files are selected and shown, during which the current selection is released and the new one loaded
+        public bool IsSelectingFiles { get; private set; }
+
+        // The file to show once the files are selected; until then there is no current file (see FilesSelectReleaseCurrentSelection)
+        private long selectingFileID;
+
+        private static bool isIgnoringInputRegistered;
+
+        // Input is ignored while files are selected, as it would act on files that are being released.
+        // The busy indicator only covers the main window, so this also covers keyboard shortcuts and the floating windows
+        // (e.g., QuickPaste, or an undocked data entry panel or data table).
+        private static void FilesSelectRegisterIgnoringInput()
+        {
+            if (isIgnoringInputRegistered)
+            {
+                return;
+            }
+            isIgnoringInputRegistered = true;
+            EventManager.RegisterClassHandler(typeof(UIElement), Keyboard.PreviewKeyDownEvent, new KeyEventHandler(IgnoreInputWhileSelectingFiles));
+            EventManager.RegisterClassHandler(typeof(UIElement), TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler(IgnoreInputWhileSelectingFiles));
+            EventManager.RegisterClassHandler(typeof(UIElement), Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(IgnoreInputWhileSelectingFiles));
+            EventManager.RegisterClassHandler(typeof(UIElement), Mouse.PreviewMouseWheelEvent, new MouseWheelEventHandler(IgnoreInputWhileSelectingFiles));
+        }
+
+        private static void IgnoreInputWhileSelectingFiles(object sender, RoutedEventArgs e)
+        {
+            TimelapseWindow window = GlobalReferences.MainWindow;
+            // A dialog shown meanwhile (e.g., a message or an error) still works, as does the busy indicator (e.g., Cancel when selecting missing files)
+            if (window is not { IsSelectingFiles: true }
+                || ComponentDispatcher.IsThreadModal
+                || (e.OriginalSource is Visual source && window.BusyCancelIndicator.IsAncestorOf(source)))
+            {
+                return;
+            }
+            e.Handled = true;
+        }
+        #endregion
+
         #region Private Helpers
+        // Let go of the current selection before the new one is loaded, so that both aren't held in memory at once,
+        // which can run out of memory with very large selections. The file database lets go of its own file table as it loads the new one.
+        // Only references are dropped: the rows are left intact, so anything still holding one can keep using it.
+        private void FilesSelectReleaseCurrentSelection()
+        {
+            // Stop anything that would show another file meanwhile
+            FilePlayer_Stop();
+            timerFileNavigator.Stop();
+
+            DataHandler.FileDatabase.UnbindDataGrid();
+            MarkableCanvas.ThumbnailGridVirtualized.ReleaseFileTable();
+            // The file to show after the selection was already noted, and is always reloaded (see FileShowAsync's forceUpdate)
+            DataHandler.ImageCache.Reset();
+        }
+
         // Special case selection for missing files
         private async Task<bool> FilesSelectAndShowMissingAsync()
         {

@@ -1643,6 +1643,15 @@ namespace Timelapse.ControlsDataEntry
                 UpdateRowsAsync(target, datalabel, content).ContinueWith(OnEditWriteCompleted, TaskScheduler.Default)));
         }
 
+        // Count a write made elsewhere (e.g., a counter changed by adding a marker) as pending until it completes,
+        // so that undo and selecting files wait for it too (see UndoWaitForPendingEditsAsync)
+        public Task TrackEditWrite(Task write)
+        {
+            Interlocked.Increment(ref pendingEditWrites);
+            write.ContinueWith(OnEditWriteCompleted, TaskScheduler.Default);
+            return write;
+        }
+
         private void OnEditWriteCompleted(Task write)
         {
             Interlocked.Decrement(ref pendingEditWrites);
