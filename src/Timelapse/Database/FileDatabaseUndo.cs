@@ -522,6 +522,9 @@ namespace Timelapse.Database
                 return null;
             }
 
+            // Equal values share one string while the step is held (see UndoShareValue): e.g., a CSV import's many empty or repeated values
+            Dictionary<string, string> sharedValues = new(StringComparer.Ordinal);
+
             // The new value of each field, in the order written
             Dictionary<(long Id, string DataLabel), string> newValues = [];
             for (int i = 0; i < updates.Count; i++)
@@ -530,7 +533,7 @@ namespace Timelapse.Database
                 {
                     foreach (ColumnTuple column in updates[i].Columns)
                     {
-                        newValues[(id, column.Name)] = column.Value;
+                        newValues[(id, column.Name)] = UndoShareValue(sharedValues, column.Value);
                     }
                 }
             }
@@ -542,7 +545,7 @@ namespace Timelapse.Database
                 return null;
             }
 
-            Dictionary<(long Id, string DataLabel), string> oldValues = UndoReadValues(newValues.Keys);
+            Dictionary<(long Id, string DataLabel), string> oldValues = UndoReadValues(newValues.Keys, sharedValues);
             if (oldValues == null)
             {
                 UndoHistory.Clear($"The fields '{undo.Name}' changed could not be read, so it can't be undone");
@@ -573,7 +576,8 @@ namespace Timelapse.Database
         // The current values of the given fields, as stored, read for up to UndoIdsPerStatement files per query.
         // All the fields named are read for each file, which for most updates (the same fields in every file) is exactly what's needed.
         // Returns null if a query fails, as recording only some of an update's fields would make undoing it partial.
-        private Dictionary<(long Id, string DataLabel), string> UndoReadValues(IEnumerable<(long Id, string DataLabel)> cells)
+        // If sharedValues is given, equal values read share one string (see UndoShareValue), for values the undo history will hold.
+        private Dictionary<(long Id, string DataLabel), string> UndoReadValues(IEnumerable<(long Id, string DataLabel)> cells, Dictionary<string, string> sharedValues = null)
         {
             List<string> dataLabels = [];
             HashSet<long> idSet = [];
@@ -606,7 +610,7 @@ namespace Timelapse.Database
                     if (idSet.Contains(id))
                     {
                         found++;
-                        UndoAddRowValues(values, row, id, dataLabels);
+                        UndoAddRowValues(values, row, id, dataLabels, sharedValues);
                     }
                 }
                 // A failed read returns an empty (or no) table. The IDs come from the database or the file table, so a missing file also means
@@ -624,7 +628,7 @@ namespace Timelapse.Database
                 }
                 foreach (DataRow row in table.Rows)
                 {
-                    UndoAddRowValues(values, row, Convert.ToInt64(row[0]), dataLabels);
+                    UndoAddRowValues(values, row, Convert.ToInt64(row[0]), dataLabels, sharedValues);
                 }
             }
             return values;
@@ -639,12 +643,30 @@ namespace Timelapse.Database
             return table?.Rows.Count > 0 ? Convert.ToInt32(table.Rows[0][0]) : int.MaxValue;
         }
 
-        private static void UndoAddRowValues(Dictionary<(long Id, string DataLabel), string> values, DataRow row, long id, List<string> dataLabels)
+        private static void UndoAddRowValues(Dictionary<(long Id, string DataLabel), string> values, DataRow row, long id, List<string> dataLabels, Dictionary<string, string> sharedValues)
         {
             for (int i = 0; i < dataLabels.Count; i++)
             {
-                values[(id, dataLabels[i])] = row[i + 1] == DBNull.Value ? null : Convert.ToString(row[i + 1]);
+                string value = row[i + 1] == DBNull.Value ? null : Convert.ToString(row[i + 1]);
+                values[(id, dataLabels[i])] = sharedValues == null ? value : UndoShareValue(sharedValues, value);
             }
+        }
+
+        // The string already held for an equal value, or this one, which is then held for later equal values.
+        // Values read from the database, or set per file (e.g., by a CSV import), are each a separate string even when equal,
+        // which for a bulk step costs about 24–64 bytes per field on top of the field's 32 (see CellChange)
+        private static string UndoShareValue(Dictionary<string, string> sharedValues, string value)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+            if (sharedValues.TryGetValue(value, out string shared))
+            {
+                return shared;
+            }
+            sharedValues[value] = value;
+            return value;
         }
         #endregion
 
