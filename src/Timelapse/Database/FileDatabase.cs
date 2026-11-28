@@ -3772,8 +3772,10 @@ namespace Timelapse.Database
                             choices.ChoiceList.Add(string.Empty);
                         }
 
-                        firstNotSecond = [.. stFromJson.List.Except(choices.ChoiceList)];
-                        secondNotFirst = [.. choices.ChoiceList.Except(stFromJson.List)];
+                        // Only the non-empty items are compared: the saved list always starts with an empty item (see the CustomSelection constructor),
+                        // which the template's list only has if it includes an empty choice. Otherwise a selection on a field without one was never restored.
+                        firstNotSecond = [.. stFromJson.List.Where(item => item != string.Empty).Except(choices.ChoiceList)];
+                        secondNotFirst = [.. choices.ChoiceList.Where(item => item != string.Empty).Except(stFromJson.List)];
                         // We check:
                         // - for different lists
                         // - for an empty databaseValue when we shouldn't include an empty choice
