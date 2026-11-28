@@ -5074,8 +5074,17 @@ namespace Timelapse.Dialog
             if (Interlocked.CompareExchange(ref _shutdownDialogShown, 1, 0) != 0) return;
 
             bool isRead = failureKind == SqlFailureKindEnum.Read;
+            // Running out of memory (e.g., selecting a very large image set on a PC with little memory) is reported by the database code
+            // as a failed read or write, but has nothing to do with the database, so it gets its own explanation below
+            bool isOutOfMemory = false;
+            for (Exception e = sqlResult?.Exception; e != null; e = e.InnerException)
+            {
+                isOutOfMemory |= e is OutOfMemoryException || e is InsufficientMemoryException;
+            }
             string typeOfFile = isDDBfile.HasValue ? (isDDBfile.Value ? "data (.ddb) file" : "template (.tdb) file") : "database file";
-            string logMessage = $"TimelapseNeedsToShutDownAsSQLErrorDialog: Timelapse is shutting down due to a {(isRead ? "read" : "write")} error on the {typeOfFile}.";
+            string logMessage = isOutOfMemory
+                ? "TimelapseNeedsToShutDownAsSQLErrorDialog: Timelapse is shutting down as it ran out of memory."
+                : $"TimelapseNeedsToShutDownAsSQLErrorDialog: Timelapse is shutting down due to a {(isRead ? "read" : "write")} error on the {typeOfFile}.";
             if (!string.IsNullOrEmpty(filePath)) logMessage += $" File: '{filePath}'.";
             if (!string.IsNullOrEmpty(message)) logMessage += $" Context: {message}.";
             if (!string.IsNullOrEmpty(sqlResult?.ErrorMessage)) logMessage += $" DB error: {sqlResult.ErrorMessage}.";
@@ -5107,7 +5116,23 @@ namespace Timelapse.Dialog
                 Hint = $"If this happens frequently, workarounds and detailed explanation can be found at  [link:{Constant.ExternalLinks.TimelapseProblemsWritingDataFAQPage}|Timelapse Problems Writing Data FAQ page]."
 
             };
-            if (false == string.IsNullOrWhiteSpace(message))
+            if (isOutOfMemory)
+            {
+                dialog.DialogTitle = "Timelapse needs to shut down - Not enough memory.";
+                dialog.Problem = "Timelapse ran out of memory while working with your image set." +
+                                 (string.IsNullOrWhiteSpace(message) ? string.Empty : $"[br][b]Operation:[/b] {message}");
+                dialog.Reason = "Timelapse keeps the data of all the files in the current selection in memory. " +
+                                "With a very large image set, the computer may not have enough memory free, especially while files are being reselected, " +
+                                "which briefly needs extra memory.";
+                dialog.Result = "Timelapse will shut down, as the operation could not be completed." +
+                                "[br]Your data is not affected: running out of memory doesn't change your database.";
+                dialog.Solution = "[ni] [e]Close other programs[/e] to free memory, then restart Timelapse." +
+                                  "[ni] [e]Work with a smaller selection,[/e] e.g., one folder at a time ([e]Select > All files in a folder and its subfolders[/e]), rather than all files." +
+                                  "[ni] [e]Consider a computer with more memory[/e] for very large image sets." +
+                                  $"[ni] [e]If the problem persists,[/e] {emailSaulForHelp}.";
+                dialog.Hint = string.Empty;
+            }
+            else if (false == string.IsNullOrWhiteSpace(message))
             {
                 dialog.Solution += $" Include this information in the email: [e]{message}[/e]";
             }
