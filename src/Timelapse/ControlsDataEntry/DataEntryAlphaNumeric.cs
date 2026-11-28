@@ -85,10 +85,12 @@ namespace Timelapse.ControlsDataEntry
             }
         }
 
-        // Check final text - most will be ok, except for pasted Ctl-V text which could be anything
+        // Check final text - most will be ok, except for pasted Ctl-V text which could be anything.
+        // Only when the user types or pastes it (Create or Merge): text set in code (e.g., when a file is shown) is left as is,
+        // as blanking an invalid stored value would save that change just by showing the file
         private void ContentControl_TextChanged(object sender, TextChangedEventArgs args)
         {
-            if (processEvents)
+            if (processEvents && args.UndoAction is UndoAction.Create or UndoAction.Merge)
             {
                 processEvents = false;
                 if (sender is TextBox textBox)

@@ -268,8 +268,12 @@ namespace TimelapseWpf.Toolkit
 
       string searchText = Text?.TrimStart();
 
+      // The text is only trimmed or completed when the user types or pastes it (Create or Merge), not when it is set in code
+      // (e.g., when a file is shown), as that would change, and then save, the stored value just by showing it
+      bool isUserEdit = eventArgs.UndoAction is UndoAction.Create or UndoAction.Merge;
+
       // Update text if trimming occurred
-      if (!string.IsNullOrEmpty(Text) && searchText != Text)
+      if (isUserEdit && !string.IsNullOrEmpty(Text) && searchText != Text)
       {
         int cursorPosition = CaretIndex - (Text.Length - searchText.Length);
         if (cursorPosition < 0) cursorPosition = 0;
@@ -299,7 +303,7 @@ namespace TimelapseWpf.Toolkit
         // Popup mode: filter and show dropdown
         FilterSuggestions(searchText);
       }
-      else
+      else if (isUserEdit)
       {
         // Inline mode: complete text with selection
         PerformInlineCompletion(eventArgs);

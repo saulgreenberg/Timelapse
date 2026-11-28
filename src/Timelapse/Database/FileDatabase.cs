@@ -1503,8 +1503,9 @@ namespace Timelapse.Database
             Dictionary<string, string> distinctValues = [];
             foreach (ImageRow row in FileTable)
             {
+                // An empty (NULL) value is read as null
                 string value = row.GetValueDatabaseString(dataLabel);
-                if (value.Length < minimumNumberOfRequiredCharacters)
+                if (value == null || value.Length < minimumNumberOfRequiredCharacters)
                 {
                     continue;
                 }

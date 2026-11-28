@@ -145,12 +145,13 @@ namespace Timelapse.DataTables
         // Given a control and its data label, get its value as a string to display to the user in the UI
         // This requires DateTime to be transformed
         // Note that converting the various other Date control values are handled by its SetContentAndTooltip method
+        // An empty (NULL) value is returned as an empty string, as null would show the ellipsis that means the selected files' values differ
         public string GetValueDisplayString(string dataLabel)
         {
             return dataLabel switch
             {
                 DatabaseColumn.DateTime => DateTimeAsDisplayable,
-                _ => Row.GetStringField(dataLabel)
+                _ => Row.GetStringField(dataLabel) ?? string.Empty
             };
         }
         #endregion

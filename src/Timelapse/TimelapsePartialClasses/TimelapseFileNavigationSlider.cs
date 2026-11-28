@@ -93,13 +93,11 @@ namespace Timelapse
         #region Private Methods - Enable, Disable, Reset
         private void FileNavigatorSlider_EnableOrDisableValueChangedCallback(bool enableCallback)
         {
+            // Always remove it first, so enabling it again (e.g., on each reset) doesn't add a second copy
+            FileNavigatorSlider.ValueChanged -= FileNavigatorSlider_ValueChanged;
             if (enableCallback)
             {
                 FileNavigatorSlider.ValueChanged += FileNavigatorSlider_ValueChanged;
-            }
-            else
-            {
-                FileNavigatorSlider.ValueChanged -= FileNavigatorSlider_ValueChanged;
             }
         }
 
