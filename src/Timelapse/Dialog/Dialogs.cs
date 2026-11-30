@@ -5112,7 +5112,8 @@ namespace Timelapse.Dialog
             bool isOutOfMemory = false;
             for (Exception e = sqlResult?.Exception; e != null; e = e.InnerException)
             {
-                isOutOfMemory |= e is OutOfMemoryException || e is InsufficientMemoryException;
+                // This includes InsufficientMemoryException, which derives from OutOfMemoryException
+                isOutOfMemory |= e is OutOfMemoryException;
             }
             string typeOfFile = isDDBfile.HasValue ? (isDDBfile.Value ? "data (.ddb) file" : "template (.tdb) file") : "database file";
             string logMessage = isOutOfMemory

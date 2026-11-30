@@ -21,7 +21,7 @@
         <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
             <Run Text="When you select the file" FontWeight="Bold"/>
             <LineBreak/>
-            Each of its definitions becomes a row in the taxonomic definition list, with its fields filled in.
+            Each of its definitions becomes a row in the taxon list, with its fields filled in.
             Common names become English vernacular names, and qualifiers such as sp. and indet. are removed from scientific names.
         </TextBlock>
         <StackPanel Name="ExistingDefinitionsPanel" Visibility="Collapsed" Margin="0,0,0,10">

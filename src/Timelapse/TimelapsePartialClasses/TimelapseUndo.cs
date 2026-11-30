@@ -394,10 +394,11 @@ namespace Timelapse
             {
                 return;
             }
-            IEnumerable<long> ids = step.Changes.Select(change => change.Id)
-                .Concat(step.RowChanges.Where(change => change.Table == DBTables.Markers).Select(change => long.Parse(change.Key, CultureInfo.InvariantCulture)));
+            // Listed once, as parsing the marker keys each time the ids are checked and counted would repeat that work
+            List<long> ids = [.. step.Changes.Select(change => change.Id)
+                .Concat(step.RowChanges.Where(change => change.Table == DBTables.Markers).Select(change => long.Parse(change.Key, CultureInfo.InvariantCulture)))];
             // Stop at the first file that is selected, as usually one is; count the files only when none is
-            if (!ids.Any() || ids.Any(id => fileDatabase.FileTable?.Find(id) != null))
+            if (ids.Count == 0 || ids.Any(id => fileDatabase.FileTable?.Find(id) != null))
             {
                 return;
             }
@@ -654,10 +655,7 @@ namespace Timelapse
         // so setting a field to its value doesn't save it again: saving a folder field stops when the value is already the one held.
         private void UndoRefreshFolderData(UndoStep step)
         {
-            if (MetadataDataHandler != null)
-            {
-                MetadataDataHandler.IsProgrammaticControlUpdate = true;
-            }
+            MetadataDataHandler?.IsProgrammaticControlUpdate = true;
             try
             {
                 // Each folder level's panel shows its folder's data afresh: its fields' values, or the button to create it if it was removed
@@ -668,10 +666,7 @@ namespace Timelapse
             }
             finally
             {
-                if (MetadataDataHandler != null)
-                {
-                    MetadataDataHandler.IsProgrammaticControlUpdate = false;
-                }
+                MetadataDataHandler?.IsProgrammaticControlUpdate = false;
             }
         }
 
