@@ -330,7 +330,7 @@ namespace Timelapse.Dialog
             if (DataPackageRow() == null)
             {
                 RBTaxonomicFromScientificNames.IsEnabled = false;
-                RBTaxonomicFromSpeciesList.IsEnabled = false;
+                RBTaxonomicFromTaxonList.IsEnabled = false;
                 reasons.Add("The data package hasn't been created yet, so taxonomic information can't be imported into it. Open the DataPackage tab in the folder metadata to create it, then return here.");
             }
             else if (ScientificNamesInMenu().Count == 0)
@@ -354,7 +354,7 @@ namespace Timelapse.Dialog
         // The names in the Scientific Name field's menu, without the qualifier some have, e.g., Ursus sp.
         private List<string> ScientificNamesInMenu()
         {
-            return [.. CamtrapDPGbifImport.ScientificNameMenuItems(fileDatabase).Select(GbifSpeciesLookup.WithoutQualifier)];
+            return [.. CamtrapDPGbifImport.ScientificNameMenuItems(fileDatabase).Select(GbifTaxonLookup.WithoutQualifier)];
         }
 
         // The definitions already in the data package, or null if they can't be read
@@ -392,33 +392,33 @@ namespace Timelapse.Dialog
                 Dialogs.CamtrapDPTaxonomicListUnreadableDialog(this);
                 return false;
             }
-            return RBTaxonomicFromSpeciesList.IsChecked == true
-                ? ImportFromSpeciesList(existing)
+            return RBTaxonomicFromTaxonList.IsChecked == true
+                ? ImportFromTaxonList(existing)
                 : await ImportFromGbifAsync(existing);
         }
 
-        // The species list dialog asks for the file and checks it, and offers to replace the existing definitions
-        private bool ImportFromSpeciesList(List<taxonomic> existing)
+        // The taxon list dialog asks for the file and checks it, and offers to replace the existing definitions
+        private bool ImportFromTaxonList(List<taxonomic> existing)
         {
-            CamtrapDPPopulateFromSpeciesList populateDialog = new(this, existing.Count);
+            CamtrapDPPopulateFromTaxonList populateDialog = new(this, existing.Count);
             if (true != populateDialog.ShowDialog())
             {
                 return false;
             }
 
             List<taxonomic> kept = populateDialog.ReplaceExistingDefinitions ? [] : existing;
-            taxonomicListToSave = CamtrapDPSpeciesList.Merged(kept, populateDialog.SpeciesList.Definitions, out int skippedCount);
+            taxonomicListToSave = CamtrapDPTaxonList.Merged(kept, populateDialog.TaxonList.Definitions, out int skippedCount);
             int addedCount = taxonomicListToSave.Count - kept.Count;
-            List<string> notes = populateDialog.SpeciesList.Notes;
+            List<string> notes = populateDialog.TaxonList.Notes;
             if (skippedCount > 0)
             {
                 notes.Add($"{skippedCount} definition(s) were left out, as their name was already in the list.");
             }
             if (notes.Count > 0)
             {
-                Dialogs.CamtrapDPSpeciesListNotesDialog(this, addedCount, notes);
+                Dialogs.CamtrapDPTaxonListNotesDialog(this, addedCount, notes);
             }
-            taxonomicFeedback = $"{addedCount} taxonomic definition(s) from the species list were added to the data package.";
+            taxonomicFeedback = $"{addedCount} taxonomic definition(s) from the taxon list were added to the data package.";
             return true;
         }
 
@@ -426,8 +426,7 @@ namespace Timelapse.Dialog
         private async Task<bool> ImportFromGbifAsync(List<taxonomic> existing)
         {
             List<string> menuItems = CamtrapDPGbifImport.ItemsNotInList(CamtrapDPGbifImport.ScientificNameMenuItems(fileDatabase), existing);
-            List<taxonomic> found;
-            List<string> notFound;
+            (List<taxonomic> Found, List<string> NotFound)? lookup;
             TokenReset();
             BusyCancelIndicator.IsBusy = true;
             StartDoneButton.IsEnabled = false;
@@ -435,7 +434,7 @@ namespace Timelapse.Dialog
             WindowCloseButtonIsEnabled(false);
             try
             {
-                (found, notFound) = await CamtrapDPGbifImport.LookupAsync(this, menuItems, Token, Progress, isBusy => BusyCancelIndicator.IsBusy = isBusy);
+                lookup = await CamtrapDPGbifImport.LookupAsync(this, menuItems, Token, Progress, isBusy => BusyCancelIndicator.IsBusy = isBusy);
             }
             catch (OperationCanceledException) when (Token.IsCancellationRequested)
             {
@@ -444,7 +443,7 @@ namespace Timelapse.Dialog
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
                 BusyCancelIndicator.IsBusy = false;
-                Dialogs.EditorSpeciesListGbifNotAvailableDialog(this, ex.Message);
+                Dialogs.EditorTaxonListGbifNotAvailableDialog(this, ex.Message);
                 return false;
             }
             finally
@@ -454,9 +453,15 @@ namespace Timelapse.Dialog
                 CancelButton.IsEnabled = true;
                 WindowCloseButtonIsEnabled(true);
             }
+            if (lookup is not { } results)
+            {
+                // The user cancelled the remaining lookups, so nothing is added
+                return false;
+            }
+            (List<taxonomic> found, List<string> notFound) = results;
 
             // A name GBIF matched to a taxon already in the list, e.g., a synonym, is also already there
-            taxonomicListToSave = CamtrapDPSpeciesList.Merged(existing, found, out int matchedExistingCount);
+            taxonomicListToSave = CamtrapDPTaxonList.Merged(existing, found, out int matchedExistingCount);
             int addedCount = taxonomicListToSave.Count - existing.Count;
             int alreadyThereCount = ScientificNamesInMenu().Count - menuItems.Count + matchedExistingCount;
             taxonomicFeedback = $"{addedCount} taxonomic definition(s) from GBIF were added to the data package."

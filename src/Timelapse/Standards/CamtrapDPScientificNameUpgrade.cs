@@ -122,7 +122,7 @@ namespace Timelapse.Standards
                 await checksAllowed.WaitAsync();
                 try
                 {
-                    return await GbifSpeciesLookup.FindExactNameAsync(GbifSpeciesLookup.WithoutQualifier(name), null, null, null) != null;
+                    return await GbifTaxonLookup.FindExactNameAsync(GbifTaxonLookup.WithoutQualifier(name), null, null, null) != null;
                 }
                 finally
                 {

@@ -109,8 +109,8 @@
 
                 <Separator />
 
-                <!-- Species list -->
-                <MenuItem Name="MenuFileEditSpeciesList" Header="_Edit a species list&#x2026;" Click="MenuFileEditSpeciesList_Click" ToolTip="Create or edit a list of taxonomic definitions of species, which you can import from and export to a json file"/>
+                <!-- Taxon list -->
+                <MenuItem Name="MenuFileOpenTaxonEditor" Header="_Open taxon editor&#x2026;" Click="MenuFileOpenTaxonEditor_Click" ToolTip="Create or edit a list of taxonomic definitions (e.g., species, genera, families), which you can import from and export to a json file"/>
 
                 <Separator />
 

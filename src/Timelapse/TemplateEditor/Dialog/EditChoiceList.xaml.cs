@@ -146,38 +146,38 @@ namespace TimelapseTemplateEditor.Dialog
             DialogResult = false;
         }
 
-        // Fill in the choice menu with the names in a species list chosen by the user
-        private void PopulateFromSpeciesListButton_Click(object sender, RoutedEventArgs e)
+        // Fill in the choice menu with the names in a taxon list chosen by the user
+        private void PopulateFromTaxonListButton_Click(object sender, RoutedEventArgs e)
         {
             if (Dialogs.TryGetFileFromUserUsingOpenFileDialog(
-                    "Select a species list (json)",
+                    "Select a taxon list (json)",
                     string.Empty,
                     "Json files (*.json)|*.json",
                     File.JsonFileExtension,
                     out string filePath,
                     this))
             {
-                PopulateFromSpeciesListFile(filePath);
+                PopulateFromTaxonListFile(filePath);
             }
         }
 
-        private void PopulateFromSpeciesListFile(string filePath)
+        private void PopulateFromTaxonListFile(string filePath)
         {
-            List<taxonomic> definitions = RecognitionFileTaxonomy.ReadSpeciesList(filePath);
+            List<taxonomic> definitions = RecognitionFileTaxonomy.ReadTaxonList(filePath);
             if (definitions == null)
             {
-                Dialogs.EditorNotASpeciesListDialog(this, filePath);
+                Dialogs.EditorNotATaxonListDialog(this, filePath);
                 return;
             }
 
-            SelectSpeciesListFormat selectFormat = new(this, definitions);
+            SelectTaxonListFormat selectFormat = new(this, definitions);
             if (true != selectFormat.ShowDialog())
             {
                 return;
             }
 
             bool clearFirst = string.IsNullOrWhiteSpace(TextBoxChoiceList.Text) || true == Dialogs.EditorClearChoiceListFirstDialog(this);
-            TextBoxChoiceList.Text = TextWithItems(clearFirst ? string.Empty : TextBoxChoiceList.Text, SelectSpeciesListFormat.ChoiceItems(definitions, selectFormat.Format));
+            TextBoxChoiceList.Text = TextWithItems(clearFirst ? string.Empty : TextBoxChoiceList.Text, SelectTaxonListFormat.ChoiceItems(definitions, selectFormat.Format));
         }
 
         // The text's lines and the items in alphabetic order, each on its own line and only once

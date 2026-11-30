@@ -27,8 +27,36 @@
                 <StackPanel Margin="10" HorizontalAlignment="Left">
                     <TextBlock Name="SelectFileMessage" TextWrapping="Wrap" Margin="0,0,0,15"/>
                     <Button Content="Select the file" Padding="10,5" HorizontalAlignment="Left" Click="SelectFile_OnClick"
-                            ToolTip="Select a recognition file (json), a Timelapse database (ddb), or a previously saved species list (json)."/>
+                            ToolTip="Select a recognition file (json), a Timelapse database (ddb), or a previously saved taxon list (json)."/>
                 </StackPanel>
+            </toolkit:WizardPage>
+
+            <!-- If the file is a database: Whether to import from its recognition categories or one of its Choice data fields.
+                 Sources the database doesn't have are greyed out. Its Import button then moves on to any of the pages below that are needed. -->
+            <toolkit:WizardPage x:Name="PageSelectSource"
+                                PageType="Interior"
+                                Title="Import from recognitions or a Choice data field?"
+                                CanSelectNextPage="False"
+                                CanFinish="False"
+                                NextButtonVisibility="Collapsed"
+                                FinishButtonVisibility="Collapsed"
+                                Background="White" HeaderBackground="WhiteSmoke">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="10">
+                        <TextBlock Name="SelectSourceMessage" TextWrapping="Wrap" Margin="0,0,0,15"/>
+                        <RadioButton Name="SourceRecognitions" Content="Recognition categories" FontWeight="Bold" Checked="Source_OnChecked"
+                                     ToolTipService.ShowOnDisabled="True"/>
+                        <TextBlock Name="SourceRecognitionsMessage" TextWrapping="Wrap" Margin="20,3,0,15"/>
+                        <RadioButton Name="SourceChoiceField" Content="A Choice data field" FontWeight="Bold" Checked="Source_OnChecked"
+                                     ToolTipService.ShowOnDisabled="True"/>
+                        <TextBlock Name="SourceChoiceFieldMessage" TextWrapping="Wrap" Margin="20,3,0,5"/>
+                        <ComboBox Name="ChoiceFieldsComboBox" Margin="20,0,0,5" MinWidth="300" HorizontalAlignment="Left"
+                                  SelectionChanged="ChoiceFieldsComboBox_OnSelectionChanged"/>
+                        <TextBlock Name="ChoiceFieldEntriesMessage" TextWrapping="Wrap" Margin="20,0,0,15"/>
+                        <Button Name="ImportFromSource" Content="Import" Padding="10,5" HorizontalAlignment="Left" Click="ImportFromSource_OnClick"
+                                ToolTipService.ShowOnDisabled="True"/>
+                    </StackPanel>
+                </ScrollViewer>
             </toolkit:WizardPage>
 
             <!-- If the list has definitions: Whether to add to or replace the list. Its buttons depend on the selection, and are set in the code. -->

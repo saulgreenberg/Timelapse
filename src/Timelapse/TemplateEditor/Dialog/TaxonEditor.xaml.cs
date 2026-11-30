@@ -5,13 +5,18 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Timelapse.Dialog;
+using Timelapse.Enums;
 using Timelapse.Standards;
 using Timelapse.Util;
+using TimelapseTemplateEditor.EditorCode;
 using ConstantFile = Timelapse.Constant.File;
 using File = System.IO.File;
 using TextBox = System.Windows.Controls.TextBox;
@@ -21,9 +26,9 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace TimelapseTemplateEditor.Dialog
 {
     /// <summary>
-    /// Edit a species list (a list of taxonomic definitions), which can be imported from and saved to a json file.
+    /// The taxon editor: edit a taxon list (a list of taxonomic definitions), which can be imported from and saved to a json file.
     /// </summary>
-    public partial class EditSpeciesList
+    public partial class TaxonEditor
     {
         #region Properties and Variables: JsonTaxonomicList, TaxonomicList, and Fields
         // The json list will eventally contain a serialized taxonomic object
@@ -112,21 +117,24 @@ namespace TimelapseTemplateEditor.Dialog
         private string savedContents;
 
         // The file last saved to since Timelapse started, which is what the next save initially suggests
-        private const string DefaultFileName = "species_list.json";
+        private const string DefaultFileName = "taxon_list.json";
         private static string lastSavedFilePath;
         #endregion 
 
         #region Constructor / Loaded
-        public EditSpeciesList(Window owner, string jsonTaxonomicList) : base(owner)
+        public TaxonEditor(Window owner, string jsonTaxonomicList) : base(owner)
         {
             InitializeComponent();
             DataContext = this;
             JsonTaxonomicList = jsonTaxonomicList;
         }
 
-        private void EditSpeciesList_OnLoaded(object sender, RoutedEventArgs e)
+        private void TaxonEditor_OnLoaded(object sender, RoutedEventArgs e)
         {
             InitializeGbifLookups(BusyCancelIndicator);
+            // The owner was only needed to position this window over the template editor (done in the base class's Loaded).
+            // Without it, this is an independent window, e.g., the template editor can be brought in front of it.
+            Owner = null;
             DataContext = this;
             if (string.IsNullOrWhiteSpace(JsonTaxonomicList))
             {
@@ -141,7 +149,8 @@ namespace TimelapseTemplateEditor.Dialog
             catch (Exception)
             {
                 // Maybe show an error dialog?
-                DialogResult = false;
+                Dispatcher.BeginInvoke(Close);
+                return;
             }
             savedContents = ListContents();
             sortColumn = dataGrid.Columns[0];
@@ -156,6 +165,49 @@ namespace TimelapseTemplateEditor.Dialog
                 dataGrid.SelectedIndex = 0;
                 dataGridSelectedRow = dataGrid.SelectedIndex;
             }
+            // The rows have to be shown before their height is known
+            Dispatcher.BeginInvoke(SetMinimumListHeight, DispatcherPriority.ContextIdle);
+        }
+
+        // The list is always tall enough to show at least this many rows, and the window can't be made too short for that
+        private const int MinimumVisibleRows = 4;
+
+        private void SetMinimumListHeight()
+        {
+            DataGridRow firstRow = dataGrid.ItemContainerGenerator.ContainerFromIndex(0) as DataGridRow;
+            double rowHeight = firstRow?.ActualHeight > 0 ? firstRow.ActualHeight : Math.Ceiling(dataGrid.FontSize * dataGrid.FontFamily.LineSpacing) + 4;
+            double headerHeight = FindVisualChild<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(dataGrid)?.ActualHeight ?? rowHeight;
+            // Room for the horizontal scroll bar, which appears when the columns are wider than the list
+            dataGrid.MinHeight = headerHeight + MinimumVisibleRows * rowHeight + SystemParameters.HorizontalScrollBarHeight
+                                 + dataGrid.BorderThickness.Top + dataGrid.BorderThickness.Bottom + 2;
+
+            // Everything else in the window keeps its height, so the window's minimum is what it would be with the list at its minimum
+            MinHeight = ActualHeight - dataGrid.ActualHeight + dataGrid.MinHeight;
+        }
+
+        private static T FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+                if (child is T found)
+                {
+                    return found;
+                }
+                T descendant = FindVisualChild<T>(child);
+                if (descendant != null)
+                {
+                    return descendant;
+                }
+            }
+            return null;
+        }
+
+        // Bring the definition's row into view, once the list has been laid out after any change to it
+        private void ScrollIntoView(taxonomic item)
+        {
+            dataGrid.UpdateLayout();
+            dataGrid.ScrollIntoView(item);
         }
         #endregion
 
@@ -199,13 +251,20 @@ namespace TimelapseTemplateEditor.Dialog
             SetFocus = true;
         }
 
-        // Sort the list by the sort column. Empty values are always last.
+        // Sort the list by the sort column
         private void SortTaxonomicList()
         {
-            IOrderedEnumerable<taxonomic> emptyValuesLast = TaxonomicList.OrderBy(item => string.IsNullOrWhiteSpace(SortValue(item)) ? 1 : 0);
-            TaxonomicList = new(sortDirection == ListSortDirection.Ascending
+            TaxonomicList = new(Sorted(TaxonomicList, sortDirection));
+        }
+
+        // The definitions sorted by the column whose header shows the sort direction, or by common name if none does.
+        // Empty values are always last.
+        private IEnumerable<taxonomic> Sorted(IEnumerable<taxonomic> definitions, ListSortDirection direction)
+        {
+            IOrderedEnumerable<taxonomic> emptyValuesLast = definitions.OrderBy(item => string.IsNullOrWhiteSpace(SortValue(item)) ? 1 : 0);
+            return direction == ListSortDirection.Ascending
                 ? emptyValuesLast.ThenBy(SortValue, StringComparer.CurrentCultureIgnoreCase)
-                : emptyValuesLast.ThenByDescending(SortValue, StringComparer.CurrentCultureIgnoreCase));
+                : emptyValuesLast.ThenByDescending(SortValue, StringComparer.CurrentCultureIgnoreCase);
         }
 
         private string SortValue(taxonomic item)
@@ -221,7 +280,7 @@ namespace TimelapseTemplateEditor.Dialog
                 nameof(taxonomic.order) => item.order,
                 nameof(taxonomic.family) => item.family,
                 nameof(taxonomic.genus) => item.genus,
-                "Species" => SpeciesNameConverter.SpeciesName(item),
+                "Species" => TaxonNameConverter.SpeciesName(item),
                 _ => GetCommonName(item)
             };
         }
@@ -249,6 +308,7 @@ namespace TimelapseTemplateEditor.Dialog
                 return;
             }
             dataGridSelectedRow = dataGrid.SelectedIndex;
+            RememberSelectedDefinition(dataGrid.SelectedIndex >= 0 && dataGrid.SelectedIndex < TaxonomicList.Count ? TaxonomicList[dataGrid.SelectedIndex] : null);
             EditGrid.IsEnabled = dataGrid.Items.Count > 0;
             DontUpdate = true;
             if (dataGrid.SelectedIndex >= 0 && dataGrid.SelectedIndex < TaxonomicList.Count)
@@ -296,7 +356,25 @@ namespace TimelapseTemplateEditor.Dialog
             dataGridSelectedRow = dataGrid.SelectedIndex;
             EditGrid.IsEnabled = dataGrid.Items.Count > 0;
             UpdateBottomButtons();
+            ScrollIntoView(TaxonomicList[^1]);
             DataFieldCommonName.Focus();
+        }
+
+        // Select a blank definition, adding one if there isn't one already, and return it.
+        // After a lookup, this keeps the next name the user types from going into the definition just looked up.
+        private taxonomic SelectBlankDefinition()
+        {
+            int blankIndex = TaxonomicList.ToList().FindIndex(definition => false == RecognitionFileTaxonomy.HasContent(definition));
+            if (blankIndex < 0)
+            {
+                NewRow_OnClick(null, null);
+                return TaxonomicList[^1];
+            }
+            dataGrid.SelectedIndex = blankIndex;
+            dataGridSelectedRow = blankIndex;
+            ScrollIntoView(TaxonomicList[blankIndex]);
+            DataFieldCommonName.Focus();
+            return TaxonomicList[blankIndex];
         }
 
         private void DeleteRow_OnClick(object sender, RoutedEventArgs e)
@@ -334,8 +412,8 @@ namespace TimelapseTemplateEditor.Dialog
         private void SaveToFile_OnClick(object sender, RoutedEventArgs e)
         {
             if (false == Dialogs.TryGetFileFromUserUsingSaveFileDialog(
-                    "Save the species list to a json file",
-                    lastSavedFilePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), DefaultFileName),
+                    "Save the taxon list to a json file",
+                    lastSavedFilePath ?? Path.Combine(DefaultSaveFolder(), DefaultFileName),
                     JsonFileFilter,
                     ConstantFile.JsonFileExtension,
                     out string filePath,
@@ -354,20 +432,40 @@ namespace TimelapseTemplateEditor.Dialog
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Dialogs.EditorSpeciesListCouldNotSaveDialog(this, filePath, ex.Message);
+                Dialogs.EditorTaxonListCouldNotSaveDialog(this, filePath, ex.Message);
             }
+        }
+
+        // Until the user saves a file in this session, saves start in the open template's folder, or in Documents if no template is open
+        private static string DefaultSaveFolder()
+        {
+            string templateFolder = Path.GetDirectoryName(Globals.TemplateDatabase?.FilePath ?? string.Empty);
+            return false == string.IsNullOrEmpty(templateFolder) && Directory.Exists(templateFolder)
+                ? templateFolder
+                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         }
 
         // There is something to save if the list has definitions, or if all of them were removed since it was last saved.
         // The exit button's label says what exiting means for the user's changes.
         private void UpdateBottomButtons()
         {
+            UpdateNewRowButton();
             SaveToFile.IsEnabled = HasUnsavedChanges() || TaxonomicListForSaving().Count > 0;
             ExitButton.Content = HasChangesToLose()
                 ? "Exit without saving changes"
                 : TaxonomicListForSaving().Count > 0
                     ? "Exit (all changes saved)"
                     : "Exit";
+        }
+
+        // A new definition is only needed if there isn't an empty one already, which the user can select and fill in instead
+        private void UpdateNewRowButton()
+        {
+            bool hasEmptyDefinition = TaxonomicList?.Any(definition => false == RecognitionFileTaxonomy.HasContent(definition)) == true;
+            NewRow.IsEnabled = false == hasEmptyDefinition;
+            NewRow.ToolTip = hasEmptyDefinition
+                ? "The list already has an empty definition, which you can select and fill in."
+                : "Add an empty definition to the list, which you can then fill in.";
         }
 
         private bool HasUnsavedChanges()
@@ -385,7 +483,7 @@ namespace TimelapseTemplateEditor.Dialog
         protected override void OnClosing(CancelEventArgs e)
         {
             base.OnClosing(e);
-            if (false == e.Cancel && HasChangesToLose() && true != Dialogs.EditorSpeciesListUnsavedChangesDialog(this))
+            if (false == e.Cancel && HasChangesToLose() && true != Dialogs.EditorTaxonListUnsavedChangesDialog(this))
             {
                 e.Cancel = true;
             }
@@ -395,100 +493,105 @@ namespace TimelapseTemplateEditor.Dialog
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            if (dataGrid.SelectedIndex < 0 || dataGrid.SelectedIndex >= TaxonomicList.Count)
-            {
-                return;
-            }
-            taxonomic item = TaxonomicList[dataGrid.SelectedIndex];
-            string scientificName = GbifSpeciesLookup.WithoutQualifier(DataFieldScientificName.Text.Trim());
-
-            GbifSpeciesMatch match = await ResolveGbifMatchAsync(scientificName, token => GbifSpeciesLookup.LookupAsync(scientificName, token));
-            if (match == null)
-            {
-                return;
-            }
-
-            ReplaceFieldsWithGbifMatch(item, match, match.CommonName);
+            string scientificName = GbifTaxonLookup.WithoutQualifier(DataFieldScientificName.Text.Trim());
+            await FillFieldsFromGbifAsync(scientificName, nameof(taxonomic.scientificName), "scientific name",
+                token => GbifTaxonLookup.LookupAsync(scientificName, token),
+                match => match.CommonName);
         }
 
         // Fill in the selected definition's fields from GBIF, using its common name, which is kept as entered
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifCommonNameLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            if (dataGrid.SelectedIndex < 0 || dataGrid.SelectedIndex >= TaxonomicList.Count)
-            {
-                return;
-            }
-            taxonomic item = TaxonomicList[dataGrid.SelectedIndex];
             string commonName = DataFieldCommonName.Text.Trim();
-
-            GbifSpeciesMatch match = await ResolveGbifMatchAsync(commonName, token => GbifSpeciesLookup.LookupByCommonNameAsync(commonName, token));
-            if (match == null)
-            {
-                return;
-            }
-
-            ReplaceFieldsWithGbifMatch(item, match, commonName);
+            await FillFieldsFromGbifAsync(commonName, nameof(taxonomic.vernacularNames), "common name",
+                token => GbifTaxonLookup.LookupByCommonNameAsync(commonName, token),
+                _ => commonName);
         }
 
         // Fill in the selected definition's fields from GBIF, using its genus
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifGenusLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldGenus.Text.Trim(), GbifSpeciesLookup.GenusRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldGenus.Text.Trim(), GbifTaxonLookup.GenusRank, nameof(taxonomic.genus));
         }
 
         // Fill in the selected definition's fields from GBIF, using its family
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifFamilyLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldFamily.Text.Trim(), GbifSpeciesLookup.FamilyRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldFamily.Text.Trim(), GbifTaxonLookup.FamilyRank, nameof(taxonomic.family));
         }
 
         // Fill in the selected definition's fields from GBIF, using its kingdom
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifKingdomLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldKingdom.Text.Trim(), GbifSpeciesLookup.KingdomRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldKingdom.Text.Trim(), GbifTaxonLookup.KingdomRank, nameof(taxonomic.kingdom));
         }
 
         // Fill in the selected definition's fields from GBIF, using its phylum
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifPhylumLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldPhylum.Text.Trim(), GbifSpeciesLookup.PhylumRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldPhylum.Text.Trim(), GbifTaxonLookup.PhylumRank, nameof(taxonomic.phylum));
         }
 
         // Fill in the selected definition's fields from GBIF, using its class
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifClassLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldClass.Text.Trim(), GbifSpeciesLookup.ClassRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldClass.Text.Trim(), GbifTaxonLookup.ClassRank, nameof(taxonomic.class_));
         }
 
         // Fill in the selected definition's fields from GBIF, using its order
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifOrderLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldOrder.Text.Trim(), GbifSpeciesLookup.OrderRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldOrder.Text.Trim(), GbifTaxonLookup.OrderRank, nameof(taxonomic.order));
         }
 
-        private async Task FillFieldsFromGbifAtRankAsync(string name, string rank)
+        // GBIF may not list a common name, in which case use the taxon's name
+        private Task FillFieldsFromGbifAtRankAsync(string name, string rank, string lookupField)
+        {
+            return FillFieldsFromGbifAsync(name, lookupField, rank.ToLowerInvariant(),
+                token => GbifTaxonLookup.LookupAtRankAsync(name, rank, token),
+                match => match.CommonName ?? QualifiedIfRequested(match.ScientificName, match.TaxonRank));
+        }
+
+        // Put GBIF's match in the selected definition or, if the user chooses that when it has other information, in a new definition.
+        // The user is asked before the lookup, so a new definition is only created if there is a match to put in it.
+        private async Task FillFieldsFromGbifAsync(string name, string lookupField, string fieldLabel,
+            Func<CancellationToken, Task<GbifLookupResult>> lookup, Func<GbifSpeciesMatch, string> commonNameOfMatch)
         {
             if (dataGrid.SelectedIndex < 0 || dataGrid.SelectedIndex >= TaxonomicList.Count)
             {
                 return;
             }
             taxonomic item = TaxonomicList[dataGrid.SelectedIndex];
+            GbifMatchDestinationEnum destination = GbifMatchDestination(item, lookupField, fieldLabel, name);
+            if (destination == GbifMatchDestinationEnum.Cancel)
+            {
+                return;
+            }
 
-            GbifSpeciesMatch match = await ResolveGbifMatchAsync(name, token => GbifSpeciesLookup.LookupAtRankAsync(name, rank, token));
+            GbifSpeciesMatch match = await ResolveGbifMatchAsync(name, lookup);
             if (match == null)
             {
                 return;
             }
 
-            // GBIF may not list a common name, in which case use the taxon's name
-            ReplaceFieldsWithGbifMatch(item, match, match.CommonName ?? QualifiedIfRequested(match.ScientificName, match.TaxonRank));
+            if (destination == GbifMatchDestinationEnum.NewDefinition)
+            {
+                // What was typed to look up is for the new definition, not this one
+                RestoreOriginalValue(item, lookupField);
+                item = SelectBlankDefinition();
+            }
+            ReplaceFieldsWithGbifMatch(item, match, commonNameOfMatch(match));
+            RememberDefinitionAsItIsNow(item);
+            SelectBlankDefinition();
+            // The definition just looked up is shown rather than the blank one, if they can't both be in view
+            ScrollIntoView(item);
         }
 
         // The definition is now for the matched taxon, so nothing from the previous contents is kept.
@@ -514,7 +617,7 @@ namespace TimelapseTemplateEditor.Dialog
 
         private string QualifiedIfRequested(string name, string rank)
         {
-            return true == AppendQualifiers.IsChecked ? GbifSpeciesLookup.QualifiedName(name, rank) : name;
+            return true == AppendQualifiers.IsChecked ? GbifTaxonLookup.QualifiedName(name, rank) : name;
         }
 
         // Add or remove the qualifier in every scientific name, as the checkbox and each definition's rank require.
@@ -524,7 +627,7 @@ namespace TimelapseTemplateEditor.Dialog
             bool isChanged = false;
             foreach (taxonomic item in TaxonomicList.Where(item => false == string.IsNullOrWhiteSpace(item.scientificName)))
             {
-                string name = QualifiedIfRequested(GbifSpeciesLookup.WithoutQualifier(item.scientificName.Trim()), item.taxonRank?.Trim().ToLowerInvariant());
+                string name = QualifiedIfRequested(GbifTaxonLookup.WithoutQualifier(item.scientificName.Trim()), item.taxonRank?.Trim().ToLowerInvariant());
                 if (name != item.scientificName)
                 {
                     item.scientificName = name;
@@ -560,13 +663,11 @@ namespace TimelapseTemplateEditor.Dialog
         // If there are changes to lose, closing the window shows the warning, which lets the user change their mind
         private void Exit_OnClick(object sender, RoutedEventArgs e)
         {
-            if (HasChangesToLose())
+            if (false == HasChangesToLose())
             {
-                DialogResult = false;
-                return;
+                JsonTaxonomicList = SerializeTaxonomicList(Formatting.None);
             }
-            JsonTaxonomicList = SerializeTaxonomicList(Formatting.None);
-            DialogResult = true;
+            Close();
         }
         #endregion
 
@@ -642,9 +743,11 @@ namespace TimelapseTemplateEditor.Dialog
         #endregion
 
         #region Json Serializer
+        // The list's sort column only says which field to sort on, as a saved list is always A to Z.
+        // It is sorted here, as definitions added or edited since the list was last sorted stay where they are in it.
         private string SerializeTaxonomicList(Formatting formatting)
         {
-            return JsonConvert.SerializeObject(TaxonomicListForSaving(), NewSerializerSettings(formatting));
+            return JsonConvert.SerializeObject(Sorted(TaxonomicListForSaving(), ListSortDirection.Ascending).ToList(), NewSerializerSettings(formatting));
         }
 
         // The definitions regardless of their order, as sorting the list isn't a change to its contents

@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using Timelapse.DataStructures;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
+using Timelapse.Enums;
 using Timelapse.Util;
 using TimelapseTemplateEditor.Dialog;
 using TextBox = System.Windows.Controls.TextBox;
@@ -170,6 +171,17 @@ namespace Timelapse.Standards
             dataGrid.SelectedIndex = dataGridSelectedRow < dataGrid.Items.Count ? dataGridSelectedRow : -1;
             EditGrid.IsEnabled = dataGrid.Items.Count > 0;
             UpdateScientificNameHeader();
+            UpdateNewRowButton();
+        }
+
+        // A new definition is only needed if there isn't an empty one already, which the user can select and fill in instead
+        private void UpdateNewRowButton()
+        {
+            bool hasEmptyDefinition = TaxonomicList?.Any(definition => false == RecognitionFileTaxonomy.HasContent(definition)) == true;
+            NewRow.IsEnabled = false == hasEmptyDefinition;
+            NewRow.ToolTip = hasEmptyDefinition
+                ? "The list already has an empty definition, which you can select and fill in."
+                : "Add an empty definition to the list, which you can then fill in.";
         }
 
         // Highlight the header if any definition is missing its required scientific name, as that row may be scrolled out of view
@@ -253,6 +265,7 @@ namespace Timelapse.Standards
                 return;
             }
             dataGridSelectedRow = dataGrid.SelectedIndex;
+            RememberSelectedDefinition(dataGrid.SelectedIndex >= 0 && dataGrid.SelectedIndex < TaxonomicList.Count ? TaxonomicList[dataGrid.SelectedIndex] : null);
             EditGrid.IsEnabled = dataGrid.Items.Count > 0;
             DontUpdate = true;
             if (dataGrid.SelectedIndex >= 0 && dataGrid.SelectedIndex < TaxonomicList.Count)
@@ -299,7 +312,25 @@ namespace Timelapse.Standards
             dataGrid.SelectedIndex = dataGrid.Items.Count - 1;
             dataGridSelectedRow = dataGrid.SelectedIndex;
             EditGrid.IsEnabled = dataGrid.Items.Count > 0;
+            UpdateNewRowButton();
             DataFieldScientificName.Focus();
+        }
+
+        // Select a blank definition, adding one if there isn't one already, and return it.
+        // After a lookup, this keeps the next name the user types from going into the definition just looked up.
+        private taxonomic SelectBlankDefinition()
+        {
+            int blankIndex = TaxonomicList.ToList().FindIndex(definition => false == RecognitionFileTaxonomy.HasContent(definition));
+            if (blankIndex < 0)
+            {
+                NewRow_OnClick(null, null);
+                return TaxonomicList[^1];
+            }
+            dataGrid.SelectedIndex = blankIndex;
+            dataGridSelectedRow = blankIndex;
+            dataGrid.ScrollIntoView(dataGrid.SelectedItem);
+            DataFieldScientificName.Focus();
+            return TaxonomicList[blankIndex];
         }
 
         private void DeleteRow_OnClick(object sender, RoutedEventArgs e)
@@ -320,37 +351,26 @@ namespace Timelapse.Standards
                     SetFocus = true;
                 }
                 UpdateScientificNameHeader();
+                UpdateNewRowButton();
             }
         }
 
-        // Fill in the list with the definitions in a species list file located by the user
-        private void PopulateFromSpeciesList_OnClick(object sender, RoutedEventArgs e)
+        // Add to or replace the current list with the taxonomic information in a file chosen by the user,
+        // using the same wizard as the Template Editor's Taxon editor. Qualifiers (e.g., sp.) aren't appended,
+        // as each scientific name should match the ones used in the observations.
+        private void ImportFromFile_OnClick(object sender, RoutedEventArgs e)
         {
-            List<taxonomic> definitions = [.. TaxonomicList.Where(RecognitionFileTaxonomy.HasContent)];
-            CamtrapDPPopulateFromSpeciesList populateDialog = new(this, definitions.Count);
-            if (true != populateDialog.ShowDialog())
+            ImportFromFileWizard wizard = new(this, [.. TaxonomicList.Where(RecognitionFileTaxonomy.HasContent)], false);
+            if (true != wizard.ShowDialog())
             {
                 return;
             }
-
-            List<taxonomic> definitionsToKeep = populateDialog.ReplaceExistingDefinitions ? [] : definitions;
-            List<taxonomic> merged = CamtrapDPSpeciesList.Merged(definitionsToKeep, populateDialog.SpeciesList.Definitions, out int skippedCount);
-            TaxonomicList = new(merged);
+            TaxonomicList = new(wizard.ResultingList());
             SortTaxonomicList();
-            dataGridSelectedRow = 0;
+            dataGridSelectedRow = TaxonomicList.Count > 0 ? 0 : -1;
             SetFocus = false;
             DataGrid_Refresh();
             SetFocus = true;
-
-            List<string> notes = populateDialog.SpeciesList.Notes;
-            if (skippedCount > 0)
-            {
-                notes.Add($"{skippedCount} definition(s) were left out, as their name was already in the list.");
-            }
-            if (notes.Count > 0)
-            {
-                Dialogs.CamtrapDPSpeciesListNotesDialog(this, merged.Count - definitionsToKeep.Count, notes);
-            }
         }
 
         // Fill in the list from GBIF, looking up each name in the Scientific Name field's menu that isn't already in it
@@ -371,14 +391,13 @@ namespace Timelapse.Standards
             List<taxonomic> existing = [.. TaxonomicList.Where(RecognitionFileTaxonomy.HasContent)];
             List<string> allMenuItems = CamtrapDPGbifImport.ScientificNameMenuItems(GlobalReferences.MainWindow?.DataHandler?.FileDatabase);
             List<string> menuItems = CamtrapDPGbifImport.ItemsNotInList(allMenuItems, existing);
-            List<taxonomic> found;
-            List<string> notFound;
+            (List<taxonomic> Found, List<string> NotFound)? lookup;
             TokenReset();
             BusyCancelIndicator.IsBusy = true;
             WindowCloseButtonIsEnabled(false);
             try
             {
-                (found, notFound) = await CamtrapDPGbifImport.LookupAsync(this, menuItems, Token, Progress, isBusy => BusyCancelIndicator.IsBusy = isBusy);
+                lookup = await CamtrapDPGbifImport.LookupAsync(this, menuItems, Token, Progress, isBusy => BusyCancelIndicator.IsBusy = isBusy);
             }
             catch (OperationCanceledException) when (Token.IsCancellationRequested)
             {
@@ -387,7 +406,7 @@ namespace Timelapse.Standards
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Newtonsoft.Json.JsonException)
             {
                 BusyCancelIndicator.IsBusy = false;
-                Dialogs.EditorSpeciesListGbifNotAvailableDialog(this, ex.Message);
+                Dialogs.EditorTaxonListGbifNotAvailableDialog(this, ex.Message);
                 return;
             }
             finally
@@ -395,9 +414,15 @@ namespace Timelapse.Standards
                 BusyCancelIndicator.IsBusy = false;
                 WindowCloseButtonIsEnabled(true);
             }
+            if (lookup is not { } results)
+            {
+                // The user cancelled the remaining lookups, so the list is unchanged
+                return;
+            }
+            (List<taxonomic> found, List<string> notFound) = results;
 
             // A name GBIF matched to a taxon already in the list, e.g., a synonym, is also already there
-            List<taxonomic> merged = CamtrapDPSpeciesList.Merged(existing, found, out int matchedExistingCount);
+            List<taxonomic> merged = CamtrapDPTaxonList.Merged(existing, found, out int matchedExistingCount);
             TaxonomicList = new(merged);
             SortTaxonomicList();
             dataGridSelectedRow = 0;
@@ -425,63 +450,77 @@ namespace Timelapse.Standards
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            string scientificName = GbifSpeciesLookup.WithoutQualifier(DataFieldScientificName.Text.Trim());
-            await FillFieldsFromGbifAsync(scientificName, token => GbifSpeciesLookup.LookupAsync(scientificName, token));
+            string scientificName = GbifTaxonLookup.WithoutQualifier(DataFieldScientificName.Text.Trim());
+            await FillFieldsFromGbifAsync(scientificName, nameof(taxonomic.scientificName), "scientific name", token => GbifTaxonLookup.LookupAsync(scientificName, token));
         }
 
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifKingdomLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldKingdom.Text.Trim(), GbifSpeciesLookup.KingdomRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldKingdom.Text.Trim(), GbifTaxonLookup.KingdomRank, nameof(taxonomic.kingdom));
         }
 
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifPhylumLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldPhylum.Text.Trim(), GbifSpeciesLookup.PhylumRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldPhylum.Text.Trim(), GbifTaxonLookup.PhylumRank, nameof(taxonomic.phylum));
         }
 
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifClassLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldClass.Text.Trim(), GbifSpeciesLookup.ClassRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldClass.Text.Trim(), GbifTaxonLookup.ClassRank, nameof(taxonomic.class_));
         }
 
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifOrderLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldOrder.Text.Trim(), GbifSpeciesLookup.OrderRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldOrder.Text.Trim(), GbifTaxonLookup.OrderRank, nameof(taxonomic.order));
         }
 
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifFamilyLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldFamily.Text.Trim(), GbifSpeciesLookup.FamilyRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldFamily.Text.Trim(), GbifTaxonLookup.FamilyRank, nameof(taxonomic.family));
         }
 
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void GbifGenusLookup_OnClick(object sender, RoutedEventArgs e)
         {
-            await FillFieldsFromGbifAtRankAsync(DataFieldGenus.Text.Trim(), GbifSpeciesLookup.GenusRank);
+            await FillFieldsFromGbifAtRankAsync(DataFieldGenus.Text.Trim(), GbifTaxonLookup.GenusRank, nameof(taxonomic.genus));
         }
 
-        private Task FillFieldsFromGbifAtRankAsync(string name, string rank)
+        private Task FillFieldsFromGbifAtRankAsync(string name, string rank, string lookupField)
         {
-            return FillFieldsFromGbifAsync(name, token => GbifSpeciesLookup.LookupAtRankAsync(name, rank, token));
+            return FillFieldsFromGbifAsync(name, lookupField, rank.ToLowerInvariant(), token => GbifTaxonLookup.LookupAtRankAsync(name, rank, token));
         }
 
-        private async Task FillFieldsFromGbifAsync(string name, Func<System.Threading.CancellationToken, Task<GbifLookupResult>> lookup)
+        // Put GBIF's match in the selected definition or, if the user chooses that when it has other information, in a new definition.
+        // The user is asked before the lookup, so a new definition is only created if there is a match to put in it.
+        private async Task FillFieldsFromGbifAsync(string name, string lookupField, string fieldLabel, Func<System.Threading.CancellationToken, Task<GbifLookupResult>> lookup)
         {
             if (dataGrid.SelectedIndex < 0 || dataGrid.SelectedIndex >= TaxonomicList.Count)
             {
                 return;
             }
             taxonomic item = TaxonomicList[dataGrid.SelectedIndex];
+            GbifMatchDestinationEnum destination = GbifMatchDestination(item, lookupField, fieldLabel, name);
+            if (destination == GbifMatchDestinationEnum.Cancel)
+            {
+                return;
+            }
 
             GbifSpeciesMatch match = await ResolveGbifMatchAsync(name, lookup);
             if (match == null)
             {
                 return;
+            }
+
+            if (destination == GbifMatchDestinationEnum.NewDefinition)
+            {
+                // What was typed to look up is for the new definition, not this one
+                RestoreOriginalValue(item, lookupField);
+                item = SelectBlankDefinition();
             }
 
             // The definition is now for the matched taxon, so fields GBIF doesn't return end up empty, e.g., a family has no genus.
@@ -498,12 +537,14 @@ namespace Timelapse.Standards
             if (false == string.IsNullOrWhiteSpace(match.CommonName))
             {
                 item.vernacularNames ??= [];
-                item.vernacularNames[GbifSpeciesLookup.CommonNameLanguageCode] = match.CommonName;
+                item.vernacularNames[GbifTaxonLookup.CommonNameLanguageCode] = match.CommonName;
             }
+            RememberDefinitionAsItIsNow(item);
 
             SetFocus = false;
             DataGrid_Refresh();
             SetFocus = true;
+            SelectBlankDefinition();
         }
         #endregion
 

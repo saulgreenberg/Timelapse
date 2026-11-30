@@ -37,8 +37,11 @@
         </DataGrid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="10,10,5,10">
-            <Button Name="OkButton" IsEnabled="False" IsDefault="True" Padding="10" Margin="10,0,10,0" Content="OK" Click="OkButton_OnClick"/>
-            <Button IsCancel="True" Padding="10" Margin="10,0,10,0" Content="Cancel"/>
+            <Button Name="OkButton" IsEnabled="False" IsDefault="True" Padding="10" Margin="10,0,10,0" Content="OK" Click="OkButton_OnClick"
+                    ToolTip="Use the selected taxon"/>
+            <Button Name="SkipButton" Visibility="Collapsed" Padding="10" Margin="10,0,10,0" Content="Skip" Click="SkipButton_OnClick"
+                    ToolTip="Leave this name out, so it isn't added to the table, and go on to the next name"/>
+            <Button Name="CancelButton" IsCancel="True" Padding="10" Margin="10,0,10,0" Content="Cancel"/>
         </StackPanel>
     </Grid>
 </Window>

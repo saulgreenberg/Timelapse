@@ -8,7 +8,7 @@
         xmlns:gbif="clr-namespace:TimelapseTemplateEditor.Dialog"
         xmlns:local="clr-namespace:Timelapse.Standards"
         mc:Ignorable="d"
-        Title="CamtrapDP: Edit the Taxonomic Definitions List" Height="750" Width="1000" Loaded="CamptrapDP_OnLoaded">
+        Title="CamtrapDP: Taxonomic definitions" Height="750" Width="1000" Loaded="CamptrapDP_OnLoaded">
     <Grid >
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -21,14 +21,14 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Margin="10,10,5,5">
-            <Run Text="Taxonomic" FontWeight ="Bold" FontStyle="Italic"/> 
-            is an optional list of taxonomic definitions for this data.
+            <Run Text="Taxonomic definitions" FontWeight ="Bold" FontStyle="Italic"/>
+            is a required CamtrapDP datapackage field. When filled in, it should list the taxonomic coverage of your dataset.
             <LineBreak/>
-            <Run Text="Scientific name*" FontWeight ="Bold" FontStyle="Italic"/> is required for each taxonomic definition you create. Other fields are optional.
+            Required fields for each taxon entry are the <Run Text="Scientific name*" FontWeight ="Bold" FontStyle="Italic"/> values found in the observations. Other fields are optional.
         </TextBlock>
 
         <TextBlock Grid.Row="1" Margin="10,10,5,5">
-            <Run Text="Taxonomic definition list" FontWeight ="Bold" FontSize="18"/>
+            <Run Text="Taxon list" FontWeight ="Bold" FontSize="18"/>
             <LineBreak/>
             Select a row in the list to edit a particular taxonomic definition, or use the buttons to delete the selected definition or to add a new definition.
         </TextBlock>
@@ -89,12 +89,12 @@
         </DataGrid>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left">
-            <Button Name="PopulateFromSpeciesList"
+            <Button Name="ImportFromFile"
                     VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
                     Padding="10" Margin="10,10,0,0"
-                    Content="Populate from a Species List file"
-                    ToolTip="{x:Static local:CamtrapDPGbifImport.SpeciesListDescription}"
-                    Click="PopulateFromSpeciesList_OnClick"/>
+                    Content="Import from file"
+                    ToolTip="Add taxonomic information to the list from a recognition file, a Timelapse database, or a previously saved taxon list."
+                    Click="ImportFromFile_OnClick"/>
             <Button Name="PopulateFromScientificNameMenu"
                     VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
                     Padding="10" Margin="10,10,0,0"
@@ -106,20 +106,21 @@
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Name="NewRow"  
+                    ToolTipService.ShowOnDisabled="True"
                     VerticalAlignment="Bottom" HorizontalAlignment="Stretch" 
                     Padding="10" Margin="10,10,10,0"
-                    Content="New taxonomic definition" 
+                    Content="New definition"
                     Click="NewRow_OnClick"/>
             <Button Name="DeleteRow"  
                     IsEnabled="False" 
                     VerticalAlignment="Bottom" HorizontalAlignment="Stretch" 
                     Padding="10" Margin="10,10,10,0" 
-                    Content ="Delete taxonomic definition"
+                    Content ="Delete definition"
                     Click="DeleteRow_OnClick"/>
         </StackPanel>
 
         <TextBlock Grid.Row="4" Margin="10,0,5,0">
-            <Run Text="Taxonomic definition editor" FontWeight ="Bold" FontSize="18"/>
+            <Run Text="Taxon definition editor" FontWeight ="Bold" FontSize="18"/>
             <LineBreak/>
             Type to change a field's contents. Tooltips describe what the field is for, including an example.
         </TextBlock>

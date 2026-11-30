@@ -166,6 +166,13 @@ namespace TimelapseTemplateEditor
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            // The menus that close this window have already closed the taxon editor, so this is for the window's close button
+            if (false == TryCloseTaxonEditor())
+            {
+                e.Cancel = true;
+                return;
+            }
+
             // apply any pending edits
             DataGrid dataGrid = TemplateUI.TemplateDataGridControl.DataGridInstance;
             DataGridCommonCode.ApplyPendingEdits(dataGrid);

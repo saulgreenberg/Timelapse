@@ -14,9 +14,9 @@
 
         <DockPanel>
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Name="PopulateFromSpeciesListButton" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10,2" Margin="5,5,5,5" Click="PopulateFromSpeciesListButton_Click"
-                        ToolTip="Fill in the choice menu with the names in a species list (a json file created by File > Edit a species list).">
-                    <AccessText TextAlignment="Center" Text="_Populate using a&#10;species list"/>
+                <Button Name="PopulateFromTaxonListButton" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10,2" Margin="5,5,5,5" Click="PopulateFromTaxonListButton_Click"
+                        ToolTip="Fill in the choice menu with the names in a taxon list (a json file created by File > Open taxon editor).">
+                    <AccessText TextAlignment="Center" Text="_Populate using a&#10;taxon list"/>
                 </Button>
                 <Button Name="CancelButton" IsCancel="True" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="5,5,5,5" Click="CancelButton_Click">_Cancel</Button>
                 <Button Name="OkButton" IsDefault="True" AutomationProperties.AutomationId="OkButton" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="10,5,5,5" Click="OkButton_Click" IsEnabled="True">_Okay</Button>

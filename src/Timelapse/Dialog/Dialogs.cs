@@ -4366,14 +4366,14 @@ namespace Timelapse.Dialog
         }
         #endregion 
 
-        #region Template Editor Dialogs: Species list
-        public static bool? EditorSpeciesListUnsavedChangesDialog(Window owner)
+        #region Template Editor Dialogs: Taxon list
+        public static bool? EditorTaxonListUnsavedChangesDialog(Window owner)
         {
             var dialog = new FormattedDialog()
             {
                 Owner = owner,
                 DialogTitle = "You haven't saved your changes!",
-                What = "You haven't saved the changes to your species list.",
+                What = "You haven't saved the changes to your taxon list.",
                 Solution = "[li] Select [e]Exit without saving changes[/e] to exit anyway, which loses those changes.[br 2]" +
                            "[li] Select [e]Cancel[/e] to go back, where you can use [e]Save to file[/e].",
                 Icon = DialogIconType.Warning,
@@ -4388,16 +4388,16 @@ namespace Timelapse.Dialog
             return dialog.BuildAndShowDialog();
         }
 
-        public static void EditorNotASpeciesListDialog(Window owner, string filePath)
+        public static void EditorNotATaxonListDialog(Window owner, string filePath)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
                 Owner = owner,
-                DialogTitle = "Not a species list",
-                Problem = $"This file isn't in the species list format, so nothing was changed.[br 2]" +
+                DialogTitle = "Not a taxon list",
+                Problem = $"This file isn't in the taxon list format, so nothing was changed.[br 2]" +
                           $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
-                Reason = "A species list is a json file containing a list of taxonomic definitions, each with a scientific or common name.",
-                Solution = "Select a species list created by [e]Save to file[/e] in [e]File > Edit a species list[/e].",
+                Reason = "A taxon list is a json file containing a list of taxonomic definitions, each with a scientific or common name.",
+                Solution = "Select a taxon list created by [e]Save to file[/e] in [e]File > Open taxon editor[/e].",
                 Icon = DialogIconType.Information
             };
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
@@ -4411,21 +4411,21 @@ namespace Timelapse.Dialog
                 Owner = owner,
                 DialogTitle = "Clear the choice menu first?",
                 What = "The choice menu already has items.",
-                Solution = "[li] Select [e]Yes[/e] to clear those items, so it only has the species list's names.[br 2]" +
-                           "[li] Select [e]No[/e] to keep those items, and add the species list's names after them.",
+                Solution = "[li] Select [e]Yes[/e] to clear those items, so it only has the taxon list's names.[br 2]" +
+                           "[li] Select [e]No[/e] to keep those items, and add the taxon list's names after them.",
                 Icon = DialogIconType.Question
             };
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
             return dialog.BuildAndShowDialog();
         }
 
-        public static void EditorSpeciesListCouldNotSaveDialog(Window owner, string filePath, string reason)
+        public static void EditorTaxonListCouldNotSaveDialog(Window owner, string filePath, string reason)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
                 Owner = owner,
-                DialogTitle = "Could not save the species list",
-                Problem = $"The species list could not be saved to this file.[br 2]" +
+                DialogTitle = "Could not save the taxon list",
+                Problem = $"The taxon list could not be saved to this file.[br 2]" +
                           $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
                 Reason = reason,
                 Solution = "Check that the file isn't open in another program, or save to a different file.",
@@ -4436,17 +4436,17 @@ namespace Timelapse.Dialog
         }
         #endregion
 
-        #region CamtrapDP Dialogs: Species list
-        public static void CamtrapDPSpeciesListProblemDialog(Window owner, string filePath, string problem)
+        #region CamtrapDP Dialogs: Taxon list
+        public static void CamtrapDPTaxonListProblemDialog(Window owner, string filePath, string problem)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
                 Owner = owner,
-                DialogTitle = "Could not use this species list file",
+                DialogTitle = "Could not use this taxon list file",
                 Problem = $"{problem}[br 2]" +
                           $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
                 Result = "Nothing was changed.",
-                Solution = "Select a species list file created by [e]Save to file[/e] in the Template Editor's [e]File > Edit a species list[/e].",
+                Solution = "Select a taxon list file created by [e]Save to file[/e] in the Template Editor's [e]File > Open taxon editor[/e].",
                 Icon = DialogIconType.Warning,
                 OkButton =
                 {
@@ -4547,13 +4547,13 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
-        public static void CamtrapDPSpeciesListNotesDialog(Window owner, int addedCount, List<string> notes)
+        public static void CamtrapDPTaxonListNotesDialog(Window owner, int addedCount, List<string> notes)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
                 Owner = owner,
-                DialogTitle = "Some of the species list couldn't be used",
-                What = $"{addedCount} definition(s) were added from the species list file.",
+                DialogTitle = "Some of the taxon list couldn't be used",
+                What = $"{addedCount} definition(s) were added from the taxon list file.",
                 Problem = string.Join("[br 2]", notes.ConvertAll(note => $"[li] {note}")),
                 Icon = DialogIconType.Information,
                 OkButton =
@@ -4566,8 +4566,8 @@ namespace Timelapse.Dialog
         }
         #endregion
 
-        #region Template Editor Dialogs: Species list GBIF lookup
-        public static void EditorSpeciesListGbifIncompleteDialog(Window owner, string reason)
+        #region Template Editor Dialogs: Taxon list GBIF lookup
+        public static void EditorTaxonListGbifIncompleteDialog(Window owner, string reason)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
@@ -4582,7 +4582,7 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
-        public static void EditorSpeciesListNoTaxonomicInformationDialog(Window owner, string filePath)
+        public static void EditorTaxonListNoTaxonomicInformationDialog(Window owner, string filePath)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
@@ -4591,30 +4591,14 @@ namespace Timelapse.Dialog
                 Problem = $"No taxonomic information was found in this file, so your list is unchanged.[br 2]" +
                           $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
                 Reason = "The file doesn't contain classification_categories, classification_category_descriptions, or a list of taxonomic definitions. If it should have them, the file may be incomplete.",
-                Solution = "Select a recognition file that includes classifications, or a species list created by [e]Save to file[/e].",
+                Solution = "Select a recognition file that includes classifications, or a taxon list created by [e]Save to file[/e].",
                 Icon = DialogIconType.Information
             };
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
             dialog.BuildAndShowDialog();
         }
 
-        public static void EditorSpeciesListNoClassificationCategoriesDialog(Window owner, string filePath)
-        {
-            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
-            {
-                Owner = owner,
-                DialogTitle = "No classification categories found",
-                Problem = $"No classification categories are recorded in this database, so your list is unchanged.[br 2]" +
-                          $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
-                Reason = "The database doesn't have a ClassificationCategories table, or that table has no values.",
-                Solution = "Select a database or a recognition file that includes classifications.",
-                Icon = DialogIconType.Information
-            };
-            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
-            dialog.BuildAndShowDialog();
-        }
-
-        public static void EditorSpeciesListCouldNotReadRecognitionFileDialog(Window owner, string filePath, string reason)
+        public static void EditorTaxonListCouldNotReadRecognitionFileDialog(Window owner, string filePath, string reason)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
@@ -4630,7 +4614,7 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
-        public static void EditorSpeciesListGbifNotAvailableDialog(Window owner, string reason)
+        public static void EditorTaxonListGbifNotAvailableDialog(Window owner, string reason)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
@@ -4645,7 +4629,7 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
-        public static void EditorSpeciesListGbifNoMatchDialog(Window owner, string scientificName)
+        public static void EditorTaxonListGbifNoMatchDialog(Window owner, string scientificName)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)
             {
@@ -4659,7 +4643,56 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
-        public static bool? EditorSpeciesListGbifUseClosestMatchDialog(Window owner, string scientificName, string matchName, string matchRank, bool isSynonym)
+        // A lookup fills in all of a definition's fields, so ask before replacing information in fields other than the one looked up.
+        // restoredValue is what the looked-up field goes back to in this definition if a new one is created: null if it is unchanged, or empty if it was empty.
+        public static GbifMatchDestinationEnum EditorTaxonListGbifReplaceOrNewDefinitionDialog(Window owner, string fieldLabel, string name, string restoredValue)
+        {
+            string thisDefinition = restoredValue == null
+                ? "leaving this one unchanged"
+                : restoredValue.Length == 0
+                    ? $"and clear this one's {fieldLabel}, as it was empty before you typed in it"
+                    : $"and put this one's {fieldLabel} back to [e]{restoredValue}[/e], as it was before you typed in it";
+            var dialog = new FormattedDialog()
+            {
+                Owner = owner,
+                DialogTitle = "Replace this definition, or create a new one?",
+                What = $"This definition already has information in fields other than its [e]{fieldLabel}[/e].",
+                Result = $"Looking up [e]{name}[/e] in GBIF fills in all of a definition's fields, so that information would be replaced.",
+                Solution = $"[li] Select [e]Create new definition[/e] to put GBIF's match in a new definition, {thisDefinition}.[br 2]" +
+                           "[li] Select [e]Replace existing definition[/e] to replace this definition's fields with GBIF's match.[br 2]" +
+                           "[li] Select [e]Cancel[/e] to leave everything unchanged.",
+                Icon = DialogIconType.Warning,
+                OkButton =
+                {
+                    Content = "Replace existing definition",
+                    Width = double.NaN,
+                    Padding = new Thickness(10, 0, 10, 0)
+                }
+            };
+
+            // Creating a new definition doesn't lose anything, so it is the default
+            bool createNewClicked = false;
+            dialog.ExtraButton.Content = "Create new definition";
+            dialog.ExtraButton.Width = double.NaN;
+            dialog.ExtraButton.Padding = new Thickness(10, 0, 10, 0);
+            dialog.ExtraButton.Visibility = Visibility.Visible;
+            dialog.ExtraButton.IsDefault = true;
+            dialog.OkButton.IsDefault = false;
+            dialog.ExtraButton.Click += (_, _) =>
+            {
+                createNewClicked = true;
+                dialog.DialogResult = true;
+            };
+
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            if (true != dialog.BuildAndShowDialog())
+            {
+                return GbifMatchDestinationEnum.Cancel;
+            }
+            return createNewClicked ? GbifMatchDestinationEnum.NewDefinition : GbifMatchDestinationEnum.ExistingDefinition;
+        }
+
+        public static bool? EditorTaxonListGbifUseClosestMatchDialog(Window owner, string scientificName, string matchName, string matchRank, bool isSynonym)
         {
             var dialog = new FormattedDialog()
             {
@@ -4968,8 +5001,8 @@ namespace Timelapse.Dialog
                 DialogTitle = "Make sure you fill in this menu with Scientific names",
                 Icon = DialogIconType.Information,
                 What = "The CamtrapDP standard specifies that this field should have valid scientific names, rather than common names.",
-                Hint = "The best way to do that is to create a species list using the Template Editor's [i]File | Edit a species list[/i] menu, save it as a file, "
-                       + "and then add that file to the menu using the [b]Populate using a species list[/b] button."
+                Hint = "The best way to do that is to create a taxon list using the Template Editor's [i]File | Open taxon editor[/i] menu, save it as a file, "
+                       + "and then add that file to the menu using the [b]Populate using a taxon list[/b] button."
             };
             dialog.BuildAndShowDialog();
         }

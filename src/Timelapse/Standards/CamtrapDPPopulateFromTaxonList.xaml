@@ -1,22 +1,22 @@
-﻿<Window x:Class="Timelapse.Standards.CamtrapDPPopulateFromSpeciesList"
+﻿<Window x:Class="Timelapse.Standards.CamtrapDPPopulateFromTaxonList"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Populate from a Species List file"
+        Title="Populate from a Taxon List file"
         Width="620" SizeToContent="Height" ResizeMode="NoResize"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
     <StackPanel Margin="10">
         <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
-            A <Run Text="species list file" FontWeight="Bold" FontStyle="Italic"/> is a json file containing a list of taxonomic definitions.
+            A <Run Text="taxon list file" FontWeight="Bold" FontStyle="Italic"/> is a json file containing a list of taxonomic definitions.
             Its fields match those in this dialog: scientific name, taxon id, taxonomic rank, kingdom, phylum, class, order, family, genus and vernacular names.
         </TextBlock>
         <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
             <Run Text="To create one" FontWeight="Bold"/>
             <LineBreak/>
-            1. Open the Template Editor and select <Run Text="File > Edit a species list" FontStyle="Italic"/>.
+            1. Open the Template Editor and select <Run Text="File > Open taxon editor" FontStyle="Italic"/>.
             <LineBreak/>
             2. Add definitions by entering them, by looking them up in GBIF, or with <Run Text="Import from file" FontStyle="Italic"/>.
             <LineBreak/>
-            3. Select <Run Text="Save to file" FontStyle="Italic"/> to create the species list file.
+            3. Select <Run Text="Save to file" FontStyle="Italic"/> to create the taxon list file.
         </TextBlock>
         <TextBlock TextWrapping="Wrap" Margin="0,0,0,10">
             <Run Text="When you select the file" FontWeight="Bold"/>
@@ -33,7 +33,7 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,5,0,0">
             <Button Content="_Cancel" IsCancel="True" Padding="10" Margin="5,0,5,0" MinWidth="60"/>
-            <Button Name="SelectFile" Content="_Select a species list file" IsDefault="True" Padding="10" Margin="5,0,0,0" Click="SelectFile_OnClick"/>
+            <Button Name="SelectFile" Content="_Select a taxon list file" IsDefault="True" Padding="10" Margin="5,0,0,0" Click="SelectFile_OnClick"/>
         </StackPanel>
     </StackPanel>
 </Window>

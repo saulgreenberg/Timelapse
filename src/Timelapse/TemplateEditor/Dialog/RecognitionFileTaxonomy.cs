@@ -11,6 +11,7 @@ using System.Threading;
 using Timelapse;
 using Timelapse.Constant;
 using Timelapse.Database;
+using Timelapse.DataStructures;
 using Timelapse.Standards;
 using ConstantFile = Timelapse.Constant.File;
 
@@ -54,7 +55,17 @@ namespace TimelapseTemplateEditor.Dialog
         public bool IsListVersusFile => Conflict is DefinitionConflict.SameTaxon or DefinitionConflict.AnotherRow or DefinitionConflict.SameCommonName;
     }
 
-    // The taxonomic information in a recognition file, a Timelapse database or an exported species list, and how to turn it into taxonomic definitions
+    // A FixedChoice or MultiChoice data field in a Timelapse database, whose entries can be used as common names
+    public class ChoiceDataField
+    {
+        public string Label { get; init; }
+        public string DataLabel { get; init; }
+        public string Type { get; init; }
+        public List<string> Entries { get; init; } = [];
+        public bool HasEntries => Entries.Count > 0;
+    }
+
+    // The taxonomic information in a recognition file, a Timelapse database or an exported taxon list, and how to turn it into taxonomic definitions
     public class RecognitionFileTaxonomy
     {
         private const string CategoriesProperty = "classification_categories";
@@ -68,13 +79,20 @@ namespace TimelapseTemplateEditor.Dialog
         public Dictionary<string, string> Categories { get; private init; } = [];
         public Dictionary<string, string> Descriptions { get; private init; } = [];
 
+        // A database's FixedChoice and MultiChoice data fields, in the order they appear in the template
+        public List<ChoiceDataField> ChoiceFields { get; private init; } = [];
 
-        // The definitions in an exported species list, which are complete as is
+        // The definitions in an exported taxon list, which are complete as is
         public List<taxonomic> ExportedDefinitions { get; private init; } = [];
 
         public bool HasExportedDefinitions => ExportedDefinitions.Count > 0;
         public bool HasDescriptions => Descriptions.Values.Any(description => false == string.IsNullOrWhiteSpace(description));
         public bool HasCategories => Categories.Values.Any(category => false == string.IsNullOrWhiteSpace(category));
+        public bool HasRecognitions => HasDescriptions || HasCategories;
+        public bool HasChoiceEntries => ChoiceFields.Any(choiceField => choiceField.HasEntries);
+
+        // The recognition categories' names, for showing to the user
+        public List<string> CategoryNames => [.. Categories.Values.Where(category => false == string.IsNullOrWhiteSpace(category)).Select(category => category.Trim()).Distinct()];
 
         #region Reading the file
         public static bool IsDatabaseFile(string filePath)
@@ -82,9 +100,9 @@ namespace TimelapseTemplateEditor.Dialog
             return string.Equals(Path.GetExtension(filePath), ConstantFile.FileDatabaseFileExtension, StringComparison.OrdinalIgnoreCase);
         }
 
-        // The definitions in a species list file, or null if the file isn't a species list, i.e., a json array of
+        // The definitions in a taxon list file, or null if the file isn't a taxon list, i.e., a json array of
         // definitions that each have a scientific or common name. It stops at the first token if the file is something else.
-        public static List<taxonomic> ReadSpeciesList(string filePath)
+        public static List<taxonomic> ReadTaxonList(string filePath)
         {
             try
             {
@@ -122,26 +140,56 @@ namespace TimelapseTemplateEditor.Dialog
             using SQLiteConnection connection = SQLiteWrapper.GetNewSqliteConnection(connectionString.ConnectionString);
             connection.Open();
 
-            using SQLiteCommand tableExists = new(Sql.SelectNameFromSqliteMasterWhereTypeEqualTableAndNameEquals + Sql.Quote(DBTables.ClassificationCategories) + Sql.Semicolon, connection);
-            if (tableExists.ExecuteScalar() == null)
-            {
-                return new();
-            }
-
-            using SQLiteCommand select = new(Sql.SelectStarFrom + DBTables.ClassificationCategories, connection);
-            using SQLiteDataReader reader = select.ExecuteReader();
-            using DataTable table = new();
-            table.Load(reader);
-
             Dictionary<string, string> categories = [];
             Dictionary<string, string> descriptions = [];
-            foreach (DataRow row in table.Rows)
+            using (DataTable table = ReadTable(connection, DBTables.ClassificationCategories))
             {
-                string classification = ColumnValue(row, ClassificationCategoriesColumns.Category);
-                categories[classification] = ColumnValue(row, ClassificationCategoriesColumns.Label);
-                descriptions[classification] = ColumnValue(row, ClassificationCategoriesColumns.Description);
+                foreach (DataRow row in table?.Rows.Cast<DataRow>() ?? [])
+                {
+                    string classification = ColumnValue(row, ClassificationCategoriesColumns.Category);
+                    categories[classification] = ColumnValue(row, ClassificationCategoriesColumns.Label);
+                    descriptions[classification] = ColumnValue(row, ClassificationCategoriesColumns.Description);
+                }
             }
-            return new() { Categories = categories, Descriptions = descriptions };
+            return new() { Categories = categories, Descriptions = descriptions, ChoiceFields = ReadChoiceFields(connection) };
+        }
+
+        // The template's FixedChoice and MultiChoice data fields, in control order
+        private static List<ChoiceDataField> ReadChoiceFields(SQLiteConnection connection)
+        {
+            using DataTable table = ReadTable(connection, DBTables.Template);
+            if (table == null)
+            {
+                return [];
+            }
+            return [.. table.Rows.Cast<DataRow>()
+                .Where(row => ColumnValue(row, Control.Type) is Control.FixedChoice or Control.MultiChoice)
+                .OrderBy(row => int.TryParse(ColumnValue(row, Control.ControlOrder), out int order) ? order : int.MaxValue)
+                .Select(row => new ChoiceDataField
+                {
+                    Label = ColumnValue(row, Control.Label),
+                    DataLabel = ColumnValue(row, Control.DataLabel),
+                    Type = ColumnValue(row, Control.Type),
+                    Entries = [.. (Choices.ChoicesFromJson(ColumnValue(row, Control.List)).ChoiceList ?? [])
+                        .Where(entry => false == string.IsNullOrWhiteSpace(entry))
+                        .Select(entry => entry.Trim())
+                        .Distinct()]
+                })];
+        }
+
+        // The table's contents, or null if the database doesn't have that table
+        private static DataTable ReadTable(SQLiteConnection connection, string tableName)
+        {
+            using SQLiteCommand tableExists = new(Sql.SelectNameFromSqliteMasterWhereTypeEqualTableAndNameEquals + Sql.Quote(tableName) + Sql.Semicolon, connection);
+            if (tableExists.ExecuteScalar() == null)
+            {
+                return null;
+            }
+            using SQLiteCommand select = new(Sql.SelectStarFrom + tableName, connection);
+            using SQLiteDataReader reader = select.ExecuteReader();
+            DataTable table = new();
+            table.Load(reader);
+            return table;
         }
 
         private static string ColumnValue(DataRow row, string column)
@@ -167,7 +215,7 @@ namespace TimelapseTemplateEditor.Dialog
                     return new();
                 }
 
-                // An exported species list is an array of definitions, while a recognition file is an object
+                // An exported taxon list is an array of definitions, while a recognition file is an object
                 if (reader.TokenType == JsonToken.StartArray)
                 {
                     List<taxonomic> exportedDefinitions = JsonSerializer.CreateDefault().Deserialize<List<taxonomic>>(reader);
@@ -351,7 +399,7 @@ namespace TimelapseTemplateEditor.Dialog
         {
             return string.IsNullOrWhiteSpace(commonName)
                 ? null
-                : new() { [GbifSpeciesLookup.CommonNameLanguageCode] = commonName.Trim() };
+                : new() { [GbifTaxonLookup.CommonNameLanguageCode] = commonName.Trim() };
         }
 
         private static string Capitalized(string value)
@@ -390,7 +438,7 @@ namespace TimelapseTemplateEditor.Dialog
                     }
                 }
             }
-            Find(sameScientificName, definition => GbifSpeciesLookup.WithoutQualifier((definition.scientificName ?? string.Empty).Trim()));
+            Find(sameScientificName, definition => GbifTaxonLookup.WithoutQualifier((definition.scientificName ?? string.Empty).Trim()));
             Find(sameCommonName, CommonName);
             return conflicts;
         }
@@ -529,8 +577,8 @@ namespace TimelapseTemplateEditor.Dialog
         // If one or both don't have a scientific name, it's whether their common names match.
         public static bool IsSameTaxon(taxonomic first, taxonomic second)
         {
-            string firstName = GbifSpeciesLookup.WithoutQualifier((first.scientificName ?? string.Empty).Trim());
-            string secondName = GbifSpeciesLookup.WithoutQualifier((second.scientificName ?? string.Empty).Trim());
+            string firstName = GbifTaxonLookup.WithoutQualifier((first.scientificName ?? string.Empty).Trim());
+            string secondName = GbifTaxonLookup.WithoutQualifier((second.scientificName ?? string.Empty).Trim());
             if (firstName.Length > 0 && secondName.Length > 0)
             {
                 return AreSame(firstName, secondName);
@@ -579,7 +627,7 @@ namespace TimelapseTemplateEditor.Dialog
 
         public static string CommonName(taxonomic definition)
         {
-            return definition.vernacularNames != null && definition.vernacularNames.TryGetValue(GbifSpeciesLookup.CommonNameLanguageCode, out string commonName)
+            return definition.vernacularNames != null && definition.vernacularNames.TryGetValue(GbifTaxonLookup.CommonNameLanguageCode, out string commonName)
                 ? commonName ?? string.Empty
                 : string.Empty;
         }

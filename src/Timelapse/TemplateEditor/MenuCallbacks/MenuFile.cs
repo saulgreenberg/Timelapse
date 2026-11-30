@@ -299,11 +299,33 @@ namespace TimelapseTemplateEditor
         }
         #endregion
 
-        #region MenuFileEditSpeciesList
-        private void MenuFileEditSpeciesList_Click(object sender, RoutedEventArgs e)
+        #region MenuFileOpenTaxonEditor
+        // The taxon editor is an independent window, so the user can keep working in the template editor while it is open.
+        // There is only one, which is brought to the front if it is already open.
+        private TaxonEditor taxonEditor;
+
+        private void MenuFileOpenTaxonEditor_Click(object sender, RoutedEventArgs e)
         {
-            EditSpeciesList editSpeciesList = new(this, string.Empty);
-            editSpeciesList.ShowDialog();
+            if (taxonEditor != null)
+            {
+                if (taxonEditor.WindowState == WindowState.Minimized)
+                {
+                    taxonEditor.WindowState = WindowState.Normal;
+                }
+                taxonEditor.Activate();
+                return;
+            }
+            taxonEditor = new(this, string.Empty);
+            taxonEditor.Closed += (_, _) => taxonEditor = null;
+            taxonEditor.Show();
+        }
+
+        // Close the taxon editor before the template editor closes. Returns false if it is still open,
+        // i.e., the user chose to go back to it rather than lose their unsaved changes, so the template editor should stay open too.
+        private bool TryCloseTaxonEditor()
+        {
+            taxonEditor?.Close();
+            return taxonEditor == null;
         }
         #endregion
 
@@ -318,6 +340,10 @@ namespace TimelapseTemplateEditor
         #region MenuSwitchToTimelapse / MenuFileClose / MenuFileExit
         private void MenuSwitchToTimelapse_Click(object sender, RoutedEventArgs e)
         {
+            if (false == TryCloseTaxonEditor())
+            {
+                return;
+            }
             if (this.templateDatabase != null)
             {
                 if (State.SuppressSwitchBetweenTimelapseAndEditorWarning == false &&
@@ -338,6 +364,10 @@ namespace TimelapseTemplateEditor
             try
             {
                 string templateFilePath = this.templateDatabase?.FilePath;
+                if (false == TryCloseTaxonEditor())
+                {
+                    return;
+                }
                 if (State.SuppressSwitchBetweenTimelapseAndEditorWarning == false &&
                     Dialogs.MenuFileSwitchBetweenTimelapseAndEditorWarningDialog(this, false) == false)
                 {
@@ -372,6 +402,10 @@ namespace TimelapseTemplateEditor
         private void MenuFileExit_Click(object sender, RoutedEventArgs e)
         {
             // Note that Window_Closing, which does some cleanup, will be invoked as a side effect
+            if (false == TryCloseTaxonEditor())
+            {
+                return;
+            }
             this.closedByMenu = true;
             this.Close();
             this.TimelapseWindow.Close();

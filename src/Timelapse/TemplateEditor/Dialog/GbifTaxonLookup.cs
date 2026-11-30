@@ -49,7 +49,7 @@ namespace TimelapseTemplateEditor.Dialog
     }
 
     // Looks up species in the GBIF species API, which does not require an account or key
-    public static class GbifSpeciesLookup
+    public static class GbifTaxonLookup
     {
         public const string CommonNameLanguageCode = "eng";
         public const string KingdomRank = "KINGDOM";

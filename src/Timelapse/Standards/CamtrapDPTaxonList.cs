@@ -9,10 +9,10 @@ using TimelapseTemplateEditor.Dialog;
 namespace Timelapse.Standards
 {
     /// <summary>
-    /// The contents of a species list file, as definitions that suit the CamtrapDP taxonomic list.
+    /// The contents of a taxon list file, as definitions that suit the CamtrapDP taxonomic list.
     /// Problem says why the file can't be used at all. Notes describe what couldn't be carried over from a file that can be used.
     /// </summary>
-    public class CamtrapDPSpeciesList
+    public class CamtrapDPTaxonList
     {
         private const int MaxNamesInNote = 10;
 
@@ -27,7 +27,7 @@ namespace Timelapse.Standards
         public string Problem { get; private init; }
 
         // This reads the first token before anything else, so it stops right away on a large file that is something else, e.g., a recognition file
-        public static CamtrapDPSpeciesList Read(string filePath)
+        public static CamtrapDPTaxonList Read(string filePath)
         {
             JArray rows;
             try
@@ -71,9 +71,9 @@ namespace Timelapse.Standards
             return merged;
         }
 
-        private static CamtrapDPSpeciesList FromRows(JArray rows)
+        private static CamtrapDPTaxonList FromRows(JArray rows)
         {
-            CamtrapDPSpeciesList speciesList = new();
+            CamtrapDPTaxonList taxonList = new();
             List<string> unusedFields = [];
             List<string> unusedRanks = [];
             List<string> withoutScientificName = [];
@@ -104,10 +104,10 @@ namespace Timelapse.Standards
                     return new() { Problem = $"Definition {i + 1} in the file has neither a scientific name nor a common name." };
                 }
 
-                // CamtrapDP wants the name of the taxon by itself, while a species list may have added a qualifier, e.g., Ursus sp.
+                // CamtrapDP wants the name of the taxon by itself, while a taxon list may have added a qualifier, e.g., Ursus sp.
                 definition.scientificName = string.IsNullOrWhiteSpace(definition.scientificName)
                     ? null
-                    : GbifSpeciesLookup.WithoutQualifier(definition.scientificName.Trim());
+                    : GbifTaxonLookup.WithoutQualifier(definition.scientificName.Trim());
                 if (definition.scientificName == null)
                 {
                     withoutScientificName.Add(commonName);
@@ -122,13 +122,13 @@ namespace Timelapse.Standards
                     }
                     definition.taxonRank = rank;
                 }
-                speciesList.Definitions.Add(definition);
+                taxonList.Definitions.Add(definition);
             }
 
-            AddNote(speciesList.Notes, "These fields aren't used in CamtrapDP, so they were ignored:", unusedFields.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-            AddNote(speciesList.Notes, "These ranks aren't in the rank menu, so the rank was left empty:", unusedRanks);
-            AddNote(speciesList.Notes, "These have only a common name, so the scientific name was left empty. CamtrapDP requires one, so enter it before exporting:", withoutScientificName);
-            return speciesList;
+            AddNote(taxonList.Notes, "These fields aren't used in CamtrapDP, so they were ignored:", unusedFields.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+            AddNote(taxonList.Notes, "These ranks aren't in the rank menu, so the rank was left empty:", unusedRanks);
+            AddNote(taxonList.Notes, "These have only a common name, so the scientific name was left empty. CamtrapDP requires one, so enter it before exporting:", withoutScientificName);
+            return taxonList;
         }
 
         private static void AddNote(List<string> notes, string text, List<string> names)

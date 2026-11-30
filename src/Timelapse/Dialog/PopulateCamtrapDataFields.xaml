@@ -95,10 +95,10 @@
                             <RadioButton GroupName="Taxonomic" Name="RBTaxonomicDoNothing" Margin="10,5,0,0" IsChecked="True">
                                 <TextBlock TextWrapping="Wrap" Text="Do nothing. I will fill it in later."/>
                             </RadioButton>
-                            <RadioButton GroupName="Taxonomic" Name="RBTaxonomicFromSpeciesList" Margin="10,5,0,0" ToolTip="{x:Static standards:CamtrapDPGbifImport.SpeciesListDescription}">
+                            <RadioButton GroupName="Taxonomic" Name="RBTaxonomicFromTaxonList" Margin="10,5,0,0" ToolTip="{x:Static standards:CamtrapDPGbifImport.TaxonListDescription}">
                                 <TextBlock TextWrapping="Wrap">
-                                    <Run Text="Import the taxonomic information from a Species List json file previously created using Template editor's"/>
-                                    <Run FontStyle="Italic" Text="File | Edit a species list"/>
+                                    <Run Text="Import the taxonomic information from a Taxon List json file previously created using Template editor's"/>
+                                    <Run FontStyle="Italic" Text="File | Open taxon editor"/>
                                     <Run Text="menu. This option produces the most reliable list."/>
                                 </TextBlock>
                             </RadioButton>

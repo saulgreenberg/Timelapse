@@ -5,15 +5,15 @@ using ConstantFile = Timelapse.Constant.File;
 namespace Timelapse.Standards
 {
     /// <summary>
-    /// Explains what a species list file is and how to create one, and asks the user to locate one.
+    /// Explains what a taxon list file is and how to create one, and asks the user to locate one.
     /// A file with a problem is reported here, so the user can select another one.
     /// </summary>
-    public partial class CamtrapDPPopulateFromSpeciesList
+    public partial class CamtrapDPPopulateFromTaxonList
     {
-        public CamtrapDPSpeciesList SpeciesList { get; private set; }
+        public CamtrapDPTaxonList TaxonList { get; private set; }
         public bool ReplaceExistingDefinitions => true == ReplaceDefinitions.IsChecked;
 
-        public CamtrapDPPopulateFromSpeciesList(Window owner, int existingDefinitionsCount)
+        public CamtrapDPPopulateFromTaxonList(Window owner, int existingDefinitionsCount)
         {
             InitializeComponent();
             Owner = owner;
@@ -27,7 +27,7 @@ namespace Timelapse.Standards
         private void SelectFile_OnClick(object sender, RoutedEventArgs e)
         {
             if (Dialogs.TryGetFileFromUserUsingOpenFileDialog(
-                    "Select a species list file (json)",
+                    "Select a taxon list file (json)",
                     string.Empty,
                     "Json files (*.json)|*.json",
                     ConstantFile.JsonFileExtension,
@@ -40,13 +40,13 @@ namespace Timelapse.Standards
 
         private void UseFile(string filePath)
         {
-            CamtrapDPSpeciesList speciesList = CamtrapDPSpeciesList.Read(filePath);
-            if (speciesList.Problem != null)
+            CamtrapDPTaxonList taxonList = CamtrapDPTaxonList.Read(filePath);
+            if (taxonList.Problem != null)
             {
-                Dialogs.CamtrapDPSpeciesListProblemDialog(this, filePath, speciesList.Problem);
+                Dialogs.CamtrapDPTaxonListProblemDialog(this, filePath, taxonList.Problem);
                 return;
             }
-            SpeciesList = speciesList;
+            TaxonList = taxonList;
             DialogResult = true;
         }
     }

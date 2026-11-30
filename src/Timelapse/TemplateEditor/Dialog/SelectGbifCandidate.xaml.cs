@@ -13,11 +13,20 @@ namespace TimelapseTemplateEditor.Dialog
     {
         public GbifCandidate SelectedCandidate { get; private set; }
 
-        public SelectGbifCandidate(Window owner, string scientificName, List<GbifCandidate> candidates)
+        // True if the user chose Skip, which leaves this name out. Cancel instead stops looking up the remaining names.
+        public bool IsSkipped { get; private set; }
+
+        // canSkip is for when this is one of several names being looked up, where Skip leaves this one out and goes on to the next
+        public SelectGbifCandidate(Window owner, string scientificName, List<GbifCandidate> candidates, bool canSkip = false)
         {
             InitializeComponent();
             Owner = owner;
-            Message.Text = $"GBIF lists these possibilities for '{scientificName}'. Select one to fill in the definition's fields with it.";
+            Message.Text = canSkip
+                ? $"GBIF lists these possibilities for '{scientificName}'. Select one to add it to the table, " +
+                  "Skip to leave this name out and go on to the next one, or Cancel to stop looking up the remaining names."
+                : $"GBIF lists these possibilities for '{scientificName}'. Select one to fill in the definition's fields with it.";
+            SkipButton.Visibility = canSkip ? Visibility.Visible : Visibility.Collapsed;
+            CancelButton.ToolTip = canSkip ? "Stop looking up the remaining names, leaving the table unchanged" : "Leave the definition unchanged";
             CandidatesGrid.ItemsSource = candidates;
         }
 
@@ -38,6 +47,12 @@ namespace TimelapseTemplateEditor.Dialog
             {
                 OkButton_OnClick(sender, e);
             }
+        }
+
+        private void SkipButton_OnClick(object sender, RoutedEventArgs e)
+        {
+            IsSkipped = true;
+            DialogResult = false;
         }
 
         private void OkButton_OnClick(object sender, RoutedEventArgs e)

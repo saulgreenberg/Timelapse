@@ -5,9 +5,9 @@ using Timelapse.Standards;
 
 namespace TimelapseTemplateEditor.Dialog
 {
-    // Derives the species shown in the species list from a definition's scientific name and rank.
+    // Derives the species shown in the taxon list from a definition's scientific name and rank.
     // It isn't stored, so it can't disagree with them, and the json continues to follow the CamtrapDP taxonomic format.
-    public class SpeciesNameConverter : IValueConverter
+    public class TaxonNameConverter : IValueConverter
     {
         // These can follow a genus without being a species, e.g., Canis sp.
         private static readonly string[] NonSpeciesWords = ["sp", "sp.", "spp", "spp.", "cf", "cf.", "aff", "aff.", "indet", "indet."];
@@ -29,7 +29,7 @@ namespace TimelapseTemplateEditor.Dialog
         // A rank above species rules it out. Otherwise (including when no rank is set) the name itself shows whether there is one.
         public static string SpeciesName(taxonomic definition)
         {
-            if (string.IsNullOrWhiteSpace(definition.scientificName) || GbifSpeciesLookup.IsAboveSpecies(definition.taxonRank?.Trim().ToLowerInvariant()))
+            if (string.IsNullOrWhiteSpace(definition.scientificName) || GbifTaxonLookup.IsAboveSpecies(definition.taxonRank?.Trim().ToLowerInvariant()))
             {
                 return null;
             }

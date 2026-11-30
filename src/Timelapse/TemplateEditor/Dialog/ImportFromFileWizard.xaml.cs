@@ -18,7 +18,7 @@ using ConstantFile = Timelapse.Constant.File;
 namespace TimelapseTemplateEditor.Dialog
 {
     /// <summary>
-    /// A wizard for importing definitions into the species list from a recognition file, a Timelapse database or a saved species list.
+    /// A wizard for importing definitions into the taxon list from a recognition file, a Timelapse database or a saved taxon list.
     /// It explains what can be imported and lets the user select the file. After that, it only shows the pages that are needed:
     /// - whether to add to or replace the list, if the list already has definitions,
     /// - how to resolve conflicts, if there are any. Conflicts within the file always apply, while
@@ -30,13 +30,23 @@ namespace TimelapseTemplateEditor.Dialog
         private readonly List<RadioButton> currentButtons = [];
         private readonly List<RadioButton> newButtons = [];
         private readonly List<RadioButton> bothButtons = [];
-        private const string FileFilter = "Recognition files, species lists and Timelapse databases (*.json;*.ddb)|*.json;*.ddb|Recognition files and species lists (*.json)|*.json|Timelapse databases (*.ddb)|*.ddb";
+        private const string FileFilter = "Recognition files, taxon lists and Timelapse databases (*.json;*.ddb)|*.json;*.ddb|Recognition files and taxon lists (*.json)|*.json|Timelapse databases (*.ddb)|*.ddb";
         private readonly List<taxonomic> currentDefinitions;
         private readonly bool appendQualifiers;
         private List<taxonomic> newDefinitions;
         private List<DefinitionConflictItem> listVersusFileConflicts;
         private List<DefinitionConflictItem> fileConflicts;
         private List<DefinitionConflictItem> listConflicts;
+
+        // The selected database's taxonomic information, or null if the selected file isn't a database
+        private RecognitionFileTaxonomy databaseTaxonomy;
+
+        // The folder of the last file selected for importing, which the next import starts in. It is remembered for the session,
+        // and shared by the Taxon editor and the CamtrapDP Taxonomic definitions dialog. Until a file is selected, it starts in Documents.
+        private static string lastImportFolder;
+
+        // How many of a list's names to show before saying how many more there are
+        private const int MaximumNamesShown = 40;
 
         // Whether the user chose to replace the list rather than add to it
         private bool ReplacesList => ReplaceList.IsChecked == true || currentDefinitions.Count == 0;
@@ -47,10 +57,10 @@ namespace TimelapseTemplateEditor.Dialog
             this.currentDefinitions = currentDefinitions;
             this.appendQualifiers = appendQualifiers;
             SelectFileMessage.Text =
-                "You can import taxonomic information into your species list from any of these:" + Environment.NewLine + Environment.NewLine +
+                "You can import taxonomic information into your taxon list from any of these:" + Environment.NewLine + Environment.NewLine +
                 "  \u2022 A recognition file (.json), which is produced by a recognizer and lists the classifications it uses." + Environment.NewLine +
-                "  \u2022 A Timelapse database (.ddb), if it has recognitions that include classifications." + Environment.NewLine +
-                "  \u2022 A previously saved species list (.json), which was created by Save to file." + Environment.NewLine + Environment.NewLine +
+                "  \u2022 A Timelapse database (.ddb), from either its recognitions' classifications or the entries in one of its Choice data fields." + Environment.NewLine +
+                "  \u2022 A previously saved taxon list (.json), which was created by Save to file." + Environment.NewLine + Environment.NewLine +
                 "Recognition files and databases don't include all the taxonomic fields, so the rest are looked up in GBIF (gbif.org). " +
                 "This needs an internet connection, and can take a while." + Environment.NewLine + Environment.NewLine +
                 "After you select the file, you will only be asked about anything that needs a decision, such as whether to add to your list or replace it. " +
@@ -79,13 +89,14 @@ namespace TimelapseTemplateEditor.Dialog
         private async void SelectFile_OnClick(object sender, RoutedEventArgs e)
         {
             if (Dialogs.TryGetFileFromUserUsingOpenFileDialog(
-                    "Select a recognition file or species list (json), or a Timelapse database (ddb), containing taxonomic information",
-                    string.Empty,
+                    "Select a recognition file or taxon list (json), or a Timelapse database (ddb), containing taxonomic information",
+                    lastImportFolder == null ? string.Empty : lastImportFolder + Path.DirectorySeparatorChar,
                     FileFilter,
                     ConstantFile.JsonFileExtension,
                     out string filePath,
                     this))
             {
+                lastImportFolder = Path.GetDirectoryName(filePath);
                 await ImportFileAsync(filePath);
             }
         }
@@ -99,42 +110,38 @@ namespace TimelapseTemplateEditor.Dialog
                 return;
             }
 
-            if (false == taxonomy.HasExportedDefinitions && false == taxonomy.HasDescriptions && false == taxonomy.HasCategories)
+            if (RecognitionFileTaxonomy.IsDatabaseFile(filePath))
             {
-                if (RecognitionFileTaxonomy.IsDatabaseFile(filePath))
-                {
-                    Dialogs.EditorSpeciesListNoClassificationCategoriesDialog(this, filePath);
-                }
-                else
-                {
-                    Dialogs.EditorSpeciesListNoTaxonomicInformationDialog(this, filePath);
-                }
+                // A database can have definitions in its recognitions and in its Choice data fields, so the user selects which to use
+                newDefinitions = null;
+                databaseTaxonomy = taxonomy;
+                ShowSources(filePath);
+                ShowOnlyPagesNeeded();
+                ImportWizard.CurrentPage = PageSelectSource;
                 return;
             }
 
+            if (false == taxonomy.HasExportedDefinitions && false == taxonomy.HasRecognitions)
+            {
+                Dialogs.EditorTaxonListNoTaxonomicInformationDialog(this, filePath);
+                return;
+            }
+
+            databaseTaxonomy = null;
+            // An exported list is already complete, so it doesn't need looking up
+            await ImportDefinitionsAsync(taxonomy.HasExportedDefinitions
+                ? () => Task.FromResult(taxonomy.ExportedDefinitions)
+                : () => DefinitionsFromRecognitionsAsync(taxonomy));
+        }
+
+        // Get the definitions, and then go on to the next page needed, or finish if there is nothing to ask.
+        // If the lookup fails or is cancelled, this stays on the current page.
+        private async Task ImportDefinitionsAsync(Func<Task<List<taxonomic>>> getDefinitions)
+        {
             List<taxonomic> definitions;
             try
             {
-                if (taxonomy.HasExportedDefinitions)
-                {
-                    // An exported list is already complete, so it doesn't need looking up
-                    definitions = taxonomy.ExportedDefinitions;
-                }
-                else if (taxonomy.HasDescriptions)
-                {
-                    // Recognition files don't include these fields, but the definitions are still useful if they can't be found
-                    definitions = taxonomy.DefinitionsFromDescriptions();
-                    string lookupFailure = await FillIdentifyingFieldsFromGbifAsync(definitions);
-                    if (lookupFailure != null)
-                    {
-                        Dialogs.EditorSpeciesListGbifIncompleteDialog(this, lookupFailure);
-                    }
-                    FillEmptyScientificNames(definitions);
-                }
-                else
-                {
-                    definitions = await DefinitionsFromCommonNamesAsync(taxonomy.Categories.Values);
-                }
+                definitions = await getDefinitions();
             }
             catch (OperationCanceledException) when (Token.IsCancellationRequested)
             {
@@ -142,7 +149,7 @@ namespace TimelapseTemplateEditor.Dialog
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
-                Dialogs.EditorSpeciesListGbifNotAvailableDialog(this, ex.Message);
+                Dialogs.EditorTaxonListGbifNotAvailableDialog(this, ex.Message);
                 return;
             }
 
@@ -158,15 +165,41 @@ namespace TimelapseTemplateEditor.Dialog
                 return;
             }
             ShowOnlyPagesNeeded();
-            ImportWizard.CurrentPage = (WizardPage)ImportWizard.Items[1];
+            ImportWizard.CurrentPage = (WizardPage)ImportWizard.Items[ImportWizard.Items.IndexOf(ImportWizard.CurrentPage) + 1];
         }
 
-        // The file selection page is always there, as the user can go back and select another file
+        // Recognition files and databases don't include all the fields, but the definitions are still useful if they can't be found
+        private async Task<List<taxonomic>> DefinitionsFromRecognitionsAsync(RecognitionFileTaxonomy taxonomy)
+        {
+            if (false == taxonomy.HasDescriptions)
+            {
+                return await DefinitionsFromCommonNamesAsync(taxonomy.Categories.Values);
+            }
+            List<taxonomic> definitions = taxonomy.DefinitionsFromDescriptions();
+            string lookupFailure = await FillIdentifyingFieldsFromGbifAsync(definitions);
+            if (lookupFailure != null)
+            {
+                Dialogs.EditorTaxonListGbifIncompleteDialog(this, lookupFailure);
+            }
+            FillEmptyScientificNames(definitions);
+            return definitions;
+        }
+
+        // The file selection page is always there, as the user can go back and select another file.
+        // The source page is there if the file is a database, and is left in place while it is the current page.
         private void ShowOnlyPagesNeeded()
         {
             ImportWizard.Items.Remove(PageAddOrReplace);
             ImportWizard.Items.Remove(PageIntro);
             ImportWizard.Items.Remove(PageConflicts);
+            if (databaseTaxonomy == null)
+            {
+                ImportWizard.Items.Remove(PageSelectSource);
+            }
+            else if (false == ImportWizard.Items.Contains(PageSelectSource))
+            {
+                ImportWizard.Items.Insert(1, PageSelectSource);
+            }
             if (newDefinitions == null)
             {
                 return;
@@ -189,6 +222,140 @@ namespace TimelapseTemplateEditor.Dialog
             AddToList.IsChecked = true;
             UpdateForAddOrReplace();
         }
+
+        #region Selecting whether to import a database's recognitions or one of its Choice data fields
+        // Sources the database doesn't have are greyed out, saying why. Choice data fields without entries are greyed out in the dropdown.
+        private void ShowSources(string filePath)
+        {
+            bool hasRecognitions = databaseTaxonomy.HasRecognitions;
+            bool hasChoiceFields = databaseTaxonomy.ChoiceFields.Count > 0;
+            bool hasChoiceEntries = databaseTaxonomy.HasChoiceEntries;
+            string fileName = Path.GetFileName(filePath);
+
+            SelectSourceMessage.Text = hasRecognitions || hasChoiceEntries
+                ? $"{fileName} is a Timelapse database. Select where its taxonomic information should come from. " +
+                  "Each name is used as a common name, and the rest of its definition is looked up in GBIF."
+                : $"{fileName} has neither recognition categories nor Choice data fields with entries, so it has no taxonomic information to import. " +
+                  "Select Back to choose another file.";
+
+            List<string> categoryNames = databaseTaxonomy.CategoryNames;
+            SourceRecognitions.IsEnabled = hasRecognitions;
+            SourceRecognitions.ToolTip = hasRecognitions
+                ? "Import the categories used to classify the recognitions in this database."
+                : "This database doesn't have any recognitions with classification categories.";
+            SourceRecognitionsMessage.Text = hasRecognitions
+                ? $"{categoryNames.Count} categories: {NamesForDisplay(categoryNames, ", ")}"
+                : "This database doesn't have any recognitions with classification categories.";
+
+            ChoiceFieldsComboBox.Items.Clear();
+            foreach (ChoiceDataField field in databaseTaxonomy.ChoiceFields)
+            {
+                ComboBoxItem item = new()
+                {
+                    Content = ChoiceFieldName(field) + (field.HasEntries ? $" ({field.Entries.Count} entries)" : " (no entries)"),
+                    Tag = field,
+                    IsEnabled = field.HasEntries,
+                    ToolTip = ChoiceFieldContents(field)
+                };
+                ToolTipService.SetShowOnDisabled(item, true);
+                ChoiceFieldsComboBox.Items.Add(item);
+            }
+            ChoiceFieldsComboBox.SelectedItem = ChoiceFieldsComboBox.Items.Cast<ComboBoxItem>().FirstOrDefault(item => item.IsEnabled);
+            ChoiceFieldsComboBox.Visibility = hasChoiceFields ? Visibility.Visible : Visibility.Collapsed;
+            SourceChoiceField.IsEnabled = hasChoiceEntries;
+            SourceChoiceField.ToolTip = hasChoiceEntries
+                ? "Import the entries in the Choice data field selected below."
+                : SourceChoiceFieldUnavailable(hasChoiceFields);
+            SourceChoiceFieldMessage.Text = hasChoiceEntries
+                ? "Select the FixedChoice or MultiChoice data field whose entries you want to import. Its entries are listed below it."
+                : SourceChoiceFieldUnavailable(hasChoiceFields);
+
+            SourceRecognitions.IsChecked = hasRecognitions;
+            SourceChoiceField.IsChecked = false == hasRecognitions && hasChoiceEntries;
+            UpdateSourceSelection();
+        }
+
+        private static string SourceChoiceFieldUnavailable(bool hasChoiceFields)
+        {
+            return hasChoiceFields
+                ? "None of this database's FixedChoice or MultiChoice data fields have any entries."
+                : "This database doesn't have any FixedChoice or MultiChoice data fields.";
+        }
+
+        private static string ChoiceFieldName(ChoiceDataField field)
+        {
+            string type = field.Type == Timelapse.Constant.Control.MultiChoice ? "MultiChoice" : "FixedChoice";
+            string name = string.IsNullOrWhiteSpace(field.Label) ? field.DataLabel : field.Label;
+            return string.IsNullOrWhiteSpace(field.DataLabel) || field.DataLabel == name
+                ? $"{name} - {type}"
+                : $"{name} [{field.DataLabel}] - {type}";
+        }
+
+        private static string ChoiceFieldContents(ChoiceDataField field)
+        {
+            return field.HasEntries
+                ? $"{field.Entries.Count} entries:{Environment.NewLine}{NamesForDisplay(field.Entries, Environment.NewLine)}"
+                : "This data field has no entries, so there is nothing to import from it.";
+        }
+
+        // Long lists are shortened, saying how many more names there are
+        private static string NamesForDisplay(List<string> names, string separator)
+        {
+            string shown = string.Join(separator, names.Take(MaximumNamesShown));
+            return names.Count > MaximumNamesShown ? $"{shown}{separator}... and {names.Count - MaximumNamesShown} more" : shown;
+        }
+
+        private void Source_OnChecked(object sender, RoutedEventArgs e)
+        {
+            UpdateSourceSelection();
+        }
+
+        private void ChoiceFieldsComboBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateSourceSelection();
+        }
+
+        // The dropdown only applies when importing from a Choice data field, and shows the selected field's entries as its tooltip
+        private void UpdateSourceSelection()
+        {
+            if (databaseTaxonomy == null)
+            {
+                return;
+            }
+            ChoiceDataField selectedField = SelectedChoiceField();
+            ChoiceFieldsComboBox.IsEnabled = SourceChoiceField.IsEnabled && SourceChoiceField.IsChecked == true;
+            ChoiceFieldsComboBox.ToolTip = selectedField == null ? null : ChoiceFieldContents(selectedField);
+            // The selected field's entries are shown below the dropdown, as categories are shown below their option
+            ChoiceFieldEntriesMessage.Text = selectedField == null ? string.Empty : $"{selectedField.Entries.Count} entries: {NamesForDisplay(selectedField.Entries, ", ")}";
+            ChoiceFieldEntriesMessage.Visibility = selectedField == null ? Visibility.Collapsed : Visibility.Visible;
+            ChoiceFieldEntriesMessage.IsEnabled = ChoiceFieldsComboBox.IsEnabled;
+
+            bool canImport = SourceRecognitions.IsChecked == true || (SourceChoiceField.IsChecked == true && selectedField != null);
+            ImportFromSource.IsEnabled = canImport;
+            ImportFromSource.ToolTip = canImport
+                ? "Import the definitions from the selected source, then go on to anything else that needs a decision."
+                : "There is nothing in this database to import.";
+        }
+
+        private ChoiceDataField SelectedChoiceField()
+        {
+            return (ChoiceFieldsComboBox.SelectedItem as ComboBoxItem)?.Tag as ChoiceDataField;
+        }
+
+        // ReSharper disable once AsyncVoidEventHandlerMethod
+        private async void ImportFromSource_OnClick(object sender, RoutedEventArgs e)
+        {
+            RecognitionFileTaxonomy taxonomy = databaseTaxonomy;
+            if (SourceRecognitions.IsChecked == true)
+            {
+                await ImportDefinitionsAsync(() => DefinitionsFromRecognitionsAsync(taxonomy));
+            }
+            else if (SelectedChoiceField() is { } field)
+            {
+                await ImportDefinitionsAsync(() => DefinitionsFromCommonNamesAsync(field.Entries));
+            }
+        }
+        #endregion
 
         // Returns the file's taxonomic information, or null if the file can't be read (after telling the user why) or the user cancelled.
         // Very large files can take a while, so this shows a busy indicator with a cancel button.
@@ -224,7 +391,7 @@ namespace TimelapseTemplateEditor.Dialog
             BusyCancelIndicator.IsBusy = false;
             if (failureReason != null)
             {
-                Dialogs.EditorSpeciesListCouldNotReadRecognitionFileDialog(this, filePath, failureReason);
+                Dialogs.EditorTaxonListCouldNotReadRecognitionFileDialog(this, filePath, failureReason);
             }
             return taxonomy;
         }
@@ -247,10 +414,10 @@ namespace TimelapseTemplateEditor.Dialog
                     (string name, string rank) = MostSpecificName(definition);
                     if (name == null)
                     {
-                        FillFieldsFromCommonNameMatch(definition, await GbifSpeciesLookup.FindByCommonNameAsync(RecognitionFileTaxonomy.CommonName(definition), Token));
+                        FillFieldsFromCommonNameMatch(definition, await GbifTaxonLookup.FindByCommonNameAsync(RecognitionFileTaxonomy.CommonName(definition), Token));
                         return definition;
                     }
-                    GbifSpeciesMatch match = await GbifSpeciesLookup.FindExactNameAsync(name, rank, definition.class_, definition.family, Token);
+                    GbifSpeciesMatch match = await GbifTaxonLookup.FindExactNameAsync(name, rank, definition.class_, definition.family, Token);
                     if (match != null)
                     {
                         definition.taxonID = match.TaxonID;
@@ -277,25 +444,25 @@ namespace TimelapseTemplateEditor.Dialog
             }
             if (false == string.IsNullOrWhiteSpace(definition.genus))
             {
-                return (definition.genus, GbifSpeciesLookup.GenusRank);
+                return (definition.genus, GbifTaxonLookup.GenusRank);
             }
             if (false == string.IsNullOrWhiteSpace(definition.family))
             {
-                return (definition.family, GbifSpeciesLookup.FamilyRank);
+                return (definition.family, GbifTaxonLookup.FamilyRank);
             }
             if (false == string.IsNullOrWhiteSpace(definition.order))
             {
-                return (definition.order, GbifSpeciesLookup.OrderRank);
+                return (definition.order, GbifTaxonLookup.OrderRank);
             }
             if (false == string.IsNullOrWhiteSpace(definition.class_))
             {
-                return (definition.class_, GbifSpeciesLookup.ClassRank);
+                return (definition.class_, GbifTaxonLookup.ClassRank);
             }
             if (false == string.IsNullOrWhiteSpace(definition.phylum))
             {
-                return (definition.phylum, GbifSpeciesLookup.PhylumRank);
+                return (definition.phylum, GbifTaxonLookup.PhylumRank);
             }
-            return string.IsNullOrWhiteSpace(definition.kingdom) ? (null, null) : (definition.kingdom, GbifSpeciesLookup.KingdomRank);
+            return string.IsNullOrWhiteSpace(definition.kingdom) ? (null, null) : (definition.kingdom, GbifTaxonLookup.KingdomRank);
         }
 
         // A recognition file only has a scientific name for a species, so use the lowest rank's name for the others
@@ -315,7 +482,7 @@ namespace TimelapseTemplateEditor.Dialog
             return await ForEachGbifRequestAsync(names, name => name, async name =>
             {
                 taxonomic definition = new() { vernacularNames = RecognitionFileTaxonomy.NewVernacularNames(name) };
-                FillFieldsFromCommonNameMatch(definition, await GbifSpeciesLookup.FindByCommonNameAsync(name, Token));
+                FillFieldsFromCommonNameMatch(definition, await GbifTaxonLookup.FindByCommonNameAsync(name, Token));
                 return definition;
             });
         }
@@ -378,7 +545,7 @@ namespace TimelapseTemplateEditor.Dialog
 
         private string QualifiedIfRequested(string name, string rank)
         {
-            return appendQualifiers ? GbifSpeciesLookup.QualifiedName(name, rank) : name;
+            return appendQualifiers ? GbifTaxonLookup.QualifiedName(name, rank) : name;
         }
         #endregion
 

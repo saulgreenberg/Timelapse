@@ -10,7 +10,7 @@ using Timelapse.Standards;
 
 namespace TimelapseTemplateEditor.Dialog
 {
-    public enum SpeciesListFormat
+    public enum TaxonListFormat
     {
         ScientificName,
         CommonName,
@@ -19,17 +19,17 @@ namespace TimelapseTemplateEditor.Dialog
     }
 
     /// <summary>
-    /// Asks how a species list's definitions should appear as choice menu items, showing an example of each format from the list.
+    /// Asks how a taxon list's definitions should appear as choice menu items, showing an example of each format from the list.
     /// </summary>
-    public partial class SelectSpeciesListFormat
+    public partial class SelectTaxonListFormat
     {
-        public SpeciesListFormat Format { get; private set; } = SpeciesListFormat.ScientificName;
+        public TaxonListFormat Format { get; private set; } = TaxonListFormat.ScientificName;
 
-        public SelectSpeciesListFormat(Window owner, List<taxonomic> definitions)
+        public SelectTaxonListFormat(Window owner, List<taxonomic> definitions)
         {
             InitializeComponent();
             Owner = owner;
-            Message.Text = $"The species list has {definitions.Count} definition(s). How should each one appear in the choice menu?";
+            Message.Text = $"The taxon list has {definitions.Count} definition(s). How should each one appear in the choice menu?";
 
             // The best example has both names, so that the formats differ, and is preferably a species
             List<taxonomic> withBothNames = definitions.FindAll(definition => false == string.IsNullOrWhiteSpace(definition.scientificName)
@@ -37,13 +37,13 @@ namespace TimelapseTemplateEditor.Dialog
             taxonomic example = withBothNames.Find(definition => string.Equals(definition.taxonRank?.Trim(), "species", StringComparison.OrdinalIgnoreCase))
                 ?? withBothNames.FirstOrDefault()
                 ?? definitions[0];
-            SetContent(ScientificName, "Scientific name", SpeciesListFormat.ScientificName, example);
-            SetContent(CommonName, "Common name", SpeciesListFormat.CommonName, example);
-            SetContent(ScientificThenCommonName, "Scientific name (common name)", SpeciesListFormat.ScientificThenCommonName, example);
-            SetContent(CommonThenScientificName, "Common name (scientific name)", SpeciesListFormat.CommonThenScientificName, example);
+            SetContent(ScientificName, "Scientific name", TaxonListFormat.ScientificName, example);
+            SetContent(CommonName, "Common name", TaxonListFormat.CommonName, example);
+            SetContent(ScientificThenCommonName, "Scientific name (common name)", TaxonListFormat.ScientificThenCommonName, example);
+            SetContent(CommonThenScientificName, "Common name (scientific name)", TaxonListFormat.CommonThenScientificName, example);
         }
 
-        private static void SetContent(RadioButton button, string label, SpeciesListFormat format, taxonomic example)
+        private static void SetContent(RadioButton button, string label, TaxonListFormat format, taxonomic example)
         {
             TextBlock content = new();
             content.Inlines.Add(new Run(label) { FontWeight = FontWeights.Bold });
@@ -53,13 +53,13 @@ namespace TimelapseTemplateEditor.Dialog
         }
 
         // The choice menu items for these definitions, each only once as a menu shouldn't repeat an item
-        public static List<string> ChoiceItems(IEnumerable<taxonomic> definitions, SpeciesListFormat format)
+        public static List<string> ChoiceItems(IEnumerable<taxonomic> definitions, TaxonListFormat format)
         {
             return [.. definitions.Select(definition => ChoiceItem(definition, format)).Distinct()];
         }
 
         // If a definition only has one of the names, that name is used so that the definition isn't lost.
-        public static string ChoiceItem(taxonomic definition, SpeciesListFormat format)
+        public static string ChoiceItem(taxonomic definition, TaxonListFormat format)
         {
             string scientificName = WithoutCommas(definition.scientificName);
             string commonName = WithoutCommas(RecognitionFileTaxonomy.CommonName(definition));
@@ -69,9 +69,9 @@ namespace TimelapseTemplateEditor.Dialog
             }
             return format switch
             {
-                SpeciesListFormat.CommonName => commonName,
-                SpeciesListFormat.ScientificThenCommonName => $"{scientificName} ({commonName})",
-                SpeciesListFormat.CommonThenScientificName => $"{commonName} ({scientificName})",
+                TaxonListFormat.CommonName => commonName,
+                TaxonListFormat.ScientificThenCommonName => $"{scientificName} ({commonName})",
+                TaxonListFormat.CommonThenScientificName => $"{commonName} ({scientificName})",
                 _ => scientificName
             };
         }
@@ -82,7 +82,7 @@ namespace TimelapseTemplateEditor.Dialog
             return string.Join(" ", (name ?? string.Empty).Replace(',', ' ').Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
         }
 
-        private void SelectSpeciesListFormat_OnLoaded(object sender, RoutedEventArgs e)
+        private void SelectTaxonListFormat_OnLoaded(object sender, RoutedEventArgs e)
         {
             Dialogs.TryPositionAndFitDialogIntoWindow(this);
         }
@@ -90,7 +90,7 @@ namespace TimelapseTemplateEditor.Dialog
         private void OkButton_OnClick(object sender, RoutedEventArgs e)
         {
             RadioButton selected = new[] { ScientificName, CommonName, ScientificThenCommonName, CommonThenScientificName }.First(button => button.IsChecked == true);
-            Format = (SpeciesListFormat)selected.Tag;
+            Format = (TaxonListFormat)selected.Tag;
             DialogResult = true;
         }
     }

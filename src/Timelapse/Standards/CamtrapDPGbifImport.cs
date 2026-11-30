@@ -21,8 +21,8 @@ namespace Timelapse.Standards
     public static class CamtrapDPGbifImport
     {
         // Descriptions of the two ways to import taxonomic definitions, used as option text and tooltips
-        public const string SpeciesListDescription = "Import the taxonomic information from a Species List json file previously created using Template editor's "
-                                                     + "File | Edit a species list menu. This option produces the most reliable list.";
+        public const string TaxonListDescription = "Import the taxonomic information from a Taxon List json file previously created using Template editor's "
+                                                     + "File | Open taxon editor menu. This option produces the most reliable list.";
         public const string ScientificNameMenuDescription = "Import the taxonomic information from the Scientific Name data field's menu. "
                                                             + "Timelapse will try to retrieve the full taxon of that species from GBIF (internet required). "
                                                             + "You will be asked to resolve ambiguities, if any.";
@@ -40,7 +40,7 @@ namespace Timelapse.Standards
             return [.. Choices.ChoicesFromJson(control.List).ChoiceList
                 .Select(ScientificNameInMenuItem)
                 .Where(item => item.Length > 0)
-                .GroupBy(GbifSpeciesLookup.WithoutQualifier, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(GbifTaxonLookup.WithoutQualifier, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.First())];
         }
 
@@ -50,25 +50,30 @@ namespace Timelapse.Standards
             HashSet<string> existingNames = new(existing
                 .Select(definition => definition.scientificName?.Trim())
                 .Where(name => false == string.IsNullOrEmpty(name)), StringComparer.OrdinalIgnoreCase);
-            return [.. menuItems.Where(item => false == existingNames.Contains(GbifSpeciesLookup.WithoutQualifier(item)))];
+            return [.. menuItems.Where(item => false == existingNames.Contains(GbifTaxonLookup.WithoutQualifier(item)))];
         }
         #endregion
 
         #region Public: looking up the names
-        // Look up each menu item in GBIF, returning the definitions found and the items that weren't.
+        // Look up each menu item in GBIF, returning the definitions found and the items that weren't (including any the user skipped),
+        // or null if the user cancelled the remaining lookups.
         // Throws OperationCanceledException if the token is cancelled, and HttpRequestException, TaskCanceledException
         // (on a timeout) or JsonException if GBIF can't be reached or understood.
         // setBusy hides the busy indicator while the user is asked something.
-        public static async Task<(List<taxonomic> Found, List<string> NotFound)> LookupAsync(Window owner, List<string> menuItems,
+        public static async Task<(List<taxonomic> Found, List<string> NotFound)?> LookupAsync(Window owner, List<string> menuItems,
             CancellationToken token, IProgress<ProgressBarArguments> progress, Action<bool> setBusy)
         {
             List<taxonomic> found = [];
             List<string> notFound = [];
             for (int i = 0; i < menuItems.Count; i++)
             {
-                string name = GbifSpeciesLookup.WithoutQualifier(menuItems[i]);
+                string name = GbifTaxonLookup.WithoutQualifier(menuItems[i]);
                 progress?.Report(new(Convert.ToInt32(100.0 * i / menuItems.Count), $"Looking up {name} in GBIF ({i + 1} of {menuItems.Count})...", true, false));
-                GbifSpeciesMatch match = await LookupMenuItemAsync(owner, menuItems[i], name, token, setBusy);
+                (GbifSpeciesMatch match, bool isStopped) = await LookupMenuItemAsync(owner, menuItems[i], name, token, setBusy);
+                if (isStopped)
+                {
+                    return null;
+                }
                 if (match == null)
                 {
                     notFound.Add(menuItems[i]);
@@ -92,10 +97,11 @@ namespace Timelapse.Standards
         }
 
         // GBIF's taxon for this menu item. If GBIF offers several, the one with exactly this name is used: a species, or the genus
-        // (say) if the item has a qualifier such as Ursus sp. Otherwise the user chooses, or confirms a near match. Null if there is none.
-        private static async Task<GbifSpeciesMatch> LookupMenuItemAsync(Window owner, string menuItem, string name, CancellationToken token, Action<bool> setBusy)
+        // (say) if the item has a qualifier such as Ursus sp. Otherwise the user chooses, or confirms a near match.
+        // The match is null if there is none or the user skipped it. IsStopped is true if the user cancelled the remaining lookups.
+        private static async Task<(GbifSpeciesMatch Match, bool IsStopped)> LookupMenuItemAsync(Window owner, string menuItem, string name, CancellationToken token, Action<bool> setBusy)
         {
-            GbifLookupResult result = await GbifSpeciesLookup.LookupAsync(name, token);
+            GbifLookupResult result = await GbifTaxonLookup.LookupAsync(name, token);
             if (result.Candidates.Count > 0)
             {
                 bool hasQualifier = name.Length != menuItem.Length;
@@ -105,27 +111,27 @@ namespace Timelapse.Standards
                 if (chosen == null)
                 {
                     setBusy(false);
-                    SelectGbifCandidate selectCandidate = new(owner, name, result.Candidates);
+                    SelectGbifCandidate selectCandidate = new(owner, name, result.Candidates, canSkip: true);
                     bool isSelected = true == selectCandidate.ShowDialog();
                     setBusy(true);
                     if (false == isSelected)
                     {
-                        return null;
+                        return (null, false == selectCandidate.IsSkipped);
                     }
                     chosen = selectCandidate.SelectedCandidate;
                 }
-                return await GbifSpeciesLookup.GetMatchAsync(chosen.Key, token);
+                return (await GbifTaxonLookup.GetMatchAsync(chosen.Key, token), false);
             }
 
             GbifSpeciesMatch match = result.Match;
             if (match == null || match.IsExactMatch)
             {
-                return match;
+                return (match, false);
             }
             setBusy(false);
-            bool useMatch = true == Dialogs.EditorSpeciesListGbifUseClosestMatchDialog(owner, name, match.ScientificName, match.TaxonRank, match.IsSynonym);
+            bool useMatch = true == Dialogs.EditorTaxonListGbifUseClosestMatchDialog(owner, name, match.ScientificName, match.TaxonRank, match.IsSynonym);
             setBusy(true);
-            return useMatch ? match : null;
+            return (useMatch ? match : null, false);
         }
 
         // As the CamtrapDP taxonomic dialog fills in a definition from GBIF
@@ -145,7 +151,7 @@ namespace Timelapse.Standards
             };
             if (false == string.IsNullOrWhiteSpace(match.CommonName))
             {
-                definition.vernacularNames = new() { [GbifSpeciesLookup.CommonNameLanguageCode] = match.CommonName };
+                definition.vernacularNames = new() { [GbifTaxonLookup.CommonNameLanguageCode] = match.CommonName };
             }
             return definition;
         }
