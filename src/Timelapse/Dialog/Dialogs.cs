@@ -714,6 +714,8 @@ namespace Timelapse.Dialog
             message.AppendLine("Details:");
             message.AppendLine("The following assemblies were not found:");
             message.AppendFormat("- {0}", missingAssemblies);
+            // This is shown during startup, so close the splash, which would otherwise hide it
+            SplashWindow.CloseIfShown();
             System.Windows.MessageBox.Show(message.ToString(), messageTitle, MessageBoxButton.OK, MessageBoxImage.Error);
         }
 

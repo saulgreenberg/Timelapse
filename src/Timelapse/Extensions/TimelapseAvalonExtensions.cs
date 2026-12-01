@@ -173,191 +173,194 @@ namespace Timelapse.Extensions
             /// <returns>A rectangle containing the modified window coordinates as wleft, wtop, wwidth, wheight </returns>
             public Rect FitIntoASingleScreen(Rect windowRect)
             {
-                try
+                PresentationSource source = PresentationSource.FromVisual(timelapse);
+                if (source?.CompositionTarget == null)
                 {
-                    // Find the screen (if any) that contains the window
-                    PresentationSource source = PresentationSource.FromVisual(timelapse);
-                    if (source == null)
+                    // Shouldn't happen. If it does, just return the same window rectangle i.e., as a noop.
+                    TracePrint.NullException(nameof(source));
+                    return windowRect;
+                }
+                return FitRectIntoASingleScreen(windowRect, source.CompositionTarget.TransformFromDevice);
+            }
+        }
+
+        /// <summary>
+        /// Fit the window rectangle (in WPF coordinates) so that its entirety is within a single screen.
+        /// transformFromDevice converts screen (device) coordinates into WPF coordinates.
+        /// Also used by the splash window, so it appears where the Timelapse window will.
+        /// </summary>
+        /// <returns>A rectangle containing the modified window coordinates as wleft, wtop, wwidth, wheight </returns>
+        public static Rect FitRectIntoASingleScreen(Rect windowRect, System.Windows.Media.Matrix transformFromDevice)
+        {
+            try
+            {
+                // The screen containing the window
+                Screen screenContainingWindow = null;
+
+                // WPF Coordinates of the screen that contains the window
+                Point screenTopLeft = new(0, 0);
+                Point screenBottomRight = new(0, 0);
+
+                // The primary screen (which we will use in case we can't find a containing window)
+                Screen primaryScreen = null;
+
+                int typicalTaskBarHeight = 55;
+
+                // Search the screens for the ones containing the top left of the window, if any
+                foreach (Screen screen in Screen.AllScreens)
+                {
+                    // Record if its the primary screen, 
+                    if (screen.Primary)
                     {
-                        // Shouldn't happen. If it does, just return the same window rectangle i.e., as a noop.
-                        TracePrint.NullException(nameof(source));
+                        primaryScreen = screen;
+                    }
+
+                    if (screenContainingWindow != null)
+                    {
+                        continue;
+                    }
+
+                    // Get the  coordinates of the currentscreen and transform it into wpf coordinates.
+                    // Note that we subtract the task bar height as well.
+                    screenTopLeft.X = screen.Bounds.Left;
+                    screenTopLeft.Y = screen.Bounds.Top;
+                    screenBottomRight.X = screen.Bounds.Left + screen.Bounds.Width;
+                    screenBottomRight.Y = screen.Bounds.Top + screen.Bounds.Height - typicalTaskBarHeight;
+
+                    screenTopLeft = transformFromDevice.Transform(screenTopLeft);
+                    screenBottomRight = transformFromDevice.Transform(screenBottomRight);
+
+                    // If the upper left corner of the window is in this screen, then we have found the screen containing the window
+                    if (windowRect.Left >= screenTopLeft.X && windowRect.Left < screenBottomRight.X &&
+                        windowRect.Top >= screenTopLeft.Y && windowRect.Top < screenBottomRight.Y)
+                    {
+                        screenContainingWindow = screen;
+                    }
+                }
+
+                // If none of the screens contains the window, then we will fit it into the primary screen at the window's width and height at the origin
+                if (screenContainingWindow == null)
+                {
+                    if (primaryScreen == null)
+                    {
+                        // Shouldn't happen. Return the original window as there is nothing we can really do
+                        TracePrint.NullException(nameof(primaryScreen));
                         return windowRect;
                     }
-                    // The screen containing the window
-                    Screen screenContainingWindow = null;
+                    // Get the  coordinates of the currentscreen and transform it into wpf coordinates. 
+                    // Note that we subtract the task bar height as well.
+                    screenTopLeft.X = primaryScreen.Bounds.Left;
+                    screenTopLeft.Y = primaryScreen.Bounds.Top;
+                    screenBottomRight.X = primaryScreen.Bounds.Left + primaryScreen.Bounds.Width;
+                    screenBottomRight.Y = primaryScreen.Bounds.Top + primaryScreen.Bounds.Height - typicalTaskBarHeight;
 
-                    // WPF Coordinates of the screen that contains the window
-                    Point screenTopLeft = new(0, 0);
-                    Point screenBottomRight = new(0, 0);
+                    screenTopLeft = transformFromDevice.Transform(screenTopLeft);
+                    screenBottomRight = transformFromDevice.Transform(screenBottomRight);
 
-                    // The primary screen (which we will use in case we can't find a containing window)
-                    Screen primaryScreen = null;
-
-                    int typicalTaskBarHeight = 55;
-
-                    // Search the screens for the ones containing the top left of the window, if any
-                    foreach (Screen screen in Screen.AllScreens)
-                    {
-                        // Record if its the primary screen, 
-                        if (screen.Primary)
-                        {
-                            primaryScreen = screen;
-                        }
-
-                        if (screenContainingWindow != null)
-                        {
-                            continue;
-                        }
-
-                        if (source.CompositionTarget == null)
-                        {
-                            // Shouldn't happen
-                            TracePrint.NullException(nameof(source.CompositionTarget));
-                            continue;
-                        }
-
-                        // Get the  coordinates of the currentscreen and transform it into wpf coordinates. 
-                        // Note that we subtract the task bar height as well.
-                        screenTopLeft.X = screen.Bounds.Left;
-                        screenTopLeft.Y = screen.Bounds.Top;
-                        screenBottomRight.X = screen.Bounds.Left + screen.Bounds.Width;
-                        screenBottomRight.Y = screen.Bounds.Top + screen.Bounds.Height - typicalTaskBarHeight;
-
-                        screenTopLeft = source.CompositionTarget.TransformFromDevice.Transform(screenTopLeft);
-                        screenBottomRight = source.CompositionTarget.TransformFromDevice.Transform(screenBottomRight);
-
-                        // If the upper left corner of the window is in this screen, then we have found the screen containing the window
-                        if (windowRect.Left >= screenTopLeft.X && windowRect.Left < screenBottomRight.X &&
-                            windowRect.Top >= screenTopLeft.Y && windowRect.Top < screenBottomRight.Y)
-                        {
-                            screenContainingWindow = screen;
-                        }
-                    }
-
-                    // If none of the screens contains the window, then we will fit it into the primary screen at the window's width and height at the origin
-                    if (screenContainingWindow == null)
-                    {
-                        if (primaryScreen == null || source.CompositionTarget == null)
-                        {
-                            // Shouldn't happen. Return the original window as there is nothing we can really do
-                            TracePrint.NullException(nameof(primaryScreen) + " or  " + nameof(source.CompositionTarget));
-                            return windowRect;
-                        }
-                        // Get the  coordinates of the currentscreen and transform it into wpf coordinates. 
-                        // Note that we subtract the task bar height as well.
-                        screenTopLeft.X = primaryScreen.Bounds.Left;
-                        screenTopLeft.Y = primaryScreen.Bounds.Top;
-                        screenBottomRight.X = primaryScreen.Bounds.Left + primaryScreen.Bounds.Width;
-                        screenBottomRight.Y = primaryScreen.Bounds.Top + primaryScreen.Bounds.Height - typicalTaskBarHeight;
-
-                        screenTopLeft = source.CompositionTarget.TransformFromDevice.Transform(screenTopLeft);
-                        screenBottomRight = source.CompositionTarget.TransformFromDevice.Transform(screenBottomRight);
-
-                        // screenContainingWindow = primaryScreen;
-                    }
-
-                    // We allow some space for the task bar, assuming its visible at the screen's bottom
-                    // and place the window at the very top. Note that this won't cater for the situation when
-                    // the task bar is at the top of the screen, but so it goes.
-                    double screen_width = Math.Abs(screenBottomRight.X - screenTopLeft.X);
-                    double screen_height = Math.Abs(screenBottomRight.Y - screenTopLeft.Y);
-
-                    // Ensure that we have valid coordinates
-                    double wleft = Double.IsNaN(windowRect.Left) ? 0 : windowRect.Left;
-                    double wtop = Double.IsNaN(windowRect.Top) ? 0 : windowRect.Top;
-                    double wheight = Double.IsNaN(windowRect.Height) ? 740 : windowRect.Height;
-                    double wwidth = Double.IsNaN(windowRect.Height) ? 1024 : windowRect.Width;
-
-                    // If the window's height is larger than the screen's available height, 
-                    // reposition it to the screen's top and and adjust its height to fill the available height 
-                    if (wheight > screen_height)
-                    {
-                        wheight = screen_height;
-                        wtop = screenTopLeft.Y;
-                    }
-                    // If the window's width is larger than the screen's available width, 
-                    // reposition it to the left and and adjust its width to fill the available width 
-                    if (wwidth > screen_width)
-                    {
-                        wwidth = screen_width;
-                        wleft = screenTopLeft.X;
-                    }
-                    double wbottom = wtop + wheight;
-                    double wright = wleft + wwidth;
-
-                    // move window up if it extends below the working area
-                    if (wbottom > screenBottomRight.Y)
-                    {
-                        double pixelsToMoveUp = wbottom - screenBottomRight.Y;
-                        if (pixelsToMoveUp > screen_height)
-                        {
-                            // window is too tall and has to shorten to fit screen
-                            wtop = 0;
-                            wheight = screen_height;
-                        }
-                        else if (pixelsToMoveUp > 0)
-                        {
-                            // move window up
-                            wtop -= pixelsToMoveUp;
-                        }
-                    }
-
-                    // move window down if it extends above the working area
-                    if (wtop < screenTopLeft.Y)
-                    {
-                        double pixelsToMoveDown = Math.Abs(screenTopLeft.Y - wtop);
-                        if (pixelsToMoveDown > screen_height)
-                        {
-                            // window is too tall and has to shorten to fit screen
-                            wtop = 0;
-                            wheight = screen_height;
-                        }
-                        else if (pixelsToMoveDown > 0)
-                        {
-                            // move window up
-                            wtop += pixelsToMoveDown;
-                        }
-                    }
-
-                    // move window left if it extends right of the working area
-                    if (wright > screenBottomRight.X)
-                    {
-                        double pixelsToMoveLeft = wright - screenBottomRight.X;
-                        if (pixelsToMoveLeft > screen_width)
-                        {
-                            // window is too wide and has to narrow to fit screen
-                            wleft = screenTopLeft.X;
-                            wwidth = screen_width;
-                        }
-                        else if (pixelsToMoveLeft > 0)
-                        {
-                            // move window left
-                            wleft -= pixelsToMoveLeft;
-                        }
-                    }
-
-                    // move window right if it extends left of the working area
-                    if (wleft < screenTopLeft.X)
-                    {
-                        double pixelsToMoveRight = screenTopLeft.X - wleft;
-                        if (pixelsToMoveRight > 0)
-                        {
-                            // move window left
-                            wleft += pixelsToMoveRight;
-                        }
-                        if (wleft + wwidth > screen_width)
-                        {
-                            // window is too wide and has to narrow to fit screen
-                            wwidth = screenBottomRight.Y - wright;
-                        }
-                    }
-                    return new(wleft, wtop, wwidth, wheight);
+                    // screenContainingWindow = primaryScreen;
                 }
-                catch
+
+                // We allow some space for the task bar, assuming its visible at the screen's bottom
+                // and place the window at the very top. Note that this won't cater for the situation when
+                // the task bar is at the top of the screen, but so it goes.
+                double screen_width = Math.Abs(screenBottomRight.X - screenTopLeft.X);
+                double screen_height = Math.Abs(screenBottomRight.Y - screenTopLeft.Y);
+
+                // Ensure that we have valid coordinates
+                double wleft = Double.IsNaN(windowRect.Left) ? 0 : windowRect.Left;
+                double wtop = Double.IsNaN(windowRect.Top) ? 0 : windowRect.Top;
+                double wheight = Double.IsNaN(windowRect.Height) ? 740 : windowRect.Height;
+                double wwidth = Double.IsNaN(windowRect.Height) ? 1024 : windowRect.Width;
+
+                // If the window's height is larger than the screen's available height, 
+                // reposition it to the screen's top and and adjust its height to fill the available height 
+                if (wheight > screen_height)
                 {
-                    // Debug.Print("Catch: Problem in TimelapseAvalonExtensions - FitIntoScreen");
-                    return new(5, 5, 740, 740);
+                    wheight = screen_height;
+                    wtop = screenTopLeft.Y;
                 }
+                // If the window's width is larger than the screen's available width, 
+                // reposition it to the left and and adjust its width to fill the available width 
+                if (wwidth > screen_width)
+                {
+                    wwidth = screen_width;
+                    wleft = screenTopLeft.X;
+                }
+                double wbottom = wtop + wheight;
+                double wright = wleft + wwidth;
+
+                // move window up if it extends below the working area
+                if (wbottom > screenBottomRight.Y)
+                {
+                    double pixelsToMoveUp = wbottom - screenBottomRight.Y;
+                    if (pixelsToMoveUp > screen_height)
+                    {
+                        // window is too tall and has to shorten to fit screen
+                        wtop = 0;
+                        wheight = screen_height;
+                    }
+                    else if (pixelsToMoveUp > 0)
+                    {
+                        // move window up
+                        wtop -= pixelsToMoveUp;
+                    }
+                }
+
+                // move window down if it extends above the working area
+                if (wtop < screenTopLeft.Y)
+                {
+                    double pixelsToMoveDown = Math.Abs(screenTopLeft.Y - wtop);
+                    if (pixelsToMoveDown > screen_height)
+                    {
+                        // window is too tall and has to shorten to fit screen
+                        wtop = 0;
+                        wheight = screen_height;
+                    }
+                    else if (pixelsToMoveDown > 0)
+                    {
+                        // move window up
+                        wtop += pixelsToMoveDown;
+                    }
+                }
+
+                // move window left if it extends right of the working area
+                if (wright > screenBottomRight.X)
+                {
+                    double pixelsToMoveLeft = wright - screenBottomRight.X;
+                    if (pixelsToMoveLeft > screen_width)
+                    {
+                        // window is too wide and has to narrow to fit screen
+                        wleft = screenTopLeft.X;
+                        wwidth = screen_width;
+                    }
+                    else if (pixelsToMoveLeft > 0)
+                    {
+                        // move window left
+                        wleft -= pixelsToMoveLeft;
+                    }
+                }
+
+                // move window right if it extends left of the working area
+                if (wleft < screenTopLeft.X)
+                {
+                    double pixelsToMoveRight = screenTopLeft.X - wleft;
+                    if (pixelsToMoveRight > 0)
+                    {
+                        // move window left
+                        wleft += pixelsToMoveRight;
+                    }
+                    if (wleft + wwidth > screen_width)
+                    {
+                        // window is too wide and has to narrow to fit screen
+                        wwidth = screenBottomRight.Y - wright;
+                    }
+                }
+                return new(wleft, wtop, wwidth, wheight);
+            }
+            catch
+            {
+                // Debug.Print("Catch: Problem in TimelapseAvalonExtensions - FitIntoScreen");
+                return new(5, 5, 740, 740);
             }
         }
 

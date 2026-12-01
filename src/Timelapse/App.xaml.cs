@@ -34,12 +34,10 @@ namespace Timelapse
             // (its DispatcherTimer/animations can't tick while the dispatcher isn't pumping), so
             // the splash gets its own thread and dispatcher instead, kept independent of the
             // main window's construction time.
-            SplashWindow splash = null;
             using ManualResetEventSlim splashReady = new(false);
             Thread splashThread = new(() =>
             {
-                splash = new SplashWindow();
-                splash.Show();
+                new SplashWindow().ShowAsSplash();
                 // ReSharper disable once AccessToDisposedClosure
                 // splashReady.Wait() below blocks until this Set() call completes, so splashReady
                 // can never be disposed (by this method returning, or the using declaration above)
@@ -54,20 +52,41 @@ namespace Timelapse
             splashThread.Start();
             splashReady.Wait();
 
-            TimelapseWindow mainWindow = new();
-            MainWindow = mainWindow;
-            mainWindow.ContentRendered += MainWindow_FirstContentRendered;
-            mainWindow.Show();
+            // The splash is topmost, so close it before any other window (e.g., an error dialog) is shown while it is up.
+            // Timelapse's own window closes it once rendered (below), and message boxes close it themselves (e.g., DependencyFilesMissingDialog)
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler(Window_Loaded_CloseSplash));
+
+            TimelapseWindow mainWindow;
+            try
+            {
+                mainWindow = new();
+                MainWindow = mainWindow;
+                mainWindow.ContentRendered += MainWindow_FirstContentRendered;
+                mainWindow.Show();
+            }
+            catch
+            {
+                // Don't let the splash hide whatever reports this error
+                SplashWindow.CloseIfShown();
+                throw;
+            }
 
             void MainWindow_FirstContentRendered(object sender, EventArgs args)
             {
                 mainWindow.ContentRendered -= MainWindow_FirstContentRendered;
-                splash.Dispatcher.Invoke(() =>
-                {
-                    splash.Close();
-                    splash.Dispatcher.InvokeShutdown();
-                });
+                SplashWindow.CloseIfShown();
             }
+        }
+
+        private static void Window_Loaded_CloseSplash(object sender, RoutedEventArgs e)
+        {
+            // Ignore the splash itself, the Timelapse window (which closes it once rendered),
+            // and AvalonDock's floating windows (e.g., an undocked data entry panel), which are part of the Timelapse window's layout
+            if (sender is SplashWindow or TimelapseWindow || sender.GetType().Namespace?.StartsWith("AvalonDock", StringComparison.Ordinal) == true)
+            {
+                return;
+            }
+            SplashWindow.CloseIfShown();
         }
     }
 }

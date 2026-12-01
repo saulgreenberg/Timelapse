@@ -5,7 +5,7 @@
     Width="400" Height="480"
     WindowStyle="None"
     ResizeMode="NoResize"
-    WindowStartupLocation="CenterScreen"
+    WindowStartupLocation="Manual"
     ShowInTaskbar="False"
     Topmost="True"
     Background="Transparent"
