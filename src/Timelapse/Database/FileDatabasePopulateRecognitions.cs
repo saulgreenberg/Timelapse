@@ -65,9 +65,11 @@ namespace Timelapse.Database
         // - as human-readable text or
         // - as the raw value of a single recognition item. If the field is a decimal field, only valid decimals (or blanks) are included
         // Files without a bounding box get an empty value, which clears their field
+        // If useDetectionCategoryIfNoClassCat is true and only the raw classification category is requested,
+        // a box without a classification (e.g., a vehicle detection) gets its detection category instead of an empty value
         // Returns null if there are no detections or the operation was cancelled
         public Dictionary<long, string> RecognitionsComputeFieldData(string dataLabel, RecognitionFormatEnum recognitionFormat, bool useBboxCoords, bool useDetectionConf, bool useDetectionCategory, bool useClassConf, bool useClassCat,
-            IProgress<ProgressBarArguments> progress)
+            IProgress<ProgressBarArguments> progress, bool useDetectionCategoryIfNoClassCat = false)
         {
             if (Database == null || false == DetectionsExists())
             {
@@ -94,6 +96,13 @@ namespace Timelapse.Database
                 }
 
                 string recognitionData = RecognitionsFormatBoundingBox(bestBoundingBox, recognitionFormat, useBboxCoords, useDetectionConf, useDetectionCategory, useClassConf, useClassCat);
+
+                // The box has no classification category, so fall back to its detection category if requested
+                if (useDetectionCategoryIfNoClassCat && useClassCat && recognitionFormat == RecognitionFormatEnum.Raw &&
+                    bestBoundingBox.Classifications.Count == 0)
+                {
+                    recognitionData = GetDetectionLabelFromCategory(bestBoundingBox.DetectionCategory);
+                }
 
                 // Decimal fields can only hold a valid decimal or a blank, so skip any raw value that isn't one
                 if (recognitionFormat == RecognitionFormatEnum.Raw &&

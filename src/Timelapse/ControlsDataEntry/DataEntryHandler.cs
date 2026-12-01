@@ -531,7 +531,8 @@ namespace Timelapse.ControlsDataEntry
         private void WatermarkDateTimePicker_Loaded(object sender, RoutedEventArgs e)
         {
             if (sender is not WatermarkDateTimePicker dateTimePicker) return;
-            if (dateTimePicker.Template.FindName("PART_Calendar", dateTimePicker) is System.Windows.Controls.Calendar calendar)
+            // The template may not be available yet when Loaded is raised, so check for it rather than assuming it exists
+            if (dateTimePicker.Template?.FindName("PART_Calendar", dateTimePicker) is System.Windows.Controls.Calendar calendar)
             {
                 calendar.Tag = dateTimePicker;
                 calendar.IsTodayHighlighted = false; // Don't highlight today's date, as it could be confusing given what this control is used for.
@@ -1232,12 +1233,12 @@ namespace Timelapse.ControlsDataEntry
             // changed date. This means that if you open the calendar it shows the
             // original date, and when you close it (even without selecting a date) it reverts to the old date.
             // The fix below updates the calendar to the current date.
-            if (dateTimePicker.Template.FindName("PART_Calendar", dateTimePicker) is System.Windows.Controls.Calendar calendar)
+            if (dateTimePicker.Template?.FindName("PART_Calendar", dateTimePicker) is System.Windows.Controls.Calendar calendar)
             {
                 IsProgrammaticControlUpdate = true;
                 calendar.DisplayDate = dateTimePicker.Value.Value;
                 calendar.SelectedDate = dateTimePicker.Value.Value;
-                if (calendar.Template.FindName("PART_TimePicker", calendar) is TimePicker timepicker)
+                if (calendar.Template?.FindName("PART_TimePicker", calendar) is TimePicker timepicker)
                 {
                     timepicker.Value = dateTimePicker.Value.Value;
                 }

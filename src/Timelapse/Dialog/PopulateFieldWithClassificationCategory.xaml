@@ -25,7 +25,8 @@
                             Solution="[ni] Select the data field to populate.
                                       [ni] Click [e]Populate[/e]."
                             Result="[li] Each selected file's field is set to its classification category.
-                                    [li] Files with no bounding boxes, or whose box has no classification, have that field cleared.
+                                    [li] Files with no bounding boxes, or whose box has no classification, have that field cleared
+                                         (unless you check [e]Use detection category[/e], which records the box's detection category instead).
                                     [li] Any existing data in that field is overwritten."
                             Hint="[e]Only one category is recorded per file[/e], so check the results and correct any that are wrong.
                                   [li] The highest-confidence bounding box is used, even if its confidence is low.
@@ -37,10 +38,22 @@
             <StackPanel Orientation="Vertical" DockPanel.Dock="Top" VerticalAlignment="Stretch" Margin="10">
                 <Rectangle Fill="#FF868686" Height="2" Margin="0,0,0,10"/>
                 <StackPanel Name="PrimaryPanel" Orientation="Vertical" Margin="20,0,0,10">
-                    <StackPanel  Orientation="Horizontal">
-                        <TextBlock Text="Select a data field to contain the classification category:" VerticalAlignment="Top" FontWeight="Bold" Margin="0, 5,15,5"/>
-                        <toolkit:WatermarkComboBox Name="ComboBoxSelectNoteField" Watermark="Nothing selected" HideOnFocus="False" Width="250" Height="30" VerticalAlignment="Top" SelectionChanged="ComboBoxSelectNoteField_SelectionChanged" />
-                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Select a data field to contain the classification category:" VerticalAlignment="Top" FontWeight="Bold" Margin="0, 5,15,5"/>
+                        <toolkit:WatermarkComboBox Grid.Row="0" Grid.Column="1" Name="ComboBoxSelectNoteField" Watermark="Nothing selected" HideOnFocus="False" Width="250" Height="30" HorizontalAlignment="Left" VerticalAlignment="Top" SelectionChanged="ComboBoxSelectNoteField_SelectionChanged" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Use detection category if classification category is missing" VerticalAlignment="Center" FontWeight="Bold" Margin="0,10,15,5"
+                                   ToolTip="{Binding ToolTip, ElementName=CheckBoxUseDetectionCategory}" MouseLeftButtonUp="TextBlockUseDetectionCategory_MouseLeftButtonUp"/>
+                        <CheckBox Grid.Row="1" Grid.Column="1" Name="CheckBoxUseDetectionCategory" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,10,0,5"
+                                  ToolTip="Some detections may not have classifications, e.g., detections that are Vehicles.&#x0a;Since those are reasonable classification, you may want to include that if the classification is missing."/>
+                    </Grid>
                 </StackPanel>
                 <StackPanel Name="FeedbackPanel" Orientation="Vertical" Visibility="Collapsed">
                     <TextBlock Name="TextBlockFeedbackLine1" Text="No Text or Choice data fields are available" VerticalAlignment="Center" Margin="0,5,15,5" FontWeight="Bold" />

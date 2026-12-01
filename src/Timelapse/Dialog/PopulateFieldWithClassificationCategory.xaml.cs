@@ -116,6 +116,12 @@ namespace Timelapse.Dialog
             }
         }
 
+        // Clicking the label toggles its checkbox
+        private void TextBlockUseDetectionCategory_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            CheckBoxUseDetectionCategory.IsChecked = CheckBoxUseDetectionCategory.IsChecked != true;
+        }
+
         // Returns true if the field was populated, false if it wasn't, or null if the user cancelled
         // the warning that existing values would be overwritten, or that some classification categories don't match a FixedChoice field's menu items
         private async Task<bool?> PopulateAsync()
@@ -133,6 +139,9 @@ namespace Timelapse.Dialog
             Choices choices = controlToUpdate.Type == Control.FixedChoice ? Choices.ChoicesFromJson(controlToUpdate.List) : null;
             List<string> mismatchedCategories = [];
 
+            // Read the UI state here, as it can't be accessed from the background thread
+            bool useDetectionCategoryIfNoClassCat = CheckBoxUseDetectionCategory.IsChecked == true;
+
             // The classification category alone, output as raw data.
             // Files whose highest-confidence bounding box has no classification get an empty value
             await Task.Run(() =>
@@ -144,7 +153,8 @@ namespace Timelapse.Dialog
                     useDetectionCategory: false,
                     useClassConf: false,
                     useClassCat: true,
-                    Progress);
+                    Progress,
+                    useDetectionCategoryIfNoClassCat);
                 if (choices != null && fieldData != null)
                 {
                     mismatchedCategories = choices.UseChoiceSpellingAndGetMismatches(fieldData);
