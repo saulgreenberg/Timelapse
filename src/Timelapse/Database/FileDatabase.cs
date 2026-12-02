@@ -2171,6 +2171,12 @@ namespace Timelapse.Database
         #region FolderMetadata Schema Creation
         public void CreateFolderMetadataTablesIfNeeded()
         {
+            // Either is null if its folder data table couldn't be read (e.g., it is missing because creating it failed),
+            // in which case there are no levels to create tables for
+            if (MetadataInfo == null || MetadataControlsByLevel == null)
+            {
+                return;
+            }
             foreach (MetadataInfoRow row in MetadataInfo)
             {
                 string tableName = MetadataComposeTableNameFromLevel(row.Level);
