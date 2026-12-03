@@ -52,7 +52,7 @@ try {
     Write-Host "[DONE] RequiresDotNet10-win-x64 publish completed" -ForegroundColor Green
     Write-Host ""
 
-    # Step 1b: Sign first-party binaries in RequiresDotNet10 publish folder
+    # Step 1b: Sign every binary in the RequiresDotNet10 publish folder that is not already validly signed
     Write-Host "[1b/5] Signing RequiresDotNet10 binaries (authorize on phone when prompted)..." -ForegroundColor Yellow
     Sign-Binaries "$projectDir\bin\Publish\RequiresDotNet10-win-x64"
     Write-Host "[DONE] RequiresDotNet10 binaries signed" -ForegroundColor Green
@@ -67,7 +67,7 @@ try {
     Write-Host "[DONE] SelfContained-win-x64 publish completed" -ForegroundColor Green
     Write-Host ""
 
-    # Step 2b: Sign first-party binaries in SelfContained publish folder
+    # Step 2b: Sign every binary in the SelfContained publish folder that is not already validly signed
     Write-Host "[2b/5] Signing SelfContained binaries (authorize on phone when prompted)..." -ForegroundColor Yellow
     Sign-Binaries "$projectDir\bin\Publish\SelfContained-win-x64"
     Write-Host "[DONE] SelfContained binaries signed" -ForegroundColor Green
@@ -234,7 +234,7 @@ try {
     Write-Host "  - PerMachine MSI:   $InstallersDir\bin\Release\TimelapseInstaller-PerMachine.msi" -ForegroundColor White
     Write-Host "  - PerUser MSI:      $InstallersDir\bin\Release\TimelapseInstaller-PerUser.msi" -ForegroundColor White
     Write-Host ""
-    Write-Host "All first-party binaries and MSI installers are signed." -ForegroundColor Cyan
+    Write-Host "All binaries and MSI installers are signed (ours, or kept vendor signatures)." -ForegroundColor Cyan
     Write-Host ""
 
     exit 0

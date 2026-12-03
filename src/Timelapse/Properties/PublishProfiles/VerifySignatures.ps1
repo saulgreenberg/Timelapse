@@ -1,6 +1,11 @@
 # VerifySignatures.ps1
-# Verifies Authenticode signatures on all first-party binaries and MSI installers.
+# Verifies Authenticode signatures on every .dll and .exe in both publish folders, and on the MSI installers.
 # Called automatically at the end of PublishAll.ps1.
+#
+# Checks:
+#   - our own binaries and the MSIs: verified with signtool, and must be signed with our certificate;
+#   - every other .dll and .exe (third-party and .NET runtime files): must have a valid signature,
+#     whether ours or the vendor's (see SignBinaries.ps1 for why nothing may ship unsigned).
 
 param(
     [Parameter(Mandatory)][string]$RequiresDotNet10Dir,
@@ -8,7 +13,8 @@ param(
     [Parameter(Mandatory)][string]$InstallersOutputDir,
     [string]$SignTool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe' -ErrorAction SilentlyContinue |
         Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
-        Select-Object -First 1 -ExpandProperty FullName)
+        Select-Object -First 1 -ExpandProperty FullName),
+    [string]$Thumbprint = 'B6FF9831D50B47E1500DD47A0612E01E371CABC4'
 )
 
 if (-not $SignTool -or -not (Test-Path $SignTool)) {
@@ -24,26 +30,54 @@ $firstParty = @(
     'DialogUpgradeFiles.dll'
 )
 
-$files = @()
-foreach ($name in $firstParty) {
-    $files += Join-Path $RequiresDotNet10Dir $name
-    $files += Join-Path $SelfContainedDir $name
-}
-$files += Join-Path $InstallersOutputDir 'TimelapseInstaller-PerMachine.msi'
-$files += Join-Path $InstallersOutputDir 'TimelapseInstaller-PerUser.msi'
-
 $pass = 0
 $fail = 0
 
-foreach ($f in $files) {
+# Our own binaries and the MSIs: signtool verification, and signed with our certificate
+$ownFiles = @()
+foreach ($name in $firstParty) {
+    $ownFiles += Join-Path $RequiresDotNet10Dir $name
+    $ownFiles += Join-Path $SelfContainedDir $name
+}
+$ownFiles += Join-Path $InstallersOutputDir 'TimelapseInstaller-PerMachine.msi'
+$ownFiles += Join-Path $InstallersOutputDir 'TimelapseInstaller-PerUser.msi'
+
+foreach ($f in $ownFiles) {
     $name = (Split-Path $f -Parent | Split-Path -Leaf) + '\' + (Split-Path $f -Leaf)
-    & $SignTool verify /pa $f 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) {
+    $ok = $false
+    if (Test-Path $f) {
+        & $SignTool verify /pa $f 2>&1 | Out-Null
+        $ok = ($LASTEXITCODE -eq 0) -and
+              ((Get-AuthenticodeSignature -FilePath $f).SignerCertificate.Thumbprint -eq $Thumbprint)
+    }
+    if ($ok) {
         Write-Host "  PASS  $name" -ForegroundColor Green
         $pass++
     } else {
         Write-Host "  FAIL  $name" -ForegroundColor Red
         $fail++
+    }
+}
+
+# Every other .dll and .exe in the publish folders: any valid signature
+$ownNames = $firstParty | ForEach-Object { $_.ToLowerInvariant() }
+foreach ($dir in @($RequiresDotNet10Dir, $SelfContainedDir)) {
+    # PublishAll.ps1 passes paths containing '..' segments; use the resolved path, so it matches the
+    # start of the file paths Get-ChildItem returns
+    $dir = (Resolve-Path $dir).Path.TrimEnd('\')
+    $dirName = Split-Path $dir -Leaf
+    $others = @(Get-ChildItem -Path $dir -Recurse -File -Include '*.dll', '*.exe' |
+        Where-Object { -not ($_.DirectoryName -eq $dir -and $ownNames -contains $_.Name.ToLowerInvariant()) })
+    $unsigned = @($others | Where-Object { (Get-AuthenticodeSignature -FilePath $_.FullName).Status -ne 'Valid' })
+    $good = $others.Count - $unsigned.Count
+    $pass += $good
+    $fail += $unsigned.Count
+    if ($unsigned.Count -eq 0) {
+        Write-Host "  PASS  $dirName\ all $good other binaries have valid signatures" -ForegroundColor Green
+    } else {
+        foreach ($u in $unsigned) {
+            Write-Host "  FAIL  $dirName\$($u.FullName.Substring($dir.Length + 1)) - not validly signed" -ForegroundColor Red
+        }
     }
 }
 
