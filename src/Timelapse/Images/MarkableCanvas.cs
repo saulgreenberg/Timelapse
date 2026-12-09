@@ -417,6 +417,16 @@ namespace Timelapse.Images
             }
         }
 
+        // Lets go of every file the canvas shows (the image and its magnified copy, the video, and the thumbnails), so
+        // they can be renamed or moved. It shows nothing until the files are next selected and shown.
+        public void ReleaseDisplayedFiles()
+        {
+            VideoPlayer.ReleaseSource();
+            ImageToDisplay.Source = null;
+            ImageToMagnify.Source = null;
+            ThumbnailGridVirtualized.ReleaseFileTable();
+        }
+
         public bool SetNewVideo(FileInfo videoFile, List<Marker> markersList, long fileIndex)
         {
             this.ClearBoundingBoxes();

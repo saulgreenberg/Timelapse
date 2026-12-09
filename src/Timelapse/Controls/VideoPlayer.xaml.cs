@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Timelapse.Constant;
 using Timelapse.DataStructures;
+using Timelapse.DataTables;
 using Timelapse.Images;
 using Timelapse.Util;
 using File = System.IO.File;
@@ -51,6 +52,12 @@ namespace Timelapse.Controls
 
         // Tracks whether the player was previously loaded
         private bool IsVideoPlayerLoaded;
+
+        // Set by ReleaseSource: the player is closed, so the next video must be opened explicitly; and where the released
+        // video was (its file ID, position, and whether it was playing), so it resumes there if it's the next one shown
+        private bool isReleased;
+        private (long FileID, TimeSpan Position, bool WasPlaying)? releasedVideo;
+        private (TimeSpan Position, bool WasPlaying)? resumeOnOpen;   // for the video being opened
 
         // Timers
         private readonly DispatcherTimer TimerUpdatePosition;
@@ -206,6 +213,23 @@ namespace Timelapse.Controls
                 this.MediaElement.Source = null;
             }
             this.MediaElement.Source = source;
+
+            // After ReleaseSource, the player is closed, and (as its LoadedBehavior is Manual) won't open the new video until
+            // asked to: pausing opens it without playing, and Video_MediaOpened then sets it up as usual. If it's the
+            // video that was released (e.g., renamed by the Folder editor, so its name may differ), it resumes where it was.
+            if (this.isReleased)
+            {
+                this.isReleased = false;
+                this.resumeOnOpen = this.releasedVideo is { } released && FileIDAt(fileIndex) == released.FileID
+                    ? (released.Position, released.WasPlaying)
+                    : null;
+                this.releasedVideo = null;
+                this.MediaElement.Pause();
+            }
+            else
+            {
+                this.resumeOnOpen = null;
+            }
         }
         #endregion
 
@@ -226,9 +250,20 @@ namespace Timelapse.Controls
             this.DoSetDurationValues();
             this.DoSetSliderAttributesForDuration();
 
-            // We start at the beginning of the video
+            // We start at the beginning of the video, unless it's resuming after being released (see ReleaseSource)
+            (TimeSpan Position, bool WasPlaying)? resume = this.resumeOnOpen;
+            this.resumeOnOpen = null;
             TimeSpan startTime = TimeSpan.Zero;
             this.FrameToShow = 0;
+            if (resume is { } resumeAt && resumeAt.Position > TimeSpan.Zero && resumeAt.Position < this.VideoDurationTimeSpan)
+            {
+                startTime = resumeAt.Position;
+                this.MediaElementCurrentPosition = startTime;
+                if (this.FrameRate is > 0)
+                {
+                    this.FrameToShow = Convert.ToInt32(Math.Floor(startTime.TotalSeconds * this.FrameRate.Value));
+                }
+            }
 
             // Set the video, slider and feedback text to the desired start time.
             this.isProgrammaticUpdate = true;
@@ -244,8 +279,9 @@ namespace Timelapse.Controls
             // This is needed to prime the video
             this.Play();
 
-            // Pause the video depending on conditions
-            if (Visibility != Visibility.Visible || CBAutoPlay.IsChecked == false)
+            // Pause the video depending on conditions: a resumed video plays only if it was playing; otherwise Auto play decides
+            bool keepPlaying = resume is { } resumed ? resumed.WasPlaying : CBAutoPlay.IsChecked == true;
+            if (Visibility != Visibility.Visible || false == keepPlaying)
             {
                 this.Pause();
             }
@@ -338,6 +374,29 @@ namespace Timelapse.Controls
             return true;
         }
 
+
+        // Closes the video, so its file is no longer held open (e.g., so it can be renamed). The player is blank until
+        // the next SetSource.
+        public void ReleaseSource()
+        {
+            long? fileID = this.MediaElement.Source != null ? FileIDAt(this.FileIndex) : null;
+            this.releasedVideo = fileID.HasValue
+                ? (fileID.Value, this.MediaElementCurrentPosition, this.PlayOrPause.IsChecked == true)
+                : null;
+            this.TimerUpdatePosition.Stop();
+            this.PlayOrPause.IsChecked = false;
+            this.MediaElement.Stop();
+            this.MediaElement.Close();
+            this.MediaElement.Source = null;
+            this.isReleased = true;
+        }
+
+        // The ID of the file at this position in the current file table, or null
+        private static long? FileIDAt(long fileIndex)
+        {
+            FileTable fileTable = GlobalReferences.MainWindow?.DataHandler?.FileDatabase?.FileTable;
+            return fileTable != null && fileIndex >= 0 && fileIndex < fileTable.RowCount ? fileTable[(int)fileIndex].ID : null;
+        }
 
         // Try refreshing the source video
         // Unused, but hesitant to delete it in case I need it in the future

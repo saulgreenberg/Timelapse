@@ -15,6 +15,7 @@
         <toolkit:FormattedMessageContent x:Name="Message" DockPanel.Dock="Top" Icon="{x:Static toolkit:DialogIconType.Information}"
                                       DialogTitle="Timelapse Folder Editor"
                                       What="Rename, move, and delete sub-folders already loaded into Timelapse, and create new subfolders as desired.
+                                        [li] You can also rename the image and video files in a folder, using a name pattern ([i]Rename files...[/i]).
                                         [li] Timelapse will update both its [i]RelativePath[/i] data and the Windows subfolder structure as needed.
                                         [li] The interface will not let you to do certain operations if they could lead to problems or errors."
                                        
@@ -27,7 +28,7 @@
                                         [li] whether the folder is actually present or missing in your sub-folder structure.
                                           [br] Other factors to consider:
                                         [li] If a folder is shown as missing, use  [i]Edit | Try to find any missing folders...[/i] to locate it.
-                                        [li][i]Merge[/i] and [i]Import Recognitions[/i] operations may fail if folder paths are changed.
+                                        [li][i]Merge[/i] and [i]Import Recognitions[/i] operations may fail if folder paths or file names are changed.
                                         [li] You may want to read the [e]Folder Editor[/e] section in the [link:{x:Static constant:ExternalLinks.TimelapseGuideReference}|Timelapse Reference Guide]."
                                       />
         <DockPanel>

@@ -356,6 +356,17 @@ namespace Timelapse
                 // else: "Continue loading" — extra-only columns ignored, safe to proceed.
             }
 
+            // Finish any rename of files (Folder editor | Rename files...) that was interrupted, e.g. by a crash or power cut,
+            // so the files and the database match before anything checks for missing files
+            FileRenamer.RenameResult renameRecovery = FileRenamer.Recover(fileDatabase);
+            if (renameRecovery != null)
+            {
+                Mouse.OverrideCursor = null;
+                MessageBox.Show(this, renameRecovery.Message,
+                    renameRecovery.Success ? "An interrupted rename was finished" : "An interrupted rename couldn't be finished",
+                    MessageBoxButton.OK, renameRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+
             // Check: if there are any missing folders as specified by the relative paths, ask the user to try to locate those folders.
             int missingFoldersCount = await Task.Run(() => GetMissingFolders(fileDatabase).Count).ConfigureAwait(true);
             if (missingFoldersCount > 0)

@@ -446,6 +446,56 @@ namespace Timelapse.Controls
             EnableOrDisableControlsAsNeeded();
         }
 
+        // Where the grid is and what's selected, held as file IDs rather than file table positions, so it can be restored
+        // after the file table is reloaded (e.g., after the Folder editor renames files, which keeps their IDs)
+        public sealed record ViewState(long StartID, long ZoomAnchorID, long FirstVisibleID, List<long> SelectedIDs, long SelectionAnchorID);
+
+        public ViewState GetViewState()
+        {
+            if (FileTable == null) return null;
+            long IdAt(int index) => index >= 0 && index < FileTable.RowCount ? FileTable[index].ID : -1;
+            return new(IdAt(FileTableStartIndex), IdAt(zoomAnchorFileIndex), IdAt(FirstVisibleFileIndex),
+                [.. selectedIndices.Select(IdAt).Where(id => id >= 0)], IdAt(anchorIndex));
+        }
+
+        // Puts the grid back where it was (see GetViewState), using where those files are in the current file table.
+        // Files no longer there are skipped (a position that can't be found stays at the start).
+        public void RestoreViewState(ViewState state)
+        {
+            if (state == null || FileTable == null || FileTable.RowCount == 0) return;
+            Dictionary<long, int> indexByID = new(FileTable.RowCount);
+            for (int i = 0; i < FileTable.RowCount; i++)
+            {
+                indexByID[FileTable[i].ID] = i;
+            }
+            int IndexOf(long id) => indexByID.GetValueOrDefault(id, -1);
+
+            CancelUpdate();
+            FileTableStartIndex = Math.Max(0, IndexOf(state.StartID));
+            zoomAnchorFileIndex = Math.Max(0, IndexOf(state.ZoomAnchorID));
+            int firstVisible = Math.Max(0, IndexOf(state.FirstVisibleID));
+            if (cellHeight > 0)
+            {
+                RebuildPool(cellWidth, cellHeight, firstVisible);
+            }
+
+            selectedIndices.Clear();
+            foreach (long id in state.SelectedIDs)
+            {
+                int index = IndexOf(id);
+                if (index >= 0) selectedIndices.Add(index);
+            }
+            anchorIndex = IndexOf(state.SelectionAnchorID);
+            if (selectedIndices.Count == 0)
+            {
+                SelectInitialCellOnly();   // nothing that was selected is still here
+                return;
+            }
+            RefreshSelectionVisuals();
+            EnableOrDisableControlsAsNeeded();
+            OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
+        }
+
         public void RefreshBoundingBoxesAndEpisodeInfo()
         {
             foreach (ThumbnailInCell cell in pool.Where(c => c.Visibility == Visibility.Visible && c.ImageRow != null))

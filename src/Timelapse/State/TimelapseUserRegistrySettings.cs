@@ -38,6 +38,14 @@ namespace Timelapse.State
         public double OffsetLensZoomFactor { get; set; }
         public DateTime MostRecentCheckForUpdates { get; set; }
         public RecencyOrderedList<string> RecentlyOpenedTemplateFiles { get; private set; }
+        // The settings last used to rename files (Folder editor | Rename files...)
+        public string RenameFilesPattern { get; set; }
+        public string RenameFilesDateTimeSeparator { get; set; }   // "" for none
+        public string RenameFilesDateSource { get; set; }          // a data label, or FileRenamer.DateSourceMetadata
+        public int RenameFilesCounterStart { get; set; }
+        public int RenameFilesCounterStep { get; set; }
+        public int RenameFilesCounterDigits { get; set; }
+        public bool RenameFilesOrderByDate { get; set; }
         public Rect QuickPasteWindowPosition { get; set; }
         public bool SuppressAmbiguousDatesDialog { get; set; }
         public bool SuppressCsvExportDialog { get; set; }
@@ -117,6 +125,13 @@ namespace Timelapse.State
             ImageMetadataAskOnLoad = registryKey.GetBoolean(WindowRegistryKeys.ImageMetadataAskOnLoad, false);
             MostRecentCheckForUpdates = registryKey.GetDateTime(WindowRegistryKeys.MostRecentCheckForUpdates, DateTime.Now);
             RecentlyOpenedTemplateFiles = registryKey.GetRecencyOrderedList(WindowRegistryKeys.RecentlyOpenedTemplateFiles);
+            RenameFilesPattern = registryKey.GetString(WindowRegistryKeys.RenameFilesPattern, FileRenamer.DefaultPattern);
+            RenameFilesDateTimeSeparator = registryKey.GetString(WindowRegistryKeys.RenameFilesDateTimeSeparator, FileRenamer.DefaultDateTimeSeparator);
+            RenameFilesDateSource = registryKey.GetString(WindowRegistryKeys.RenameFilesDateSource, DatabaseColumn.DateTime);
+            RenameFilesCounterStart = registryKey.GetInteger(WindowRegistryKeys.RenameFilesCounterStart, 1);
+            RenameFilesCounterStep = registryKey.GetInteger(WindowRegistryKeys.RenameFilesCounterStep, 1);
+            RenameFilesCounterDigits = registryKey.GetInteger(WindowRegistryKeys.RenameFilesCounterDigits, 4);
+            RenameFilesOrderByDate = registryKey.GetBoolean(WindowRegistryKeys.RenameFilesOrderByDate, true);
             OffsetLensZoomFactor = registryKey.GetDouble(WindowRegistryKeys.OffsetLensZoomFactor, MarkableCanvas.OffsetLensDefaultZoom);
             QuickPasteWindowPosition = registryKey.GetRect(WindowRegistryKeys.QuickPasteWindowPosition, new(0.0, 0.0, 0.0, 0.0));
             SuppressAmbiguousDatesDialog = registryKey.GetBoolean(WindowRegistryKeys.SuppressAmbiguousDatesDialog, false);
@@ -224,6 +239,7 @@ namespace Timelapse.State
             registryKey.Write(WindowRegistryKeys.OffsetLensZoomFactor, OffsetLensZoomFactor);
             registryKey.Write(WindowRegistryKeys.MostRecentCheckForUpdates, MostRecentCheckForUpdates);
             registryKey.Write(WindowRegistryKeys.RecentlyOpenedTemplateFiles, RecentlyOpenedTemplateFiles);
+            WriteRenameFilesSettings(registryKey);
             registryKey.Write(WindowRegistryKeys.QuickPasteWindowPosition, QuickPasteWindowPosition);
             registryKey.Write(WindowRegistryKeys.SuppressAmbiguousDatesDialog, SuppressAmbiguousDatesDialog);
             registryKey.Write(WindowRegistryKeys.SuppressCsvExportDialog, SuppressCsvExportDialog);
@@ -252,6 +268,26 @@ namespace Timelapse.State
             registryKey.Write(WindowRegistryKeys.VideoMute, VideoMute);
             registryKey.Write(WindowRegistryKeys.VideoRepeat, VideoRepeat);
             registryKey.Write(WindowRegistryKeys.VideoSpeed, VideoSpeed);
+        }
+
+        /// <summary>
+        /// Write the Rename files settings now (they're set when a rename is applied), rather than only when Timelapse closes
+        /// </summary>
+        public void WriteRenameFilesSettingsToRegistry()
+        {
+            using RegistryKey registryKey = OpenRegistryKey();
+            WriteRenameFilesSettings(registryKey);
+        }
+
+        private void WriteRenameFilesSettings(RegistryKey registryKey)
+        {
+            registryKey.Write(WindowRegistryKeys.RenameFilesPattern, RenameFilesPattern ?? FileRenamer.DefaultPattern);
+            registryKey.Write(WindowRegistryKeys.RenameFilesDateTimeSeparator, RenameFilesDateTimeSeparator ?? FileRenamer.DefaultDateTimeSeparator);
+            registryKey.Write(WindowRegistryKeys.RenameFilesDateSource, RenameFilesDateSource ?? DatabaseColumn.DateTime);
+            registryKey.Write(WindowRegistryKeys.RenameFilesCounterStart, RenameFilesCounterStart);
+            registryKey.Write(WindowRegistryKeys.RenameFilesCounterStep, RenameFilesCounterStep);
+            registryKey.Write(WindowRegistryKeys.RenameFilesCounterDigits, RenameFilesCounterDigits);
+            registryKey.Write(WindowRegistryKeys.RenameFilesOrderByDate, RenameFilesOrderByDate);
         }
 
         /// <summary>

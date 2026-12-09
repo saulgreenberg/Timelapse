@@ -1233,6 +1233,17 @@ namespace Timelapse.Controls
             menuItemRename.Click += MenuItemRenameFolder_Click;
             contextMenu.Items.Add(menuItemRename);
 
+            // Rename files item: only for a folder that exists and has files Timelapse records
+            MenuItem menuItemRenameFiles = new()
+            {
+                Header = "Rename files...",
+                Tag = tvi,
+                IsEnabled = folderExists && photosExists,
+                ToolTip = "Rename the image and video files in this folder (not its sub-folders) using a name pattern"
+            };
+            menuItemRenameFiles.Click += MenuItemRenameFiles_Click;
+            contextMenu.Items.Add(menuItemRenameFiles);
+
             // Delete folder item
             // Delete folder item (this is optional, as its not allowed for the root folder)
             if (includeDeleteItem)
@@ -1330,6 +1341,28 @@ namespace Timelapse.Controls
             if (sender is MenuItem mi)
             {
                 InitiateRenameUI((TreeViewItem)mi.Tag);
+            }
+        }
+
+        // Rename the files in this folder (only), via the Rename files dialog
+        private void MenuItemRenameFiles_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node)
+            {
+                return;
+            }
+            if (false == node.FolderExists || false == Directory.Exists(Path.Combine(this.RootPathToImages, node.Path)))
+            {
+                Flash(tvi);
+                return;
+            }
+            RenameFilesInFolder dialog = new(ParentDialogWindow, FileDatabase, node.Path);
+            dialog.ShowDialog();
+            if (dialog.RenamedCount > 0 || dialog.WereFilesReleased)
+            {
+                // The folders are unchanged, but the main window must re-select its files to show their new names (and to
+                // show its files again, as it let go of them for the rename even if that failed)
+                WereEditsMade = true;
             }
         }
 

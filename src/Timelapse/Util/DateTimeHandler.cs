@@ -202,11 +202,10 @@ namespace Timelapse.Util
         #endregion
 
         #region Static Try Reading DateTimeOriginalFromMetadata
-        // CURRENTLY UNUSED
+        // Used by FileRenamer (Folder editor | Rename files... with dates from file metadata).
         // There is an issue with Reconyx cameras in how it stores the original 'Date / Time' metadata tag's value
         // To get around this, we first try to get that tag's value using the standard method. If it doesn't work,
         // we try again using the Reconyx-specific method.
-        // ReSharper disable once UnusedMember.Global
         public static bool TryReadDateTimeOriginalFromMetadata(string filePath, out DateTime dateTime)
         {
             dateTime = DateTime.MinValue;

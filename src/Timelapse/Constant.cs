@@ -705,6 +705,15 @@ namespace Timelapse.Constant
         // list of most recently image sets opened by Timelapse
         public const string RecentlyOpenedTemplateFiles = "RecentlyOpenedTemplateFiles";
 
+        // The settings last used by Folder editor | Rename files...
+        public const string RenameFilesPattern = "RenameFilesPattern";
+        public const string RenameFilesDateTimeSeparator = "RenameFilesDateTimeSeparator";
+        public const string RenameFilesDateSource = "RenameFilesDateSource";
+        public const string RenameFilesCounterStart = "RenameFilesCounterStart";
+        public const string RenameFilesCounterStep = "RenameFilesCounterStep";
+        public const string RenameFilesCounterDigits = "RenameFilesCounterDigits";
+        public const string RenameFilesOrderByDate = "RenameFilesOrderByDate";
+
         // Set Bookmark scale and transform coordinates
         public const string BookmarkScaleX = "BookmarkScaleX";
         public const string BookmarkScaleY = "BookmarkScaleY";

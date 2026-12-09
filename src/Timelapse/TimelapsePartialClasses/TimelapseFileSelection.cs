@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -267,6 +268,35 @@ namespace Timelapse
                 return;
             }
             e.Handled = true;
+        }
+        #endregion
+
+        #region Releasing files before they are renamed
+        /// <summary>
+        /// Lets go of the files the main window may hold open - the image or video shown, the thumbnails, and cached
+        /// images - so that renaming them (Folder editor | Rename files...) isn't blocked by Windows. The display is blank
+        /// until the files are next selected and shown, which the Folder editor's caller does when it closes.
+        /// </summary>
+        public void ReleaseFilesForRenaming(IEnumerable<long> fileIDs)
+        {
+            FilePlayer_Stop();
+            timerFileNavigator.Stop();
+            MarkableCanvas.ReleaseDisplayedFiles();
+            if (DataHandler?.ImageCache != null)
+            {
+                foreach (long id in fileIDs)
+                {
+                    DataHandler.ImageCache.TryInvalidate(id);
+                }
+                DataHandler.ImageCache.Reset();
+            }
+
+            // Let WPF finish with what it was showing (e.g., closing the video), then free any bitmaps that still keep a file
+            // open (images loaded for quick display read their file as needed, so they hold it until they're collected)
+            Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
         }
         #endregion
 

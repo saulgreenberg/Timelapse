@@ -973,8 +973,14 @@ namespace Timelapse
 
         private async Task MenuItemFolderEditor_ClickAsync()
         {
+            // The folder editor needs an open image set
+            if (DataHandler?.FileDatabase == null)
+            {
+                return;
+            }
+
             // Warn the user about using the folder editor if metadata is in use
-            if (DataHandler?.FileDatabase?.MetadataInfo is { RowCount: > 0 })
+            if (DataHandler.FileDatabase.MetadataInfo is { RowCount: > 0 })
             {
                 if (false == Dialogs.FolderEditorMetadataWarning(this))
                 {
@@ -982,13 +988,25 @@ namespace Timelapse
                 }
             }
 
-            RelativePathEditor relativePathEditor = new(this, DataHandler?.FileDatabase);
+            // Note what is shown now - the file, and in the thumbnail grid its position and selection - by file ID, so it can
+            // be shown again afterwards: IDs don't change when folders or files are renamed or moved, but positions may
+            // (and renaming files releases the display - see ReleaseFilesForRenaming - which forgets the current file)
+            long currentFileID = DataHandler.ImageCache?.Current?.ID ?? DatabaseValues.DefaultFileID;
+            Controls.ThumbnailGridVirtualized.ViewState gridState = MarkableCanvas.IsThumbnailGridVirtualizedVisible
+                ? MarkableCanvas.ThumbnailGridVirtualized.GetViewState()
+                : null;
+
+            RelativePathEditor relativePathEditor = new(this, DataHandler.FileDatabase);
             if (true == relativePathEditor.ShowDialog())
             {
                 // true is returned if any edits were actually made by the user that led to changes
-                // So reselect/display the files to show those changes
+                // So reselect/display the files to show those changes, returning to the same file(s)
                 // We also clear the items in the select menu folder tree view, which means it will be rebuilt with the new folder structure
-                await FilesSelectAndShowAsync().ConfigureAwait(true);
+                await FilesSelectAndShowAsync(currentFileID, DataHandler.FileDatabase.FileSelectionEnum).ConfigureAwait(true);
+                if (gridState != null && MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+                {
+                    MarkableCanvas.ThumbnailGridVirtualized.RestoreViewState(gridState);
+                }
                 this.MenuItemSelectByFolder_ResetFolderList();
             }
         }
