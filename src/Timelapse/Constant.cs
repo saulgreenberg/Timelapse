@@ -469,6 +469,7 @@ namespace Timelapse.Constant
     }
     public static class File
     {
+        public const string AddaxAIFolder = ".addaxai"; // Sub-folder that AddaxAI may create in an image set's folders; never searched for files
         public const string AviFileExtension = ".avi";
         public const string BackupFolder = "Backups"; // Sub-folder that will contain database and csv file backups  
         public const string BackupCheckpointIndicator = ".Checkpoint-"; // string added to the backup file path for special backup files
@@ -497,7 +498,6 @@ namespace Timelapse.Constant
         public const string RecognitionJsonDataFileName = "recognitionData.json";
         public const string NetworkRecycleBin = "@Recycle";
         public const string TemplateDatabaseFileExtension = ".tdb";
-        public const string VideoThumbnailFolderName = ".vthumb";
         public const int MaxPathLength = 259; // One less than the permissable length of 260, as I'm not sure how the null at the end of as string is counted
 
         public static readonly TimeSpan BackupInterval = TimeSpan.FromMinutes(30);

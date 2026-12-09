@@ -87,7 +87,7 @@ namespace Timelapse.Dialog
 
             // Get all the ddb files contained by subfolders under the rootFolder, excluding those directly in the root folder
             sourceDdbFilePaths = FilesFolders.GetAllFilesInFoldersAndSubfoldersMatchingPattern(rootFolderPath,
-                "*" + File.FileDatabaseFileExtension, true, true, null);
+                "*" + File.FileDatabaseFileExtension, true, null);
             sourceDdbFilePaths.RemoveAll(Item => Path.GetDirectoryName(Item) == rootFolderPath);
         }
 

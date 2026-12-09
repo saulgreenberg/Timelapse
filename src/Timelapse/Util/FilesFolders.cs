@@ -25,6 +25,26 @@ namespace Timelapse.Util
     /// </summary>
     public static class FilesFolders
     {
+        #region Folders never searched
+        // Sub-folders that are never searched for images, videos or other files, at any depth: Timelapse's own backups and
+        // deleted files, a network drive's recycle bin, and AddaxAI's working folder
+        private static readonly string[] SkippedFolderNames =
+        [
+            Constant.File.BackupFolder,
+            Constant.File.DeletedFilesFolder,
+            Constant.File.NetworkRecycleBin,
+            Constant.File.AddaxAIFolder
+        ];
+
+        /// <summary>
+        /// Whether a folder with this name is never searched (see SkippedFolderNames). Not case-sensitive, as Windows folder names aren't.
+        /// </summary>
+        public static bool IsSkippedFolder(string folderName)
+        {
+            return SkippedFolderNames.Any(skipped => string.Equals(skipped, folderName, StringComparison.OrdinalIgnoreCase));
+        }
+        #endregion
+
         #region Try versions for file utilities
 
         // Try to delete the indicated file
@@ -407,8 +427,7 @@ namespace Timelapse.Util
             }
             foreach (DirectoryInfo subDir in subDirs)
             {
-                // Skip the following folders
-                if (subDir.Name == Constant.File.BackupFolder || subDir.Name == Constant.File.DeletedFilesFolder || subDir.Name == Constant.File.VideoThumbnailFolderName)
+                if (IsSkippedFolder(subDir.Name))
                 {
                     continue;
                 }
@@ -417,9 +436,11 @@ namespace Timelapse.Util
         }
 
         /// <summary>
-        /// Populate foundFiles with files matching the patternfound by recursively descending the startFolder path.
+        /// Populate foundFiles with files matching the pattern found by recursively descending the startFolder path.
+        /// Sub-folders that are never searched (see IsSkippedFolder) are always skipped; with ignoreSkippedFolders, so is
+        /// startFolder itself if it's one of them.
         /// </summary>
-        public static List<string> GetAllFilesInFoldersAndSubfoldersMatchingPattern(string startFolder, string pattern, bool ignoreBackupFolder, bool ignoreDeletedFolder, List<string> foundFiles)
+        public static List<string> GetAllFilesInFoldersAndSubfoldersMatchingPattern(string startFolder, string pattern, bool ignoreSkippedFolders, List<string> foundFiles)
         {
             if (startFolder == null)
             {
@@ -430,16 +451,12 @@ namespace Timelapse.Util
             try
             {
                 string foldername = startFolder.Split(Path.DirectorySeparatorChar).Last();
-                if ((ignoreBackupFolder && foldername == Constant.File.BackupFolder) || (ignoreDeletedFolder && foldername == Constant.File.DeletedFilesFolder))
-                {
-
-                }
-                else
+                if (false == (ignoreSkippedFolders && IsSkippedFolder(foldername)))
                 {
                     foundFiles.AddRange(Directory.GetFiles(startFolder, pattern, SearchOption.TopDirectoryOnly));
                     foreach (string directory in Directory.GetDirectories(startFolder))
                     {
-                        GetAllFilesInFoldersAndSubfoldersMatchingPattern(directory, pattern, true, true, foundFiles);
+                        GetAllFilesInFoldersAndSubfoldersMatchingPattern(directory, pattern, true, foundFiles);
                     }
                 }
             }
@@ -537,12 +554,12 @@ namespace Timelapse.Util
             }
             foreach (DirectoryInfo subDir in subDirs)
             {
-                // Skip the following folders
-                if (subDir.Name == Constant.File.BackupFolder || subDir.Name == Constant.File.DeletedFilesFolder || subDir.Name == Constant.File.VideoThumbnailFolderName)
+                if (IsSkippedFolder(subDir.Name))
                 {
                     continue;
                 }
-                return GetAllFoldersExceptBackupAndDeletedFolders(subDir.FullName, folderPaths, prefixPath);
+                // (This used to 'return' the recursive call, so only the first sub-folder of each folder was ever visited)
+                GetAllFoldersExceptBackupAndDeletedFolders(subDir.FullName, folderPaths, prefixPath);
             }
             return folderPaths;
         }
@@ -641,7 +658,7 @@ namespace Timelapse.Util
         public static List<Tuple<string, string>> SearchForFoldersContainingFileName(string rootFolder, string fileName)
         {
             List<string> foundFiles = [];
-            GetAllFilesInFoldersAndSubfoldersMatchingPattern(rootFolder, fileName, true, true, foundFiles);
+            GetAllFilesInFoldersAndSubfoldersMatchingPattern(rootFolder, fileName, true, foundFiles);
             // strip off the root folder, leaving just the relative path/filename portion
 
             List<Tuple<string, string>> relativePathFileNameList = [];
@@ -1220,10 +1237,7 @@ namespace Timelapse.Util
             }
             foreach (DirectoryInfo subDir in subDirs)
             {
-                // Skip the following folders
-                if (subDir.Name == Constant.File.BackupFolder || subDir.Name == Constant.File.DeletedFilesFolder
-                                                              || subDir.Name == Constant.File.VideoThumbnailFolderName
-                                                              || subDir.Name == Constant.File.NetworkRecycleBin)
+                if (IsSkippedFolder(subDir.Name))
                 {
                     continue;
                 }
