@@ -605,13 +605,14 @@ namespace Timelapse.Controls
             }
 
             // Rename the folder, both on disk and in the database
+            PathList pathListBefore = MyPathList.DeepClone();
             MoveFolderResultEnum result = DoRenameFolder(oldPath, newPath);
             if (result == MoveFolderResultEnum.Success)
             {
                 // Update the tree's paths: only the start of the paths in and under the folder changes
-                MyPathList.Items = [.. MyPathList.Items.Select(item => FileDatabase.IsSameOrUnderFolder(item.Path, oldPath)
-                    ? new PathItem(newPath + item.Path[oldPath.Length..], item.ContainsImages)
-                    : item)];
+                ReplacePathPrefixInPathList(oldPath, newPath);
+                bool existsOnDisk = Directory.Exists(Path.Combine(RootPathToImages, newPath));
+                AddUndoStep($"rename {node.Name} to {newName}", null, pathListBefore, () => UndoRenameFolder(oldPath, newPath, existsOnDisk));
             }
             else
             {
@@ -957,7 +958,7 @@ namespace Timelapse.Controls
             // Problems: the moved folders' data, deleted as they change level
             if (movedDataDeleted)
             {
-                problems.Add($"[li]{alert}This folder data will be deleted, and can't be undone:" +
+                problems.Add($"[li]{alert}This folder data will be deleted (Undo puts it back):" +
                              SubList([.. movedData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(movedData),
                                  "folders' data", "Folder data that will be deleted", 2, details));
             }
@@ -1017,7 +1018,7 @@ namespace Timelapse.Controls
                     (movedNodes.Count == 1 ? "[br 0]Should the moved folder use it?" : "[br 0]Should the moved folders use it?"),
                     questionDetails, "Use that data", "Discard that data",
                     "[li][b]Use that data[/b] if it belongs to the moved folders, e.g., they used to be there." +
-                    $"[li]{alert}[b]Discard that data[/b] to start without it (can't be undone)." +
+                    $"[li]{alert}[b]Discard that data[/b] to start without it." +
                     "[li][b]Cancel[/b] leaves the folder where it is.");
             }
 
@@ -1110,12 +1111,17 @@ namespace Timelapse.Controls
             {
                 folderDataToDelete.AddRange(askLeftoverData);
             }
+            // Copy the folder data the move could delete or replace, and the folder list, so Undo can put them back
+            PathList pathListBefore = MyPathList.DeepClone();
+            var savedFolderData = FileDatabase.CopyFolderDataRowsInOrUnderFolders([sourcePath, newPath]);
             if (false == FileDatabase.MoveFolderPath(sourcePath, newPath, shift == 0, folderDataToDelete))
             {
                 // 5. Put the folder back, so nothing has changed
                 if (sourceExists && FilesFolders.TryMoveFolderIfExists(newFullPath, sourceFullPath) != MoveFolderResultEnum.Success)
                 {
-                    // Rare: the folder is now at the new location on disk, but Timelapse's data still has it at the old one, so it will show as missing
+                    // Rare: the folder is now at the new location on disk, but Timelapse's data still has it at the old one, so it will show as missing.
+                    // Earlier undo steps may no longer apply
+                    ClearUndoSteps();
                     Dialogs.DisplayError(ParentDialogWindow, "The folder was moved, but Timelapse's data wasn't updated",
                         $"Timelapse couldn't update its data file for the move, and then couldn't put the folder back. It is now at [i]{newPath}[/i], " +
                         $"but Timelapse still expects it at [i]{sourcePath}[/i], so it will show as missing.[br 6]" +
@@ -1131,6 +1137,11 @@ namespace Timelapse.Controls
             UpdatePathListAfterMove(sourcePath, newPath, destinationPath);
             RebuildTreeAndNodes();
             Flash(TreeViewFindMatchingPath(newPath));
+
+            bool folderDataRemoved = movedDataDeleted || folderDataToDelete.Count > 0;
+            AddUndoStep($"move {sourceName} into {(string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name)}",
+                folderDataRemoved ? "The folder data the move deleted or replaced will be put back." : null, pathListBefore,
+                () => UndoMoveFolder(sourcePath, newPath, sourceExists, savedFolderData));
         }
 
         // Why a folder can't be moved into a destination folder, or null if it can.
@@ -1328,8 +1339,11 @@ namespace Timelapse.Controls
             // Deletions will only work on folders that are not currently in the TImelapse database.
             // Thus rebuilding the tree should suffice, as it would no longer be present when we search for other
             // folders under the root folder
+            PathList pathListBefore = MyPathList.DeepClone();
             MyPathList.Items.RemoveAll(p => p.Path.Equals(node.Path, StringComparison.OrdinalIgnoreCase));
             RebuildTreeAndNodes();
+            string deletedPath = node.Path;
+            AddUndoStep($"delete the folder {node.Name}", null, pathListBefore, () => UndoDeleteFolder(deletedPath));
         }
         #endregion
 
@@ -1477,7 +1491,6 @@ namespace Timelapse.Controls
                 // Failed for some reason so abort. No need to do anything else, as the CreateNewFolder would have displayed an error message dialog
                 return;
             }
-
             // Get the destination node. 
             if (destinationTvi.Tag is not Node destinationNode)
             {
@@ -1560,6 +1573,11 @@ namespace Timelapse.Controls
                     : $"{notMovedBack.Count} file(s) could not be put back, and are still in [i]{destinationNode.Path}[/i]: "
                       + string.Join(", ", notMovedBack.Take(10)) + (notMovedBack.Count > 10 ? ", ..." : string.Empty)
                       + $"{Environment.NewLine}Move them back into [i]{(string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Path)}[/i] using Windows Explorer, as otherwise Timelapse will not be able to find them.";
+                if (notMovedBack.Count > 0 || false == newFolderRemoved)
+                {
+                    // Not everything was put back, so earlier undo steps may no longer apply
+                    ClearUndoSteps();
+                }
                 DisplayFeedback("The files were not moved into a new folder", $"{failureReason}{Environment.NewLine}{Environment.NewLine}{outcome}");
                 return;
             }
@@ -1578,6 +1596,11 @@ namespace Timelapse.Controls
             }
             RebuildTreeAndNodes();
             Flash(TreeViewFindMatchingPath(destinationNode.Path));
+
+            string originalFolderPath = sourceNode.Path ?? string.Empty;
+            string createdFolderPath = destinationNode.Path;
+            AddUndoStep($"move {movedFiles.Count} files into the new folder {newFolderName}", null, originalPathList,
+                () => UndoMoveFilesIntoNewFolder(originalFolderPath, createdFolderPath, movedFiles));
         }
 
         // The IDs of the currently selected files that are directly in the folder (not in its sub-folders)
@@ -1739,12 +1762,20 @@ namespace Timelapse.Controls
                 List<string> missingRelativePaths = TimelapseWindow.GetMissingFolders(FileDatabase, node.Path);
                 if (missingRelativePaths.Count > 0)
                 {
+                    // What Undo needs to put back: the folder list, the files' paths, and the folder data (which finding them can move or copy)
+                    PathList pathListBefore = MyPathList.DeepClone();
+                    List<(long Id, string RelativePath)> oldFilePaths = FileDatabase.GetFileIdsAndPathsInFolders(missingRelativePaths);
+                    var savedFolderData = FileDatabase.CopyAllFolderDataRows();
                     if (true != TimelapseWindow.CorrectForMissingFolders(ParentDialogWindow, FileDatabase, missingRelativePaths))
                     {
                         // Cancelled, or nothing was changed
                         return;
                     }
                     WereEditsMade = true;
+                    string folderPath = node.Path ?? string.Empty;
+                    string folderName = string.IsNullOrEmpty(folderPath) ? "the root folder" : node.Name;
+                    AddUndoStep($"find the missing folder {folderName}", "Its files will be shown as missing again.", pathListBefore,
+                        () => UndoFindMissingFolder(folderPath, oldFilePaths, savedFolderData, pathListBefore));
                 }
                 // Reload the tree, also when nothing was missing after all (e.g., the folder was put back in File Explorer meanwhile)
                 await AsyncInitialize(ParentDialogWindow, FileDatabase, initializeProgressHandler, initializeCancelTokenSource);
@@ -1770,7 +1801,14 @@ namespace Timelapse.Controls
                         return;
                     }
                 }
-                CreateNewFolder(tvi, true);
+                PathList pathListBefore = MyPathList.DeepClone();
+                TreeViewItem newFolderTvi = CreateNewFolder(tvi, true);
+                if (newFolderTvi?.Tag is Node newFolderNode)
+                {
+                    // Recorded before the new folder's name is edited, which (if changed) is a rename step of its own
+                    string newFolderPath = newFolderNode.Path;
+                    AddUndoStep($"create the folder {newFolderNode.Name}", null, pathListBefore, () => UndoCreateFolder(newFolderPath));
+                }
             }
         }
 
@@ -1806,6 +1844,19 @@ namespace Timelapse.Controls
             }
             RenameFilesInFolder dialog = new(ParentDialogWindow, FileDatabase, node.Path);
             dialog.ShowDialog();
+            if (dialog.RenamedFiles.Count > 0)
+            {
+                string folderPath = node.Path ?? string.Empty;
+                List<(long Id, string OldName, string NewName)> renamedFiles = [.. dialog.RenamedFiles];
+                string folderName = string.IsNullOrEmpty(folderPath) ? "the root folder" : node.Name;
+                AddUndoStep($"rename {renamedFiles.Count} files in {folderName}", null, MyPathList.DeepClone(),
+                    () => UndoRenameFiles(folderPath, renamedFiles));
+            }
+            else if (dialog.RenamedCount > 0)
+            {
+                // Files were renamed that aren't recorded (e.g., an earlier, interrupted rename was finished), so earlier steps may not apply
+                ClearUndoSteps();
+            }
             if (dialog.RenamedCount > 0 || dialog.WereFilesReleased)
             {
                 // The folders are unchanged, but the main window must re-select its files to show their new names (and to
@@ -1836,6 +1887,348 @@ namespace Timelapse.Controls
                 }
                 //FLASH FLASH FLASH
             }
+        }
+        #endregion
+
+        #region Undo (while the folder editor is open)
+        // Each change made in the folder editor that can be undone adds a step, and Undo reverses the latest one (one at a time).
+        // The history lasts only while the editor is open. Every change can be undone; the history is cleared only if a change fails
+        // part way and can't put everything back, as the earlier steps may no longer apply after that.
+        // Before undoing, each step checks that the folders are as the change left them, and refuses otherwise (e.g., if changed in Windows Explorer).
+        // pathListBefore: the folder list before the change, so after undoing it the folders are shown in the same order as before.
+        // undo returns whether it was undone, and the folder to flash (or null)
+        private sealed class UndoStep(string description, string note, PathList pathListBefore, Func<(bool Done, string FlashPath)> undo)
+        {
+            public string Description { get; } = description;
+            public string Note { get; } = note;
+            public PathList PathListBefore { get; } = pathListBefore;
+            public Func<(bool Done, string FlashPath)> Undo { get; } = undo;
+        }
+
+        private readonly Stack<UndoStep> undoSteps = new();
+
+        // Raised when steps are added, undone or cleared, so the editor can update its Undo button
+        public event EventHandler UndoStateChanged;
+        public bool CanUndo => undoSteps.Count > 0;
+        public string UndoDescription => undoSteps.Count > 0 ? undoSteps.Peek().Description : null;
+
+        private void AddUndoStep(string description, string note, PathList pathListBefore, Func<(bool Done, string FlashPath)> undo)
+        {
+            undoSteps.Push(new(description, note, pathListBefore, undo));
+            UndoStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void ClearUndoSteps()
+        {
+            if (undoSteps.Count > 0)
+            {
+                undoSteps.Clear();
+                UndoStateChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        // Undo the latest change, after confirming it. If it can't be undone, the step stays, so it can be tried again
+        // (e.g., after putting a folder back in Windows Explorer)
+        public void UndoLastChange()
+        {
+            if (undoSteps.Count == 0)
+            {
+                return;
+            }
+            UndoStep step = undoSteps.Peek();
+            if (false == Dialogs.FolderEditorUndoDialog(ParentDialogWindow, step.Description, step.Note))
+            {
+                return;
+            }
+            (bool done, string flashPath) = step.Undo();
+            if (done)
+            {
+                undoSteps.Pop();
+                RestorePathListOrder(step.PathListBefore);
+                RebuildTreeAndNodes();
+                if (flashPath != null)
+                {
+                    Flash(TreeViewFindMatchingPath(flashPath));
+                }
+                UndoStateChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        // Put the folder list back in the order it had before a change, so the undone folders appear where they were.
+        // Folders not in that list (if any) keep their order, after the others
+        private void RestorePathListOrder(PathList pathListBefore)
+        {
+            if (pathListBefore == null)
+            {
+                return;
+            }
+            Dictionary<string, int> positionBefore = new(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < pathListBefore.Items.Count; i++)
+            {
+                positionBefore.TryAdd(pathListBefore.Items[i].Path ?? string.Empty, i);
+            }
+            // OrderBy is stable, so folders not in the earlier list keep their order among themselves
+            MyPathList.Items = [.. MyPathList.Items.OrderBy(item => positionBefore.TryGetValue(item.Path ?? string.Empty, out int position) ? position : int.MaxValue)];
+        }
+
+        private void DisplayUndoRefused(string details)
+        {
+            DisplayFeedback("Nothing was undone",
+                $"{details} so it can't be undone safely.[br 6]" +
+                "If you put things back as they were (e.g., in Windows Explorer), you can try Undo again. " +
+                "Otherwise, close and reopen the folder editor to see the folders as they are now.");
+        }
+
+        // Replace the start of each path in the path list that is the folder or under it
+        private void ReplacePathPrefixInPathList(string oldPath, string newPath)
+        {
+            MyPathList.Items = [.. MyPathList.Items.Select(item => FileDatabase.IsSameOrUnderFolder(item.Path, oldPath)
+                ? new PathItem(newPath + item.Path[oldPath.Length..], item.ContainsImages)
+                : item)];
+        }
+
+        // Undo renaming originalPath to currentPath: rename it back, on disk (if it exists) and in the database, which moves its folder data back too
+        private (bool Done, string FlashPath) UndoRenameFolder(string originalPath, string currentPath, bool existedOnDisk)
+        {
+            string currentFullPath = Path.Combine(RootPathToImages, currentPath);
+            string originalFullPath = Path.Combine(RootPathToImages, originalPath);
+            bool isCapitalizationOnly = string.Equals(originalPath, currentPath, StringComparison.OrdinalIgnoreCase);
+            if (Directory.Exists(currentFullPath) != existedOnDisk
+                || (false == isCapitalizationOnly && (Directory.Exists(originalFullPath) || File.Exists(originalFullPath)
+                                                     || MyPathList.Items.Any(item => FileDatabase.IsSameOrUnderFolder(item.Path, originalPath)))))
+            {
+                DisplayUndoRefused($"[i]{currentPath}[/i] or [i]{originalPath}[/i] changed since the rename,");
+                return (false, null);
+            }
+            MoveFolderResultEnum result = DoRenameFolder(currentPath, originalPath);
+            if (result != MoveFolderResultEnum.Success)
+            {
+                Dialogs.RenameRelativePathError(ParentDialogWindow, result, currentPath, originalPath);
+                RebuildTreeAndNodes();
+                return (false, null);
+            }
+            ReplacePathPrefixInPathList(currentPath, originalPath);
+            return (true, originalPath);
+        }
+
+        // Undo moving originalPath to currentPath: move it back on disk (if it exists), then in one database transaction move its files' paths back
+        // and put back the folder data in or under both paths as it was before the move (savedFolderData), so data the move deleted or replaced returns
+        private (bool Done, string FlashPath) UndoMoveFolder(string originalPath, string currentPath, bool existedOnDisk, List<FileDatabase.FolderDataRowCopy> savedFolderData)
+        {
+            string currentFullPath = Path.Combine(RootPathToImages, currentPath);
+            string originalFullPath = Path.Combine(RootPathToImages, originalPath);
+            if (Directory.Exists(currentFullPath) != existedOnDisk
+                || Directory.Exists(originalFullPath) || File.Exists(originalFullPath)
+                || (existedOnDisk && false == Directory.Exists(Path.Combine(RootPathToImages, GetParent(originalPath))))
+                || MyPathList.Items.Any(item => FileDatabase.IsSameOrUnderFolder(item.Path, originalPath)))
+            {
+                DisplayUndoRefused($"[i]{currentPath}[/i], or where it came from ([i]{originalPath}[/i]), changed since the move,");
+                return (false, null);
+            }
+            if (existedOnDisk)
+            {
+                GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsInFolder(currentPath));
+                WereEditsMade = true;
+                MoveFolderResultEnum moveResult = FilesFolders.TryMoveFolderIfExists(currentFullPath, originalFullPath);
+                if (moveResult != MoveFolderResultEnum.Success)
+                {
+                    Dialogs.RenameRelativePathError(ParentDialogWindow, moveResult, currentPath, originalPath, true);
+                    return (false, null);
+                }
+            }
+            if (false == FileDatabase.UndoMoveFolderPath(currentPath, originalPath, savedFolderData))
+            {
+                if (existedOnDisk && FilesFolders.TryMoveFolderIfExists(originalFullPath, currentFullPath) != MoveFolderResultEnum.Success)
+                {
+                    // The folder and Timelapse's data now disagree, so no undo step applies any more
+                    ClearUndoSteps();
+                    Dialogs.DisplayError(ParentDialogWindow, "The folder was moved back, but Timelapse's data wasn't updated",
+                        $"Timelapse couldn't update its data file to undo the move, and then couldn't put the folder where it was. It is now at [i]{originalPath}[/i], " +
+                        $"but Timelapse still expects it at [i]{currentPath}[/i], so it will show as missing.[br 6]" +
+                        "Close the folder editor, move the folder in Windows Explorer, then try again. Or use [i]Find this missing folder...[/i] on it.");
+                    return (false, null);
+                }
+                Dialogs.RenameRelativePathError(ParentDialogWindow, MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated, currentPath, originalPath, true);
+                return (false, null);
+            }
+            WereEditsMade = true;
+            UpdatePathListAfterMove(currentPath, originalPath, GetParent(originalPath));
+            return (true, originalPath);
+        }
+
+        // Undo moving a folder's image/video files into a new sub-folder: move them back on disk, then in the database,
+        // then remove the new folder if that leaves it empty. If anything fails, the files already moved back go into the new folder again.
+        private (bool Done, string FlashPath) UndoMoveFilesIntoNewFolder(string originalFolderPath, string createdFolderPath, List<(string From, string To)> movedFiles)
+        {
+            string createdFullPath = Path.Combine(RootPathToImages, createdFolderPath);
+            string originalName = string.IsNullOrEmpty(originalFolderPath) ? "the root folder" : $"[i]{originalFolderPath}[/i]";
+            if (false == Directory.Exists(createdFullPath)
+                || movedFiles.Any(file => false == File.Exists(file.To) || File.Exists(file.From) || Directory.Exists(file.From)))
+            {
+                DisplayUndoRefused($"The files in [i]{createdFolderPath}[/i] or in {originalName} changed since they were moved,");
+                return (false, null);
+            }
+
+            GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsDirectlyInFolder(createdFolderPath));
+            WereEditsMade = true;
+            List<(string From, string To)> movedBack = [];
+            string failureReason = null;
+            foreach ((string from, string to) in movedFiles)
+            {
+                try
+                {
+                    File.Move(to, from);
+                    movedBack.Add((from, to));
+                }
+                catch (Exception e)
+                {
+                    failureReason = $"Windows could not move the file [i]{Path.GetFileName(to)}[/i] back. The Windows error message was: {e.Message}";
+                    break;
+                }
+            }
+            if (failureReason == null && false == FileDatabase.MoveFilesInSubfolderBackToFolder(originalFolderPath, Path.GetFileName(createdFolderPath)))
+            {
+                failureReason = "Timelapse could not update its data file to the files' old folder.";
+            }
+            if (failureReason != null)
+            {
+                List<string> notReturned = [];
+                for (int i = movedBack.Count - 1; i >= 0; i--)
+                {
+                    try
+                    {
+                        File.Move(movedBack[i].From, movedBack[i].To);
+                    }
+                    catch
+                    {
+                        notReturned.Add(Path.GetFileName(movedBack[i].From));
+                    }
+                }
+                string outcome = notReturned.Count == 0
+                    ? "Nothing was changed: the files are still in the new folder."
+                    : $"{notReturned.Count} file(s) are back in {originalName} on disk, but Timelapse expects them in [i]{createdFolderPath}[/i]: " +
+                      string.Join(", ", notReturned.Take(10)) + (notReturned.Count > 10 ? ", ..." : string.Empty) +
+                      $". Move them into [i]{createdFolderPath}[/i] using Windows Explorer, as otherwise Timelapse will not be able to find them.";
+                if (notReturned.Count > 0)
+                {
+                    ClearUndoSteps();
+                }
+                DisplayFeedback("Nothing was undone", $"{failureReason}[br 6]{outcome}");
+                return (false, null);
+            }
+
+            // Remove the new folder, if that leaves it empty
+            bool createdFolderRemoved = false;
+            try
+            {
+                if (false == Directory.EnumerateFileSystemEntries(createdFullPath).Any())
+                {
+                    Directory.Delete(createdFullPath);
+                    createdFolderRemoved = true;
+                }
+            }
+            catch
+            {
+                // The new folder stays, and is shown as such
+            }
+            foreach (PathItem pathItem in MyPathList.Items)
+            {
+                if (string.Equals(pathItem.Path ?? string.Empty, originalFolderPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    pathItem.ContainsImages = true;
+                }
+                else if (string.Equals(pathItem.Path, createdFolderPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    pathItem.ContainsImages = false;
+                }
+            }
+            if (createdFolderRemoved)
+            {
+                MyPathList.Items.RemoveAll(item => string.Equals(item.Path, createdFolderPath, StringComparison.OrdinalIgnoreCase));
+            }
+            return (true, originalFolderPath);
+        }
+
+        // Undo renaming files in a folder: rename them back with the same renamer, which checks the names and puts everything back if any rename fails
+        private (bool Done, string FlashPath) UndoRenameFiles(string folderPath, List<(long Id, string OldName, string NewName)> renamedFiles)
+        {
+            if (false == Directory.Exists(Path.Combine(RootPathToImages, folderPath)))
+            {
+                DisplayUndoRefused($"[i]{folderPath}[/i] is no longer there,");
+                return (false, null);
+            }
+            List<FileRenamer.PlannedRename> plan = [.. renamedFiles.Select(file => new FileRenamer.PlannedRename { Id = file.Id, OldName = file.NewName, NewName = file.OldName })];
+            GlobalReferences.MainWindow.ReleaseFilesForRenaming(renamedFiles.Select(file => file.Id));
+            WereEditsMade = true;
+            FileRenamer.RenameResult result = FileRenamer.Rename(FileDatabase, folderPath, plan);
+            if (false == result.Success)
+            {
+                DisplayFeedback("Nothing was undone", result.Message);
+                return (false, null);
+            }
+            return (true, folderPath);
+        }
+
+        // Undo finding a missing folder: in Timelapse's data only (as finding it changed nothing on disk), give its files their old paths back
+        // and put back the folder data as it was, then show the folders as they were before
+        private (bool Done, string FlashPath) UndoFindMissingFolder(string folderPath, List<(long Id, string RelativePath)> oldFilePaths,
+            List<FileDatabase.FolderDataRowCopy> savedFolderData, PathList pathListBefore)
+        {
+            WereEditsMade = true;
+            if (false == FileDatabase.UndoFindMissingFolders(oldFilePaths, savedFolderData))
+            {
+                DisplayFeedback("Nothing was undone", "Timelapse couldn't update its data file, so nothing was changed.");
+                return (false, null);
+            }
+            MyPathList = pathListBefore.DeepClone();
+            return (true, folderPath);
+        }
+
+        // Undo creating a new folder: remove it, if it is still empty
+        private (bool Done, string FlashPath) UndoCreateFolder(string folderPath)
+        {
+            string fullPath = Path.Combine(RootPathToImages, folderPath);
+            if (false == Directory.Exists(fullPath) || Directory.EnumerateFileSystemEntries(fullPath).Any() || FileDatabase.CountFilesInOrUnderFolder(folderPath) > 0)
+            {
+                DisplayUndoRefused($"[i]{folderPath}[/i] is no longer an empty folder,");
+                return (false, null);
+            }
+            try
+            {
+                Directory.Delete(fullPath);
+            }
+            catch (Exception e)
+            {
+                DisplayFeedback("Nothing was undone", $"Windows could not remove the folder [i]{folderPath}[/i]: {e.Message}");
+                return (false, null);
+            }
+            MyPathList.Items.RemoveAll(item => item.Path.Equals(folderPath, StringComparison.OrdinalIgnoreCase));
+            return (true, null);
+        }
+
+        // Undo deleting an empty folder: create it again
+        private (bool Done, string FlashPath) UndoDeleteFolder(string folderPath)
+        {
+            string fullPath = Path.Combine(RootPathToImages, folderPath);
+            if (Directory.Exists(fullPath) || File.Exists(fullPath) || false == Directory.Exists(Path.Combine(RootPathToImages, GetParent(folderPath))))
+            {
+                DisplayUndoRefused($"[i]{folderPath}[/i] or the folder it was in changed since it was deleted,");
+                return (false, null);
+            }
+            try
+            {
+                Directory.CreateDirectory(fullPath);
+            }
+            catch (Exception e)
+            {
+                DisplayFeedback("Nothing was undone", $"Windows could not create the folder [i]{folderPath}[/i] again: {e.Message}");
+                return (false, null);
+            }
+            if (false == MyPathList.Items.Any(item => item.Path.Equals(folderPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                MyPathList.Items.Add(new(folderPath, false));
+            }
+            return (true, folderPath);
         }
         #endregion
 

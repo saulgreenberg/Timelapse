@@ -39,6 +39,8 @@
                 <!--<Button Name="RefreshCompletely" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="10,10,10,10" Click="RefreshCompletelyButton_Click">_Refresh completely</Button>-->
                 <Button DockPanel.Dock="Left" Name="SortButton" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="10,10,30,10" Click="SortButton_Click">_Sort the folders</Button>
                 <Button DockPanel.Dock="Right" Name="DoneButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="100" Padding="10" Margin="10,10,10,10" Click="DoneButton_Click">_Done</Button>
+                <Button DockPanel.Dock="Right" Name="UndoButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="100" Padding="10" Margin="10,10,0,10" IsEnabled="False"
+                        ToolTip="Nothing to undo" ToolTipService.ShowOnDisabled="True" Click="UndoButton_Click">_Undo</Button>
             </DockPanel>
             <Rectangle Fill="#FF868686" Height="2" HorizontalAlignment="Stretch" DockPanel.Dock="Top"/>
             <Grid DockPanel.Dock="Top" >

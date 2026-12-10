@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using Timelapse.Constant;
 
 namespace Timelapse.Undo
 {
@@ -350,6 +352,49 @@ namespace Timelapse.Undo
             {
                 Changed?.Invoke(this, EventArgs.Empty);
             }
+        }
+
+        /// <summary>
+        /// After folders were renamed or moved, or files moved between folders (Folder editor): discard the history only if some step depends on
+        /// files' folders or names (see DependsOnFilePaths). Otherwise keep it, as its steps find their files by ID, which those changes don't alter.
+        /// Returns true if the history was cleared.
+        /// </summary>
+        public bool ClearIfAnyStepDependsOnFilePaths(string reason)
+        {
+            bool hadSteps;
+            lock (historyLock)
+            {
+                // An open group is an action still being recorded, so it is cleared to be safe
+                if (openGroups.Count == 0 && false == undoSteps.Any(DependsOnFilePaths) && false == redoSteps.Any(DependsOnFilePaths))
+                {
+                    return false;
+                }
+                hadSteps = undoSteps.Count > 0 || redoSteps.Count > 0;
+                ClearLocked(reason);
+            }
+            if (hadSteps)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+            return true;
+        }
+
+        // Whether undoing or redoing a step would put back, or rely on, files' folders or names, which folder changes may have made out of date:
+        // - it changed a file's RelativePath or File,
+        // - it changed a row holding a path: a folder data row (keyed by its folder's path), or a whole record added or removed (which holds its path),
+        // - it moved files on disk (a created file, or deleted files set aside), or it replaces the whole database (check in).
+        // Ordinary field edits (and marker changes, keyed by ID) don't.
+        private static bool DependsOnFilePaths(UndoStep step)
+        {
+            static bool HasPathColumn(IReadOnlyDictionary<string, string> values) =>
+                values != null && (values.ContainsKey(DatabaseColumn.RelativePath) || values.ContainsKey(DatabaseColumn.File));
+
+            return step.CreatedFile != null
+                   || step.DeletedFiles is { Count: > 0 }
+                   || step.DatabaseSnapshot != null
+                   || step.Changes.Any(change => change.DataLabel == DatabaseColumn.RelativePath || change.DataLabel == DatabaseColumn.File)
+                   || step.RowChanges.Any(rowChange => rowChange.KeyColumn == DatabaseColumn.FolderDataPath
+                                                       || HasPathColumn(rowChange.Before) || HasPathColumn(rowChange.After));
         }
         #endregion
 

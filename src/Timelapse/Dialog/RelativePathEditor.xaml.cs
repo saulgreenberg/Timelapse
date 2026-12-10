@@ -21,6 +21,7 @@ namespace Timelapse.Dialog
             FormattedDialogHelper.SetupStaticReferenceResolver(Message);
             Owner = owner;
             FileDatabase = fileDatabase;
+            RelativePathControl.UndoStateChanged += RelativePathControl_UndoStateChanged;
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -51,6 +52,7 @@ namespace Timelapse.Dialog
                     ? this.Message.Hint.Replace(iconListEnd, "in your sub-folder structure," + redBarItem)
                     : this.Message.Hint + "[li] A red bar on the left of a folder's icon means that folder has folder data associated with it.";
             }
+            this.Message.Solution += "[li] Use [i]Undo[/i] to reverse your changes, one at a time, until you click [i]Done[/i].";
             this.Message.BuildContentFromProperties();
             Dialogs.TryPositionAndFitDialogIntoWindow(this);
 
@@ -68,6 +70,18 @@ namespace Timelapse.Dialog
                 // Abort this, likely due to a user's progress cancel event
                 DialogResult = false;
             }
+        }
+
+        private void UndoButton_Click(object sender, RoutedEventArgs e)
+        {
+            RelativePathControl.UndoLastChange();
+        }
+
+        // Enable the Undo button when there is something to undo, with its tooltip naming the change
+        private void RelativePathControl_UndoStateChanged(object sender, EventArgs e)
+        {
+            UndoButton.IsEnabled = RelativePathControl.CanUndo;
+            UndoButton.ToolTip = RelativePathControl.CanUndo ? $"Undo: {RelativePathControl.UndoDescription}" : "Nothing to undo";
         }
 
         private void DoneButton_Click(object sender, RoutedEventArgs e)

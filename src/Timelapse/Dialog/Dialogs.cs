@@ -3388,6 +3388,22 @@ namespace Timelapse.Dialog
             return true;
         }
 
+        // Folder editor | Undo: confirm undoing the latest change. description: e.g., "move Deployment3a into Station1"; note: an extra line, or null
+        public static bool FolderEditorUndoDialog(Window owner, string description, string note)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            var dialog = new FormattedDialog()
+            {
+                Owner = owner,
+                DialogTitle = "Undo",
+                Icon = DialogIconType.Question,
+                What = $"Undo your last change: [b]{description}[/b]?" + (string.IsNullOrEmpty(note) ? string.Empty : $"[li]{note}"),
+                Solution = "[b]OK[/b] undoes it; [b]Cancel[/b] keeps it.",
+            };
+            SetFolderEditorDialogWidth(dialog);
+            return true == dialog.BuildAndShowDialog();
+        }
+
         // Folder editor | New folder (from the context menu), when the new folder would be below the lowest folder level.
         // parentFolderName: the folder's name (not its path), or "the root folder"; levelNames: e.g., "Project › Station › Deployment"
         public static bool? FolderEditorNewEmptyFolderBeyondLevelsWarning(Window owner, string parentFolderName, string lowestLevelName, string levelNames)

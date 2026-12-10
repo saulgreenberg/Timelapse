@@ -769,6 +769,160 @@ namespace Timelapse.Database
                 }
             }
 
+            return ExecuteFolderPathQueries(queries, oldPath, newPath, operationDescription);
+        }
+
+        /// <summary>
+        /// A copy of a folder data row, so it can be put back (Folder editor | Undo): its level, and every column's value, including its ID and path
+        /// </summary>
+        public sealed record FolderDataRowCopy(int Level, Dictionary<string, string> Values);
+
+        /// <summary>
+        /// Copies of the folder data rows in or under any of the folders, at every level below the root's, regardless of capitalization
+        /// </summary>
+        public List<FolderDataRowCopy> CopyFolderDataRowsInOrUnderFolders(IEnumerable<string> folders)
+        {
+            List<string> folderList = [.. folders];
+            return CopyFolderDataRows(path => folderList.Any(folder => IsSameOrUnderFolder(path, folder)));
+        }
+
+        /// <summary>
+        /// Copies of all the folder data rows, at every level below the root's
+        /// </summary>
+        public List<FolderDataRowCopy> CopyAllFolderDataRows()
+        {
+            return CopyFolderDataRows(_ => true);
+        }
+
+        private List<FolderDataRowCopy> CopyFolderDataRows(Func<string, bool> includePath)
+        {
+            List<FolderDataRowCopy> copies = [];
+            if (MetadataTablesByLevel == null)
+            {
+                return copies;
+            }
+            foreach ((int level, DataTableBackedList<MetadataRow> rows) in MetadataTablesByLevel)
+            {
+                if (level <= 1 || rows == null)
+                {
+                    continue;
+                }
+                foreach (MetadataRow row in rows)
+                {
+                    if (includePath(row[DatabaseColumn.FolderDataPath]))
+                    {
+                        copies.Add(new(level, rows.ColumnNames.ToDictionary(column => column, column => row[column])));
+                    }
+                }
+            }
+            return copies;
+        }
+
+        /// <summary>
+        /// Undo a folder move (Folder editor | Undo), all in one transaction: move the files' paths from currentPath back to originalPath,
+        /// and replace the folder data in or under either path with the rows copied before the move (so data the move deleted or replaced comes back).
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool UndoMoveFolderPath(string currentPath, string originalPath, List<FolderDataRowCopy> savedRows)
+        {
+            List<string> queries = [];
+            if (MetadataInfo != null)
+            {
+                foreach (MetadataInfoRow metadataInfoRow in MetadataInfo)
+                {
+                    string tableName = MetadataComposeTableNameFromLevel(metadataInfoRow.Level);
+                    if (metadataInfoRow.Level > 1 && Database.TableExists(tableName))
+                    {
+                        queries.Add($"DELETE FROM {tableName} WHERE {CreateSameOrUnderFolderCondition(DatabaseColumn.FolderDataPath, currentPath)} " +
+                                    $"OR {CreateSameOrUnderFolderCondition(DatabaseColumn.FolderDataPath, originalPath)}");
+                    }
+                }
+            }
+            queries.Add(CreateRenameFolderPathQuery(DBTables.FileData, DatabaseColumn.RelativePath, currentPath, originalPath));
+            AddInsertFolderDataRowQueries(queries, savedRows);
+            return ExecuteFolderPathQueries(queries, currentPath, originalPath, "undo the folder move in the data file");
+        }
+
+        /// <summary>
+        /// The files in each of these folders (not their sub-folders): their ID and their relative path exactly as recorded
+        /// </summary>
+        public List<(long Id, string RelativePath)> GetFileIdsAndPathsInFolders(IEnumerable<string> folders)
+        {
+            List<string> folderList = [.. folders];
+            List<(long Id, string RelativePath)> files = [];
+            if (folderList.Count == 0)
+            {
+                return files;
+            }
+            string query = $"SELECT {DatabaseColumn.ID}, {DatabaseColumn.RelativePath} FROM {DBTables.FileData} " +
+                           $"WHERE {DatabaseColumn.RelativePath} COLLATE NOCASE IN ({string.Join(", ", folderList.Select(Sql.Quote))})";
+            System.Data.DataTable table = Database.GetDataTableFromSelect(query);
+            if (table != null)
+            {
+                foreach (System.Data.DataRow row in table.Rows)
+                {
+                    files.Add((Convert.ToInt64(row[0]), row[1] as string ?? string.Empty));
+                }
+            }
+            return files;
+        }
+
+        /// <summary>
+        /// Undo finding missing folders (Folder editor | Undo), in one transaction: give the files their old relative paths back (by ID),
+        /// and replace all the folder data with the rows copied before (as finding them can move or copy folder data).
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool UndoFindMissingFolders(List<(long Id, string RelativePath)> oldFilePaths, List<FolderDataRowCopy> savedRows)
+        {
+            const int idsPerQuery = 500;
+            List<string> queries = [];
+            if (MetadataInfo != null)
+            {
+                foreach (MetadataInfoRow metadataInfoRow in MetadataInfo)
+                {
+                    string tableName = MetadataComposeTableNameFromLevel(metadataInfoRow.Level);
+                    if (metadataInfoRow.Level > 1 && Database.TableExists(tableName))
+                    {
+                        queries.Add($"DELETE FROM {tableName}");
+                    }
+                }
+            }
+            foreach (IGrouping<string, (long Id, string RelativePath)> folder in (oldFilePaths ?? []).GroupBy(file => file.RelativePath, StringComparer.Ordinal))
+            {
+                foreach ((long Id, string RelativePath)[] chunk in folder.Chunk(idsPerQuery))
+                {
+                    queries.Add($"UPDATE {DBTables.FileData} SET {DatabaseColumn.RelativePath} = {Sql.Quote(folder.Key)} " +
+                                $"WHERE {DatabaseColumn.ID} IN ({string.Join(", ", chunk.Select(file => file.Id))})");
+                }
+            }
+            AddInsertFolderDataRowQueries(queries, savedRows);
+            return ExecuteFolderPathQueries(queries, null, null, "undo finding the missing folder in the data file");
+        }
+
+        // Queries that put copied folder data rows back, each with its old ID
+        private void AddInsertFolderDataRowQueries(List<string> queries, List<FolderDataRowCopy> savedRows)
+        {
+            foreach (FolderDataRowCopy savedRow in savedRows ?? [])
+            {
+                string tableName = MetadataComposeTableNameFromLevel(savedRow.Level);
+                if (savedRow.Level <= 1 || false == Database.TableExists(tableName))
+                {
+                    continue;
+                }
+                // The ID goes back unquoted, so the row gets its old ID
+                string values = string.Join(", ", savedRow.Values.Select(pair =>
+                    pair.Key == DatabaseColumn.ID && long.TryParse(pair.Value, out long id)
+                        ? id.ToString()
+                        : pair.Value == null ? "NULL" : Sql.Quote(pair.Value)));
+                queries.Add($"INSERT INTO {tableName} ({string.Join(", ", savedRow.Values.Keys)}) VALUES ({values})");
+            }
+        }
+
+        // Run the queries that change folder paths in one transaction, offering to retry if that fails, then refresh what depends on the paths:
+        // the undo history is cleared, the folder lists and folder data are reloaded, and a folder selection in or under oldPath follows it to newPath.
+        // Returns false if the database couldn't be updated, in which case nothing was changed.
+        private bool ExecuteFolderPathQueries(List<string> queries, string oldPath, string newPath, string operationDescription)
+        {
             SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(queries);
             while (!updateResult.Success)
             {
@@ -784,14 +938,15 @@ namespace Timelapse.Database
                 updateResult = Database.ExecuteNonQueryWithRollback(queries);
             }
 
-            UndoHistory.Clear("Folders were renamed or moved");
+            // Field edits recorded by file ID stay undoable; steps that depend on files' folders or names are cleared
+            UndoHistory.ClearIfAnyStepDependsOnFilePaths("Folders were renamed or moved");
             ResetAfterPossibleRelativePathChanges();
             InvalidateAllFoldersCache();
             MetadataTableLoadRowsFromDatabase();
 
-            // Keep a folder selection on the renamed folder (or the sub-folder it was on)
+            // Keep a folder selection on the folder (or the sub-folder it was on). No paths (null) leave it as it is
             SearchTerm relativePathTerm = CustomSelection?.SearchTerms.Find(term => term.DataLabel == DatabaseColumn.RelativePath);
-            if (relativePathTerm != null && IsSameOrUnderFolder(relativePathTerm.DatabaseValue, oldPath))
+            if (oldPath != null && newPath != null && relativePathTerm != null && IsSameOrUnderFolder(relativePathTerm.DatabaseValue, oldPath))
             {
                 relativePathTerm.DatabaseValue = newPath + relativePathTerm.DatabaseValue[oldPath.Length..];
             }
@@ -821,10 +976,41 @@ namespace Timelapse.Database
                         $"WHERE {DatabaseColumn.RelativePath} = {Sql.Quote(folderPath)} COLLATE NOCASE";
             }
 
+            return ExecuteFilesFolderQuery(query, "move the files into the new folder in the data file");
+        }
+
+        /// <summary>
+        /// Undo MoveFilesInFolderIntoSubfolder (Folder editor | Undo): move the files directly in the sub-folder back into the folder, in the database only.
+        /// Each file's path keeps its capitalization, as only the sub-folder's name is taken off its end.
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool MoveFilesInSubfolderBackToFolder(string folderPath, string subfolderName)
+        {
+            string query;
+            if (string.IsNullOrEmpty(folderPath))
+            {
+                // Back into the root folder
+                query = $"UPDATE {DBTables.FileData} SET {DatabaseColumn.RelativePath} = '' " +
+                        $"WHERE {DatabaseColumn.RelativePath} = {Sql.Quote(subfolderName)} COLLATE NOCASE";
+            }
+            else
+            {
+                string suffix = "\\" + subfolderName;
+                query = $"UPDATE {DBTables.FileData} SET {DatabaseColumn.RelativePath} = " +
+                        $"substr({DatabaseColumn.RelativePath}, 1, length({DatabaseColumn.RelativePath}) - length({Sql.Quote(suffix)})) " +
+                        $"WHERE {DatabaseColumn.RelativePath} = {Sql.Quote(folderPath + suffix)} COLLATE NOCASE";
+            }
+            return ExecuteFilesFolderQuery(query, "move the files back in the data file");
+        }
+
+        // Run a query that changes the folder of some files, offering to retry if that fails, then refresh what depends on the files' folders.
+        // Returns false if the database couldn't be updated, in which case nothing was changed.
+        private bool ExecuteFilesFolderQuery(string query, string operationDescription)
+        {
             SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(query);
             while (!updateResult.Success)
             {
-                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "move the files into the new folder in the data file", updateResult, FilePath);
+                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, operationDescription, updateResult, FilePath);
                 if (retryChoice != true)
                 {
                     if (retryChoice == false)
@@ -836,7 +1022,8 @@ namespace Timelapse.Database
                 updateResult = Database.ExecuteNonQueryWithRollback(query);
             }
 
-            UndoHistory.Clear("Folders were renamed or moved");
+            // Field edits recorded by file ID stay undoable; steps that depend on files' folders or names are cleared
+            UndoHistory.ClearIfAnyStepDependsOnFilePaths("Files were moved to another folder");
             ResetAfterPossibleRelativePathChanges();
             InvalidateAllFoldersCache();
             return true;

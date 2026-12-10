@@ -42,6 +42,9 @@ namespace Timelapse.Dialog
         // Whether any files were renamed (so the Folder editor knows its data changed)
         public int RenamedCount { get; private set; }
 
+        // The files renamed by this dialog (its ID, old and new name), so the folder editor can undo it
+        public List<(long Id, string OldName, string NewName)> RenamedFiles { get; } = [];
+
         // Whether the main window let go of its files for a rename, so it must show them again afterwards
         public bool WereFilesReleased { get; private set; }
         #endregion
@@ -513,6 +516,7 @@ namespace Timelapse.Dialog
 
             Mouse.OverrideCursor = Cursors.Wait;
             FileRenamer.RenameResult result;
+            List<(long Id, string OldName, string NewName)> willRename;
             try
             {
                 // The main window may hold the shown image or video (or thumbnails) open, which would stop them being renamed
@@ -521,6 +525,7 @@ namespace Timelapse.Dialog
                     GlobalReferences.MainWindow.ReleaseFilesForRenaming(Plan.Where(p => p.WillRename).Select(p => p.Id));
                     WereFilesReleased = true;
                 }
+                willRename = [.. Plan.Where(p => p.WillRename).Select(p => (p.Id, p.OldName, p.NewName))];
                 result = FileRenamer.Rename(FileDatabase, RelativePath, Plan);
             }
             finally
@@ -531,6 +536,8 @@ namespace Timelapse.Dialog
             RenamedCount += result.RenamedCount;
             if (result.Success)
             {
+                // Renaming is all or nothing, so on success every planned file was renamed
+                RenamedFiles.AddRange(willRename);
                 MessageBox.Show(this, result.Message, "Rename files", MessageBoxButton.OK, MessageBoxImage.Information);
                 DialogResult = RenamedCount > 0;
             }
