@@ -1712,6 +1712,26 @@ namespace Timelapse.Database
             string query = Sql.SelectCountStarFrom + DBTables.FileData + Sql.Where + DatabaseColumn.RelativePath + Sql.Equal + Sql.Quote(RelativePath);
             return Database.ScalarGetScalarFromSelectAsInt(query);
         }
+
+        // The names of the files Timelapse has in a folder (not its sub-folders), regardless of capitalization
+        // (used to recognize a missing folder that was renamed by its files - see FilesFolders.TryGetMissingFolders)
+        public HashSet<string> GetFileNamesInRelativePath(string relativePath)
+        {
+            string query = $"SELECT {DatabaseColumn.File} FROM {DBTables.FileData} WHERE {DatabaseColumn.RelativePath} = {Sql.Quote(relativePath)}";
+            HashSet<string> fileNames = new(StringComparer.OrdinalIgnoreCase);
+            using DataTable dataTable = Database.GetDataTableFromSelect(query);
+            if (dataTable != null)
+            {
+                foreach (DataRow row in dataTable.Rows)
+                {
+                    if (row[0] is string fileName)
+                    {
+                        fileNames.Add(fileName);
+                    }
+                }
+            }
+            return fileNames;
+        }
         #endregion
 
         #region Exists matching files  

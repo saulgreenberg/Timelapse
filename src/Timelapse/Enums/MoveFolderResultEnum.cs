@@ -5,6 +5,7 @@
         Success,
         FailAsSourceFolderDoesNotExist,
         FailAsDestinationFolderExists,
-        FailDueToSystemMoveException
+        FailDueToSystemMoveException,
+        FailAsDatabaseCouldNotBeUpdated
     }
 }

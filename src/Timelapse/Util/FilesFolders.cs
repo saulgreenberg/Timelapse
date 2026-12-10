@@ -120,6 +120,49 @@ namespace Timelapse.Util
             }
         }
 
+        // Rename (move) a folder as TryMoveFolderIfExists does, but also allow a change of capitalization alone (e.g., site1 to Site1).
+        // Windows sees such a destination as the folder itself, so that is done in two steps via a temporary name.
+        public static MoveFolderResultEnum TryRenameFolder(string sourceFolderPath, string destinationFolderPath)
+        {
+            if (false == string.Equals(sourceFolderPath, destinationFolderPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return TryMoveFolderIfExists(sourceFolderPath, destinationFolderPath);
+            }
+            if (false == Directory.Exists(sourceFolderPath))
+            {
+                return MoveFolderResultEnum.FailAsSourceFolderDoesNotExist;
+            }
+            string temporaryFolderPath = $"{sourceFolderPath}~{Guid.NewGuid():N}";
+            try
+            {
+                Directory.Move(sourceFolderPath, temporaryFolderPath);
+            }
+            catch (Exception exception)
+            {
+                TracePrint.PrintMessage($"Rename not done of {sourceFolderPath} to {destinationFolderPath}: {exception.Message}");
+                return MoveFolderResultEnum.FailDueToSystemMoveException;
+            }
+            try
+            {
+                Directory.Move(temporaryFolderPath, destinationFolderPath);
+                return MoveFolderResultEnum.Success;
+            }
+            catch (Exception exception)
+            {
+                // Put the original name back
+                TracePrint.PrintMessage($"Rename not done of {sourceFolderPath} to {destinationFolderPath}: {exception.Message}");
+                try
+                {
+                    Directory.Move(temporaryFolderPath, sourceFolderPath);
+                }
+                catch (Exception restoreException)
+                {
+                    TracePrint.PrintMessage($"Could not restore {temporaryFolderPath} to {sourceFolderPath}: {restoreException.Message}");
+                }
+                return MoveFolderResultEnum.FailDueToSystemMoveException;
+            }
+        }
+
         // Try to create a subfolder iwth the given name in the indicated folder
         public static CreateSubfolderResultEnum TryCreateSubfolderInFolder(string sourceFolderPath, string destinationSubfolderName)
         {
@@ -566,11 +609,13 @@ namespace Timelapse.Util
         #endregion
 
         #region Public Static Methods - Get Missing Folders
-        // For each missingFolderPath, gets its folder name and search for its first counterpart in the subdirectory under rootPath.
-        // Returns a dictionary where 
-        // - key is each missing relativePath, 
-        // - value is the possible found relativePath, or string.Empty if there is no match
-        public static Dictionary<string, List<string>> TryGetMissingFolders(string rootPath, List<string> missingFolderPaths)
+        // For each missing folder (a relative path), find the folders under rootPath that may be where it is now.
+        // Returns a dictionary where
+        // - key is each missing relativePath,
+        // - value is a (possibly empty) list of possible relative paths: first those with the same folder name (i.e., moved),
+        //   then, if fileDatabase is given, those whose image and video files match the missing folder's (i.e., renamed - see AddFoldersMatchingByContents)
+        // Folder names are compared regardless of capitalization, as Windows does.
+        public static Dictionary<string, List<string>> TryGetMissingFolders(string rootPath, List<string> missingFolderPaths, FileDatabase fileDatabase = null)
         {
             if (missingFolderPaths == null)
             {
@@ -582,20 +627,15 @@ namespace Timelapse.Util
             foreach (string missingFolderPath in missingFolderPaths)
             {
                 string missingFolderName = Path.GetFileName(missingFolderPath);
-                List<string> matches = [];
-                foreach (string oneFolderPath in allFolderPaths)
-                {
-                    string allRelativePathName = Path.GetFileName(oneFolderPath);
-                    if (String.Equals(missingFolderName, allRelativePathName))
-                    {
-                        matches.Add(oneFolderPath);
-                    }
-                }
-                matchingFolders.Add(missingFolderPath, matches);
+                matchingFolders.Add(missingFolderPath,
+                    [.. allFolderPaths.Where(folderPath => string.Equals(missingFolderName, Path.GetFileName(folderPath), StringComparison.OrdinalIgnoreCase))]);
             }
+            AddFoldersMatchingByContents(rootPath, allFolderPaths, matchingFolders, fileDatabase);
             return matchingFolders;
         }
 
+        // As TryGetMissingFolders, but a folder with the same name is a possible match only if it has as many image and video files as
+        // Timelapse has for the missing folder. Folders matching by contents are added as in TryGetMissingFolders.
         public static Dictionary<string, List<string>> TryGetMissingFoldersStringent(string rootPath, List<string> missingFolderPaths, FileDatabase fileDatabase)
         {
             if (missingFolderPaths == null || fileDatabase == null)
@@ -615,36 +655,94 @@ namespace Timelapse.Util
                 List<string> matches = [];
                 foreach (string oneFolderPath in allFolderPaths)
                 {
-                    string allRelativePathName = Path.GetFileName(oneFolderPath);
-                    if (String.Equals(missingFolderName, allRelativePathName))
+                    // Only add a folder of the same name if it has the same number of images/videos in it.
+                    if (string.Equals(missingFolderName, Path.GetFileName(oneFolderPath), StringComparison.OrdinalIgnoreCase)
+                        && GetImageAndVideoFileNames(Path.Combine(rootPath, oneFolderPath)).Count == countInDatabase)
                     {
-                        string[] extensions =
-                        [
-                            Constant.File.JpgFileExtension,
-                            Constant.File.AviFileExtension,
-                            Constant.File.ASFFileExtension,
-                            Constant.File.Mp4FileExtension,
-                            Constant.File.MovFileExtension
-                        ];
-                        List<string> filesInFolder =
-                            [.. Directory.EnumerateFiles(Path.Combine(rootPath, oneFolderPath))];
-                        int fileCount = 0;
-                        foreach (string extension in extensions)
-                        {
-                            fileCount += filesInFolder.Count(f =>
-                                f.EndsWith(extension, StringComparison.CurrentCultureIgnoreCase));
-                        }
-                        // Only add the folder if it has the same number of images/videos in it.
-                        if (fileCount == countInDatabase)
-                        {
-                            matches.Add(oneFolderPath);
-                        }
-                        //Debug.Print(countInDatabase.ToString() + " | " + fileCount + " | " + missingFolderName + " | " + oneFolderPath);
+                        matches.Add(oneFolderPath);
                     }
                 }
                 matchingFolders.Add(missingFolderPath, matches);
             }
+            AddFoldersMatchingByContents(rootPath, allFolderPaths, matchingFolders, fileDatabase);
             return matchingFolders;
+        }
+
+        // Find folders that may be missing folders renamed (e.g., in File Explorer), by their contents: a folder matches a missing folder
+        // if its image and video files have exactly the names of the missing folder's files in the database (so also their number).
+        // Only folders Timelapse has no files for are considered, as a renamed folder is one Timelapse doesn't know yet. That also
+        // keeps it fast and avoids false matches, as most folders (with typical camera names like IMG0001.JPG) are already known.
+        // Matches are added after any already in matchingFolders.
+        private static void AddFoldersMatchingByContents(string rootPath, List<string> allFolderPaths, Dictionary<string, List<string>> matchingFolders, FileDatabase fileDatabase)
+        {
+            if (fileDatabase == null || matchingFolders.Count == 0)
+            {
+                return;
+            }
+            HashSet<string> foldersKnownToTimelapse = new(fileDatabase.GetDistinctValuesInColumn(DBTables.FileData, DatabaseColumn.RelativePath).Cast<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            List<string> unknownFolders = [.. allFolderPaths.Where(folderPath => false == foldersKnownToTimelapse.Contains(folderPath))];
+            if (unknownFolders.Count == 0)
+            {
+                return;
+            }
+
+            // The file names in each unknown folder, read only when needed
+            Dictionary<string, HashSet<string>> fileNamesByUnknownFolder = [];
+            // The missing folders each unknown folder matches by contents
+            Dictionary<string, List<string>> missingFoldersByUnknownFolder = new(StringComparer.OrdinalIgnoreCase);
+            foreach ((string missingFolderPath, List<string> matches) in matchingFolders)
+            {
+                HashSet<string> missingFileNames = fileDatabase.GetFileNamesInRelativePath(missingFolderPath);
+                if (missingFileNames.Count == 0)
+                {
+                    continue;
+                }
+                foreach (string unknownFolder in unknownFolders)
+                {
+                    if (matches.Contains(unknownFolder, StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (false == fileNamesByUnknownFolder.TryGetValue(unknownFolder, out HashSet<string> fileNames))
+                    {
+                        fileNames = new(GetImageAndVideoFileNames(Path.Combine(rootPath, unknownFolder)), StringComparer.OrdinalIgnoreCase);
+                        fileNamesByUnknownFolder.Add(unknownFolder, fileNames);
+                    }
+                    if (fileNames.SetEquals(missingFileNames))
+                    {
+                        if (false == missingFoldersByUnknownFolder.TryGetValue(unknownFolder, out List<string> missingFolders))
+                        {
+                            missingFolders = [];
+                            missingFoldersByUnknownFolder.Add(unknownFolder, missingFolders);
+                        }
+                        missingFolders.Add(missingFolderPath);
+                    }
+                }
+            }
+
+            // Suggest a folder only if it matches just one missing folder. If it matches several (e.g., they all had IMG0001 to IMG0100),
+            // contents can't tell which it is, and accepting it for more than one would put both folders' files in it
+            foreach ((string unknownFolder, List<string> missingFolders) in missingFoldersByUnknownFolder)
+            {
+                if (missingFolders.Count == 1)
+                {
+                    matchingFolders[missingFolders[0]].Add(unknownFolder);
+                }
+            }
+        }
+
+        // The names of the image and video files in a folder (not its sub-folders), as Timelapse would load them; empty if it can't be read
+        private static List<string> GetImageAndVideoFileNames(string folderPath)
+        {
+            try
+            {
+                return FilesRemoveAllButImagesAndVideos([.. Directory.EnumerateFiles(folderPath).Select(Path.GetFileName)]);
+            }
+            catch
+            {
+                return [];
+            }
         }
         #endregion
 

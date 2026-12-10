@@ -12,7 +12,10 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Colours = Timelapse.Constant.Colours;
+using Timelapse.ControlsMetadata;
 using Timelapse.Database;
+using Timelapse.DataStructures;
+using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
 using Timelapse.Enums;
@@ -78,6 +81,10 @@ namespace Timelapse.Controls
         // them from other paths which are not associated with Timelapse images.
         private PathList MyPathList = new();
 
+        // As passed to AsyncInitialize, so the tree can be reloaded
+        private IProgress<ProgressBarArguments> initializeProgressHandler;
+        private CancellationTokenSource initializeCancelTokenSource;
+
         // For recording mouse down and dragging state during certain click and drag and drop operations
         private Point _lastMouseDown;
         private TreeViewItem draggedItem, _target;
@@ -107,8 +114,12 @@ namespace Timelapse.Controls
 
             FileDatabase = fileDatabase;
             ParentDialogWindow = owner;
+            // Kept so the tree can be reloaded (e.g., after Find this missing folder...), which starts from an empty path list
+            initializeProgressHandler = progressHandler;
+            initializeCancelTokenSource = cancelTokenSource;
+            MyPathList = new();
 
-            // Start: Wrap long operations to show progress: 
+            // Start: Wrap long operations to show progress:
             // Get the relative paths from the database
             RelativePaths = await BusyCancelIndicator.ProgressWrapper(FileDatabase.AsyncGetRelativePaths, progressHandler, cancelTokenSource, "Retrieving folders. Please wait...", true);
             if (RelativePaths == null)
@@ -330,7 +341,6 @@ namespace Timelapse.Controls
         #region UI interactions: Rename TextBox
         private double textBoxEditNodeMinWidth = -1;
         private string originalTextInHeader;
-        private string originalPathInHeader;
 
         // Initiate renaming:
         // - position and size the rename texbox atop the node
@@ -344,14 +354,8 @@ namespace Timelapse.Controls
                     return;
                 }
 
+                // A missing folder can be renamed too: that renames it only in Timelapse's data (see DoRenameFolder)
                 Node node = (Node)tvi.Tag;
-                if (false == node.FolderExists)
-                {
-                    // If the folder doesn't exists, flash the node and don't start the editing operation
-                    // Note that other error checking means that we really should never get to this point.
-                    Flash(tvi);
-                    return;
-                }
 
                 // Bring the tree view item into view. If that requires scrolling, we don't want the scroll change event to fire.
                 // Afterwards, we do want it to fire as then it will handle positioning the TextBoxEditNode as it is scrolled,
@@ -374,7 +378,6 @@ namespace Timelapse.Controls
                 TextBoxEditNode.CaretIndex = node.Path.Length;
                 TextBoxEditNode.Focus();
                 originalTextInHeader = node.Name;
-                originalPathInHeader = node.Path;
             }
             catch (Exception e)
             {
@@ -438,10 +441,22 @@ namespace Timelapse.Controls
         // Handle particular keystrokes while editing.
         private void TextBoxEditNode_OnKeyDown(object sender, KeyEventArgs e)
         {
-            if (sender is TextBox tb)
+            if (sender is not TextBox tb)
             {
-                TextBoxEditNode_DoKeyDown(tb, e.Key);
+                return;
             }
+            if (e.Key == Key.Enter)
+            {
+                // Finish the edit only after this key press's input is fully processed. Completing it can show an error dialog
+                // (e.g., a folder with that name already exists), and if that dialog opened here, the Enter's text input that
+                // follows the KeyDown would press its default OK button before it is shown as a dialog, which crashes
+                // (DialogResult can be set only after Window is created and shown as dialog).
+                // RenameEditCompleted does nothing if the edit has already ended, e.g., by a second Enter.
+                e.Handled = true;
+                Dispatcher.BeginInvoke(RenameEditCompleted, DispatcherPriority.Background);
+                return;
+            }
+            TextBoxEditNode_DoKeyDown(tb, e.Key);
         }
 
         private void TextBoxEditNode_DoKeyDown(TextBox tb, Key key)
@@ -529,124 +544,126 @@ namespace Timelapse.Controls
         #region Invoke and Do: Rename a subfolder
         private void InvokeRename(string newName, TreeViewItem tvi)
         {
-            bool isInteriorNode = false;
-            //Debug.Print("TextInvoked:" + newName);
-            // Get the node corresponding to that TreeViewItem, but exit if null
-            Node node = (Node)tvi.Tag;
-            if (node == null)
+            if (tvi.Tag is not Node node)
             {
                 return;
             }
-
-            // Create a deep copy of the current path list.
-            // In case of error, this will let us restore things to their original state 
-            PathList originalPathList = MyPathList.DeepClone();
-
-            string newString = node.Path.ReplaceLastOccurrence(node.Name, newName);
-
-            // We don't allow renaming if:
-            // - the new path portion (as delimited with a \) matches an existing path portion, as that would be a duplicate
-            // - the complete path matches an existing complete path portion, as that would also be a duplicate
-
-            // Create a list where its paths don't begin with the exactly matching original path item
-            List<PathItem> tmpPathItemListWithoutMatchingPath = [];
-            foreach (PathItem pathItem in MyPathList.Items)
+            // Typing these characters is blocked, but pasting them isn't (e.g., a \ would move the folder elsewhere, even outside the root folder)
+            if (newName.IndexOfAny(invalidChars) >= 0)
             {
-                if (pathItem.Path.StartsWith(originalPathInHeader + charSeparator)
-                    || pathItem.Path.Equals(originalPathInHeader))
-                {
-                    continue;
-                }
-
-                tmpPathItemListWithoutMatchingPath.Add(pathItem);
+                DisplayFeedback("Rename cancelled", "Windows does not allow folder names to contain any of these characters: \\ / : * ? \" < > |");
+                return;
             }
-
-            // Check to see if there are other paths/nodes partialy or wholey matching the original path item. If so, we shouldn't copy it.
-            bool isMatchToOtherPath = tmpPathItemListWithoutMatchingPath.Any(s =>
-                                          s.Path.StartsWith(newString + charSeparator,
-                                              StringComparison.OrdinalIgnoreCase))
-                                      || tmpPathItemListWithoutMatchingPath.Any(s =>
-                                          s.Path.Equals(newString, StringComparison.OrdinalIgnoreCase));
-            if (isMatchToOtherPath)
+            // Timelapse never looks in folders with these names (e.g., its Backups folder), so its files would seem to disappear
+            if (FilesFolders.IsSkippedFolder(newName))
             {
-                DisplayFeedback("Rename cancelled", $"A path with that name already exists: {newString}");
+                DisplayFeedback("Rename cancelled", $"Timelapse uses folders named '{newName}' for its own purposes, and never looks for images in them.");
                 return;
             }
 
-            // If its under the Root folder, we have to special case it as there is no leading path to make it different from other instances
-            // of the root folder
-            if (newString.IndexOf(charSeparator) < 0)
+            string oldPath = node.Path;
+            string parentPath = GetParent(oldPath);
+            string newPath = string.IsNullOrEmpty(parentPath) ? newName : parentPath + charSeparator + newName;
+
+            // Disallow a name that another folder (on disk or in the database, even if missing) already has, regardless of capitalization.
+            // This folder and its sub-folders don't count, as they are the ones being renamed, so a change of capitalization alone is allowed.
+            if (MyPathList.Items.Any(item => false == FileDatabase.IsSameOrUnderFolder(item.Path, oldPath)
+                                             && FileDatabase.IsSameOrUnderFolder(item.Path, newPath)))
             {
-                PathList newPathList = new();
-                foreach (PathItem item in MyPathList.Items)
-                {
-                    if (item.Path.StartsWith(node.Path + charSeparator, StringComparison.OrdinalIgnoreCase) ||
-                        item.Path.Equals(node.Path, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // this is a renamed item
-                        //newPathList.Items.Add(new PathItem(this.ReplaceFirstOccurrence(item.Path, node.Path, newString),
-                        //    item.ContainsImages));
-                        newPathList.Items.Add(new(item.Path.ReplaceFirstOccurrence(node.Path, newString),
-                            item.ContainsImages));
-                    }
-                    else
-                    {
-                        // this is an unchanged item
-                        newPathList.Items.Add(new(item.Path, item.ContainsImages));
-                    }
-                }
-                MyPathList = newPathList;
+                DisplayFeedback("Rename cancelled", $"A folder with that name already exists: {newPath}");
+                return;
+            }
+
+            // Disallow it if it would give two sets of folder data the same folder: the one renamed, and data left behind for a
+            // folder of the new name that no longer exists (e.g., because its files were all removed)
+            int conflictLevel = FileDatabase.RenameFolderPathDataConflictLevel(oldPath, newPath);
+            if (conflictLevel > 0)
+            {
+                DisplayFeedback("Rename cancelled",
+                    $"Timelapse still has folder data (at the {LevelName(conflictLevel)} level) for a folder named [i]{newPath}[/i] that no longer exists, " +
+                    $"e.g., because all its files were removed. As [i]{oldPath}[/i] has its own data at that level, renaming it would leave two sets of data for one folder." +
+                    "[br 6]Choose a different name.");
+                return;
+            }
+
+            // Rename the folder, both on disk and in the database
+            MoveFolderResultEnum result = DoRenameFolder(oldPath, newPath);
+            if (result == MoveFolderResultEnum.Success)
+            {
+                // Update the tree's paths: only the start of the paths in and under the folder changes
+                MyPathList.Items = [.. MyPathList.Items.Select(item => FileDatabase.IsSameOrUnderFolder(item.Path, oldPath)
+                    ? new PathItem(newPath + item.Path[oldPath.Length..], item.ContainsImages)
+                    : item)];
             }
             else
             {
-                // Change the elements as needed in the path list to reflect the new path 
-                PathList newPathList = new();
-                foreach (PathItem item in MyPathList.Items)
-                {
-                    string path = item.Path;
-                    bool containsPhotos = item.ContainsImages;
-                    newPathList.Items.Add(new(path.Replace(node.Path, newString), containsPhotos));
-                }
-                MyPathList = newPathList;
-            }
-
-
-            // Check to see if the original node was an interior node (i.e., path prefix). If its a '/' terminating prefix for even one of the paths, then it must be
-            // This could be done in one of the other existing loops for efficiencys, but its easier this way
-            foreach (PathItem item in originalPathList.Items)
-            {
-                if (item.Path.StartsWith(node.Path + charSeparator))
-                {
-                    isInteriorNode = true;
-                    break;
-                }
-            }
-
-            // Now try to actually rename the folder, both in the folder structure and the database
-            MoveFolderResultEnum result = DoRenameFolder(node.Path, newString, isInteriorNode);
-            if (result != MoveFolderResultEnum.Success)
-            {
-                Dialogs.RenameRelativePathError(ParentDialogWindow, result, node.Path, newString);
-                // Restore the tree etc to its pre-renamed form
-                MyPathList = originalPathList;
+                Dialogs.RenameRelativePathError(ParentDialogWindow, result, oldPath, newPath);
             }
             RebuildTreeAndNodes();
         }
 
-        private MoveFolderResultEnum DoRenameFolder(string oldFolderPath, string newFolderPath,
-            bool isInteriorNode)
+        // Rename the folder on disk, then in the database (its files' paths and its folder data). If the database can't be updated,
+        // the folder gets its old name back. A missing folder is renamed only in the database, as long as no folder of the new name
+        // exists (pointing a missing folder at an existing one is what File | Find missing folders is for).
+        private MoveFolderResultEnum DoRenameFolder(string oldFolderPath, string newFolderPath)
         {
-            MoveFolderResultEnum result = FilesFolders.TryMoveFolderIfExists(
-                Path.Combine(this.RootPathToImages, oldFolderPath),
-                Path.Combine(this.RootPathToImages, newFolderPath));
-            if (result == MoveFolderResultEnum.Success)
+            string oldFullPath = Path.Combine(RootPathToImages, oldFolderPath);
+            string newFullPath = Path.Combine(RootPathToImages, newFolderPath);
+            bool folderExists = Directory.Exists(oldFullPath);
+            bool isCapitalizationOnly = string.Equals(oldFolderPath, newFolderPath, StringComparison.OrdinalIgnoreCase);
+
+            if (folderExists)
             {
-                // We assume we can always update the database with no errors. 
-                // It would be good if we could get an error code back!
-                FileDatabase.UpdateRelativePathByReplacingPrefix(oldFolderPath, newFolderPath, isInteriorNode);
+                // Let go of any of its files the main window shows or caches, as Windows won't move a folder with a file open in it.
+                // Its display is then refreshed when the editor closes, even if the rename fails.
+                GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsInFolder(oldFolderPath));
                 WereEditsMade = true;
+
+                MoveFolderResultEnum moveResult = FilesFolders.TryRenameFolder(oldFullPath, newFullPath);
+                if (moveResult != MoveFolderResultEnum.Success)
+                {
+                    return moveResult;
+                }
             }
-            return result;
+            else if (false == isCapitalizationOnly && Directory.Exists(newFullPath))
+            {
+                return MoveFolderResultEnum.FailAsDestinationFolderExists;
+            }
+
+            if (false == FileDatabase.RenameFolderPath(oldFolderPath, newFolderPath))
+            {
+                if (folderExists)
+                {
+                    FilesFolders.TryRenameFolder(newFullPath, oldFullPath);
+                }
+                return MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated;
+            }
+            WereEditsMade = true;
+            return MoveFolderResultEnum.Success;
+        }
+
+        // The IDs of the currently selected files that are in the folder or its sub-folders
+        private List<long> FileIDsInFolder(string folderPath)
+        {
+            List<long> ids = [];
+            if (FileDatabase.FileTable != null)
+            {
+                foreach (ImageRow row in FileDatabase.FileTable)
+                {
+                    if (FileDatabase.IsSameOrUnderFolder(row.RelativePath, folderPath))
+                    {
+                        ids.Add(row.ID);
+                    }
+                }
+            }
+            return ids;
+        }
+
+        // The name of a folder level, as shown elsewhere (e.g., in the folder data panels)
+        private string LevelName(int level)
+        {
+            MetadataInfoRow row = FileDatabase.MetadataInfo?.FirstOrDefault(r => r.Level == level);
+            return MetadataUI.CreateTemporaryAliasIfNeeded(level, row?.Alias);
         }
 
         #endregion
@@ -1224,11 +1241,15 @@ namespace Timelapse.Controls
 
 
             // Rename folder item (this is optional, as its not allowed for the root folder)
+            // A missing folder can be renamed too, which renames it only in Timelapse's data
             MenuItem menuItemRename = new()
             {
                 Header = "Rename folder...",
                 Tag = tvi,
-                IsEnabled = folderExists && !isRootFolder
+                IsEnabled = !isRootFolder,
+                ToolTip = folderExists
+                    ? "Rename this folder. Its files' and its folder data's locations are updated to match"
+                    : "This folder is missing, so renaming it renames it only in Timelapse's data (its files' and folder data's locations)"
             };
             menuItemRename.Click += MenuItemRenameFolder_Click;
             contextMenu.Items.Add(menuItemRename);
@@ -1269,6 +1290,19 @@ namespace Timelapse.Controls
             menuOpenInExplorer.Click += MenuOpenInExplorer_Click;
             contextMenu.Items.Add(menuOpenInExplorer);
             contextMenu.Tag = tvi;
+
+            // Find missing folder item: as Edit | Try to find missing folders, but for this folder (and its sub-folders) only
+            MenuItem menuItemFindMissingFolder = new()
+            {
+                Header = "Find this missing folder...",
+                Tag = tvi,
+                IsEnabled = !folderExists && !isRootFolder,
+                ToolTip = folderExists
+                    ? "Only for a missing folder (shown with a missing folder icon)"
+                    : "Look for where this folder (and its missing sub-folders) is now, and update Timelapse's data to match"
+            };
+            menuItemFindMissingFolder.Click += MenuItemFindMissingFolder_Click;
+            contextMenu.Items.Add(menuItemFindMissingFolder);
 
 
             MenuItem menuItemMoveImagesToNewFolder = new()
@@ -1315,6 +1349,35 @@ namespace Timelapse.Controls
                     // Check to ensure that the folder is totally empty, including subfolders and any files
                     deleteMenuItem.IsEnabled = !Directory.EnumerateFileSystemEntries(newFolderPath).Any();
                 }
+            }
+        }
+
+        // Find this missing folder: the Edit | Try to find missing folders dialog, but for the files in this folder and its sub-folders
+        // that are missing. If any are found, the tree is reloaded to show the folders where they now are.
+        private async void MenuItemFindMissingFolder_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node)
+                {
+                    return;
+                }
+                List<string> missingRelativePaths = TimelapseWindow.GetMissingFolders(FileDatabase, node.Path);
+                if (missingRelativePaths.Count > 0)
+                {
+                    if (true != TimelapseWindow.CorrectForMissingFolders(ParentDialogWindow, FileDatabase, missingRelativePaths))
+                    {
+                        // Cancelled, or nothing was changed
+                        return;
+                    }
+                    WereEditsMade = true;
+                }
+                // Reload the tree, also when nothing was missing after all (e.g., the folder was put back in File Explorer meanwhile)
+                await AsyncInitialize(ParentDialogWindow, FileDatabase, initializeProgressHandler, initializeCancelTokenSource);
+            }
+            catch (Exception ex)
+            {
+                TracePrint.CatchException(ex.Message);
             }
         }
 

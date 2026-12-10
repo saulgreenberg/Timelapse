@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -56,7 +57,8 @@ namespace Timelapse
         /// <param name="fileDatabase"></param>
         /// <param name="missingRelativePaths"></param>
         /// <returns>whether any folder are actually missing </returns>
-        private static bool? CorrectForMissingFolders(Window owner, FileDatabase fileDatabase, List<string> missingRelativePaths)
+        // Also used by the Folder editor (Find this missing folder...) for one missing folder
+        internal static bool? CorrectForMissingFolders(Window owner, FileDatabase fileDatabase, List<string> missingRelativePaths)
         {
             // Abort if the arguments for null 
             if (null == fileDatabase) return null;
@@ -64,7 +66,7 @@ namespace Timelapse
 
             // We know that at least one or more folders are missing.
             // For each missing folder path, try to find all folders with the same name under the root folder.
-            Dictionary<string, List<string>> matchingFolderNames = FilesFolders.TryGetMissingFolders(fileDatabase.RootPathToImages, missingRelativePaths);
+            Dictionary<string, List<string>> matchingFolderNames = FilesFolders.TryGetMissingFolders(fileDatabase.RootPathToImages, missingRelativePaths, fileDatabase);
             
             // We want to show the normal cursor when we display dialog boxes, so save the current cursor so we can store it.
             Cursor cursor = Mouse.OverrideCursor;
@@ -92,43 +94,32 @@ namespace Timelapse
                     // Similarly, update the folder location for each level database table if needed
                     if (null != fileDatabase.MetadataTablesByLevel)
                     {
-                        int level = 0;
-                        foreach (KeyValuePair<int, DataTableBackedList<MetadataRow>> kvp in fileDatabase.MetadataTablesByLevel)
+                        // (A copy of the levels, as updating a level's rows reloads it in MetadataTablesByLevel)
+                        foreach (int level in fileDatabase.MetadataTablesByLevel.Keys.ToList())
                         {
-                            level++;
-                            if (kvp.Key == 1)
+                            if (level == 1)
                             {
                                 // Level 1 has no path, so no need to try to update it
                                 continue;
                             }
-                            // We are on other levels. If it has any rows, try to update the FolderDataPath
-                            if (kvp.Value.RowCount > 0)
+                            foreach (string key in finalFileLocations.Keys)
                             {
-                                foreach (string key in finalFileLocations.Keys)
+                                // Get the path part for this level
+                                List<string> oldPaths = FilesFolders.SplitAsCascadingRelativePath(key);
+                                List<string> newPaths = FilesFolders.SplitAsCascadingRelativePath(finalFileLocations[key]);
+                                // (The path part for level n is at index n-2, as level 1 is the root folder, which has no path part)
+                                if (newPaths.Count <= level - 2 || oldPaths.Count <= level - 2)
                                 {
-                                    // Get the path part for this level
-                                    List<string> oldPaths = FilesFolders.SplitAsCascadingRelativePath(key);
-                                    List<string> newPaths = FilesFolders.SplitAsCascadingRelativePath(finalFileLocations[key]);
-                                    if (newPaths.Count < level - 2 || oldPaths.Count < level - 2)
-                                    {
-                                        // the path doesn't have this level. It should, but..
-                                        continue;
-                                    }
-                                    string newPathPart = newPaths[level-2];
-                                    string oldPathPart = oldPaths[level-2];
-                                    if (oldPathPart == newPathPart)
-                                    {
-                                        // nothing to update as they are the same
-                                        continue;
-                                    }
-                                    fileDatabase.MetadataUpdateFolderDataPath(level, oldPathPart, newPathPart);
-
+                                    // the path doesn't have this level. It should, but..
+                                    continue;
                                 }
+                                UpdateFolderDataForRelocatedFolder(fileDatabase, level, oldPaths[level - 2], newPaths[level - 2]);
                             }
                         }
                         //Update the metadataTable
                         fileDatabase.MetadataTableLoadRowsFromDatabase();
                     }
+                    fileDatabase.UndoHistory.Clear("Missing folders were relocated");
 
                     Mouse.OverrideCursor = cursor;
                     return true;
@@ -136,6 +127,36 @@ namespace Timelapse
             }
             Mouse.OverrideCursor = cursor;
             return null; // Operaton aborted
+        }
+
+        // After files were relocated from the folder oldPathPart to newPathPart (their paths' parts for this level), make their folder data at
+        // this level follow them, without giving any folder two sets of data or taking data from files that weren't relocated:
+        // - if the new folder already has its own data, keep it: the files now get that data, as they are in that folder now
+        // - otherwise, if the old folder has data: move it, or copy it if other files are still in the old folder (e.g., only some of
+        //   its sub-folders were relocated), so they keep it
+        private static void UpdateFolderDataForRelocatedFolder(FileDatabase fileDatabase, int level, string oldPathPart, string newPathPart)
+        {
+            if (string.Equals(oldPathPart, newPathPart, StringComparison.Ordinal)
+                || false == fileDatabase.MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows)
+                || rows == null)
+            {
+                return;
+            }
+            bool HasRow(string path) => rows.Any(row => string.Equals(row[DatabaseColumn.FolderDataPath], path, StringComparison.OrdinalIgnoreCase));
+            bool isCapitalizationOnly = string.Equals(oldPathPart, newPathPart, StringComparison.OrdinalIgnoreCase);
+            if (false == HasRow(oldPathPart) || (false == isCapitalizationOnly && HasRow(newPathPart)))
+            {
+                return;
+            }
+            if (false == isCapitalizationOnly && fileDatabase.CountFilesInOrUnderFolder(oldPathPart) > 0)
+            {
+                fileDatabase.MetadataCopyFolderData(level, oldPathPart, newPathPart);
+            }
+            else
+            {
+                fileDatabase.MetadataUpdateFolderDataPath(level, oldPathPart, newPathPart);
+            }
+            fileDatabase.MetadataTableLoadRowsFromDatabase(level);
         }
 
         /// <summary>
@@ -155,13 +176,18 @@ namespace Timelapse
 
         /// <summary>
         /// Returns a (possible empty) list of missing folders. This is done by by getting all relative paths and seeing if each folder actually exists.
+        /// If underFolder is given, only that folder and its sub-folders are checked (used by the Folder editor for one missing folder).
         /// </summary>
-        private static List<string> GetMissingFolders(FileDatabase fileDatabase)
+        internal static List<string> GetMissingFolders(FileDatabase fileDatabase, string underFolder = null)
         {
             List<object> allRelativePaths = fileDatabase.GetDistinctValuesInColumn(DBTables.FileData, DatabaseColumn.RelativePath);
             List<string> missingRelativePaths = [];
             foreach (string relativePath in allRelativePaths.Cast<string>())
             {
+                if (underFolder != null && false == FileDatabase.IsSameOrUnderFolder(relativePath, underFolder))
+                {
+                    continue;
+                }
                 string path = Path.Combine(fileDatabase.RootPathToImages, relativePath);
                 if (!Directory.Exists(path))
                 {

@@ -11,6 +11,7 @@ using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
+using Timelapse.SearchingAndSorting;
 using Timelapse.Undo;
 using Timelapse.Util;
 
@@ -717,6 +718,160 @@ namespace Timelapse.Database
         #endregion
 
         #region Update RelativePaths (used mostly by RelativePathEditor)
+        /// <summary>
+        /// Rename a folder in the database (Folder editor | Rename folder): the relative paths of the files in it and in its
+        /// sub-folders, and the folder data of it and its sub-folders at every folder level, all in one transaction.
+        /// Paths match regardless of capitalization (as in Windows), so a change of capitalization alone also works.
+        /// A folder selection (Select | Folder) in or under the folder follows it.
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool RenameFolderPath(string oldPath, string newPath)
+        {
+            List<string> queries = [CreateRenameFolderPathQuery(DBTables.FileData, DatabaseColumn.RelativePath, oldPath, newPath)];
+            if (MetadataInfo != null)
+            {
+                foreach (MetadataInfoRow metadataInfoRow in MetadataInfo)
+                {
+                    // Level 1 is the root folder, whose folder data has an empty path, so it never changes
+                    string tableName = MetadataComposeTableNameFromLevel(metadataInfoRow.Level);
+                    if (metadataInfoRow.Level > 1 && Database.TableExists(tableName))
+                    {
+                        queries.Add(CreateRenameFolderPathQuery(tableName, DatabaseColumn.FolderDataPath, oldPath, newPath));
+                    }
+                }
+            }
+
+            SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(queries);
+            while (!updateResult.Success)
+            {
+                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "rename the folder in the data file", updateResult, FilePath);
+                if (retryChoice != true)
+                {
+                    if (retryChoice == false)
+                    {
+                        Application.Current.Shutdown();
+                    }
+                    return false;
+                }
+                updateResult = Database.ExecuteNonQueryWithRollback(queries);
+            }
+
+            UndoHistory.Clear("Folders were renamed or moved");
+            ResetAfterPossibleRelativePathChanges();
+            InvalidateAllFoldersCache();
+            MetadataTableLoadRowsFromDatabase();
+
+            // Keep a folder selection on the renamed folder (or the sub-folder it was on)
+            SearchTerm relativePathTerm = CustomSelection?.SearchTerms.Find(term => term.DataLabel == DatabaseColumn.RelativePath);
+            if (relativePathTerm != null && IsSameOrUnderFolder(relativePathTerm.DatabaseValue, oldPath))
+            {
+                relativePathTerm.DatabaseValue = newPath + relativePathTerm.DatabaseValue[oldPath.Length..];
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The folder level at which renaming oldPath to newPath would give two sets of folder data the same path, or 0 if none would.
+        /// That happens when the folder being renamed (or one of its sub-folders) has data at a level, and that level also has data
+        /// for a folder of the new name that isn't being renamed: data left behind, e.g., when all of a folder's files were removed.
+        /// </summary>
+        public int RenameFolderPathDataConflictLevel(string oldPath, string newPath)
+        {
+            if (MetadataTablesByLevel == null)
+            {
+                return 0;
+            }
+            foreach ((int level, DataTableBackedList<MetadataRow> rows) in MetadataTablesByLevel)
+            {
+                if (rows == null)
+                {
+                    continue;
+                }
+                List<string> renamedPaths = [];
+                HashSet<string> otherPaths = new(StringComparer.OrdinalIgnoreCase);
+                foreach (MetadataRow row in rows)
+                {
+                    string path = row[DatabaseColumn.FolderDataPath];
+                    if (IsSameOrUnderFolder(path, oldPath))
+                    {
+                        renamedPaths.Add(newPath + path[oldPath.Length..]);
+                    }
+                    else if (path != null)
+                    {
+                        otherPaths.Add(path);
+                    }
+                }
+                if (renamedPaths.Any(otherPaths.Contains))
+                {
+                    return level;
+                }
+            }
+            return 0;
+        }
+
+        // True if path is the folder or one of its sub-folders, regardless of capitalization
+        public static bool IsSameOrUnderFolder(string path, string folder)
+        {
+            return path != null
+                   && (path.Equals(folder, StringComparison.OrdinalIgnoreCase)
+                       || path.StartsWith(folder + '\\', StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Form: UPDATE table SET column = 'new' || substr(column, length('old') + 1)
+        //       WHERE column = 'old' COLLATE NOCASE OR substr(column, 1, length('old\')) = 'old\' COLLATE NOCASE
+        // i.e., replace the folder's path at the start of each path that is the folder or under it. Lengths are computed by SQLite
+        // so they count characters as it does. (LIKE isn't used, as _ and % are common in folder names.)
+        private static string CreateRenameFolderPathQuery(string tableName, string column, string oldPath, string newPath)
+        {
+            return $"UPDATE {tableName} SET {column} = {Sql.Quote(newPath)} || substr({column}, length({Sql.Quote(oldPath)}) + 1) " +
+                   $"WHERE {CreateSameOrUnderFolderCondition(column, oldPath)}";
+        }
+
+        // Form: column = 'folder' COLLATE NOCASE OR substr(column, 1, length('folder\')) = 'folder\' COLLATE NOCASE
+        // i.e., the path in column is the folder or one of its sub-folders, regardless of capitalization
+        private static string CreateSameOrUnderFolderCondition(string column, string folder)
+        {
+            string folderQuoted = Sql.Quote(folder);
+            string folderWithSeparatorQuoted = Sql.Quote(folder + '\\');
+            return $"({column} = {folderQuoted} COLLATE NOCASE " +
+                   $"OR substr({column}, 1, length({folderWithSeparatorQuoted})) = {folderWithSeparatorQuoted} COLLATE NOCASE)";
+        }
+
+        /// <summary>
+        /// The number of files Timelapse has in a folder and its sub-folders, regardless of capitalization
+        /// </summary>
+        public int CountFilesInOrUnderFolder(string folder)
+        {
+            return Database.ScalarGetScalarFromSelectAsInt(
+                $"SELECT COUNT(*) FROM {DBTables.FileData} WHERE {CreateSameOrUnderFolderCondition(DatabaseColumn.RelativePath, folder)}");
+        }
+
+        /// <summary>
+        /// Give a folder the same folder data at a level as another one has: copy the other folder's row in that level's table,
+        /// with the folder's path. Used when only some of a folder's files were relocated (see CorrectForMissingFolders).
+        /// Returns false if there was nothing to copy or the copy failed.
+        /// </summary>
+        public bool MetadataCopyFolderData(int level, string fromPath, string toPath)
+        {
+            string tableName = MetadataComposeTableNameFromLevel(level);
+            if (false == Database.TableExists(tableName) || null == MetadataTablesByLevel || false == MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows))
+            {
+                return false;
+            }
+            List<string> dataColumns = [.. rows.ColumnNames.Where(column => column != DatabaseColumn.ID && column != DatabaseColumn.FolderDataPath)];
+            string columns = string.Join(", ", dataColumns.Prepend(DatabaseColumn.FolderDataPath));
+            string values = string.Join(", ", dataColumns.Prepend(Sql.Quote(toPath)));
+            string query = $"INSERT INTO {tableName} ({columns}) SELECT {values} FROM {tableName} " +
+                           $"WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(fromPath)} COLLATE NOCASE LIMIT 1";
+            SqlOperationResult result = Database.ExecuteNonQueryWithRollback(query);
+            if (false == result.Success)
+            {
+                TracePrint.PrintMessage($"MetadataCopyFolderData: could not copy {tableName} '{fromPath}' to '{toPath}': {result}");
+                return false;
+            }
+            return true;
+        }
+
         // This method will rename all relative paths matching a prefix. The Query is different depending upon
         // whether its an interior node (i.e., a prefix matching any relative paths with a following path) or a leaf (i.e., no subfolders are under it) 
         // Form:Update DataTable

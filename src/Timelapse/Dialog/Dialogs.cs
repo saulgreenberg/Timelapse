@@ -3140,9 +3140,13 @@ namespace Timelapse.Dialog
                     reason = $"The destination folder [i]{destinationFolderPath}[/i] already exists as a Windows subfolder. " +
                              $"Windows does not allow a folder to be renamed if a folder with the desired name already exists.";
                     break;
+                case MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated:
+                    reason = "Timelapse couldn't update its data file to match the new name, so the folder was left with its original name.";
+                    break;
                 case MoveFolderResultEnum.FailDueToSystemMoveException:
                 default:
-                    reason = "Windows tried to rename your folder, but for some reason couldn't do it.";
+                    reason = "Windows tried to rename your folder, but for some reason couldn't do it. " +
+                             "A file in it may be open in another program (e.g., an image viewer or File Explorer).";
                     break;
             }
 
@@ -3319,7 +3323,7 @@ namespace Timelapse.Dialog
         public static bool? FolderEditorMetadataWarning(Window owner)
         {
             ThrowIf.IsNullArgument(owner, nameof(owner));
-            const string title = "The folder editor does not work well with folder levels and folder metadata";
+            const string title = "The folder editor does not fully work with folder levels and folder metadata";
             var dialog = new FormattedDialog()
             {
                 Owner = owner,
@@ -3327,10 +3331,11 @@ namespace Timelapse.Dialog
                 Icon = DialogIconType.Warning,
                 // Height = 415,
                 Problem = $"Your image set uses folder levels and folder metadata.[br 2]" +
-                          $"[li] If you rename, move or delete existing folders that have metadata associated with it, " +
-                          $"the folder editor will not update its folder level locations." +
-                          $"[li] This means that previously entered metadata may no longer be associated with the edited folder.",
-                Solution = $"You can still use the folder editor to review your folders and/or to create new folders. However, we recommend against moving or renaming existing folders.[br 4]" +
+                          $"[li] Renaming a folder keeps its metadata: the folder editor updates its folder level locations." +
+                          $"[li] But if you move or delete existing folders that have metadata associated with it, " +
+                          $"the folder editor will not update its folder level locations. " +
+                          $"This means that previously entered metadata may no longer be associated with the edited folder.",
+                Solution = $"You can still use the folder editor to review, rename and create folders. However, we recommend against moving existing folders.[br 4]" +
                            $"Select:[br 2]" +
                            $"[li] [b]Ok[/b] to start the folder editor anyways," +
                            $"[li] [b]Cancel[/b] to abort.",

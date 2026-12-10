@@ -309,7 +309,7 @@ namespace Timelapse.Dialog
             }
             Dictionary<string, List<string>> missingFoldersAndLikelyLocations = cb.IsChecked == true
                 ? FilesFolders.TryGetMissingFoldersStringent(FileDatabase.RootPathToImages, MissingRelativePaths, FileDatabase)
-                : FilesFolders.TryGetMissingFolders(FileDatabase.RootPathToImages, MissingRelativePaths);
+                : FilesFolders.TryGetMissingFolders(FileDatabase.RootPathToImages, MissingRelativePaths, FileDatabase);
 
             CreateDataTable(missingFoldersAndLikelyLocations);
             PopulateDataGridRow();
