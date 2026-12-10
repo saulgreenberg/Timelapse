@@ -899,6 +899,35 @@ namespace Timelapse.Database
             return ExecuteFolderPathQueries(queries, null, null, "undo finding the missing folder in the data file");
         }
 
+        /// <summary>
+        /// Delete these folder data rows (level, path), regardless of capitalization, in one transaction (Folder editor | Delete folder).
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool DeleteFolderDataRows(List<(int Level, string Path)> rows)
+        {
+            List<string> queries = [];
+            foreach ((int level, string path) in rows ?? [])
+            {
+                string tableName = MetadataComposeTableNameFromLevel(level);
+                if (level > 1 && Database.TableExists(tableName))
+                {
+                    queries.Add($"DELETE FROM {tableName} WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(path)} COLLATE NOCASE");
+                }
+            }
+            return queries.Count == 0 || ExecuteFolderPathQueries(queries, null, null, "delete the folder data in the data file");
+        }
+
+        /// <summary>
+        /// Put back folder data rows copied earlier (see CopyFolderDataRowsInOrUnderFolders), each with its old ID, in one transaction (Folder editor | Undo).
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool RestoreFolderDataRows(List<FolderDataRowCopy> rows)
+        {
+            List<string> queries = [];
+            AddInsertFolderDataRowQueries(queries, rows);
+            return queries.Count == 0 || ExecuteFolderPathQueries(queries, null, null, "put back the folder data in the data file");
+        }
+
         // Queries that put copied folder data rows back, each with its old ID
         private void AddInsertFolderDataRowQueries(List<string> queries, List<FolderDataRowCopy> savedRows)
         {

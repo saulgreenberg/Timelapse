@@ -1057,7 +1057,7 @@ namespace Timelapse.Controls
                     keepLabel = q.KeepLabel;
                     deleteLabel = q.DeleteLabel;
                 }
-                if (false == Dialogs.FolderEditorMoveFolderDialog(ParentDialogWindow, title, what, problem, reason, solution,
+                if (false == Dialogs.FolderEditorConfirmDialog(ParentDialogWindow, title, what, problem, reason, solution,
                         string.Join("[br 10]", details), keepLabel, deleteLabel, out bool keepChosen))
                 {
                     return;
@@ -1300,8 +1300,8 @@ namespace Timelapse.Controls
 
         #region Section: DeleteFolder
 
-        // Delete the indicated folder from the path list and the physical file system
-        // We don't have to delete it from the Database, as the UI doesn't allow deletion of folders in the database (i.e., those with images in it)
+        // Delete an empty folder from disk and the path list. If it (or a path under it) has folder data that no file of Timelapse's uses,
+        // ask whether to delete that data too, as it would otherwise be left with no folder (orphaned). Both can be undone.
         private void DeleteFolder(TreeViewItem tvi)
         {
             // Get the node corresponding to that TreeViewItem. But noop the node is null
@@ -1310,40 +1310,72 @@ namespace Timelapse.Controls
             {
                 return;
             }
-            string fullFolderPath = Path.Combine(this.RootPathToImages, node.Path);
-
-            // Try to delete the folder
-            if (!Directory.EnumerateFileSystemEntries(fullFolderPath).Any())
-            {
-                try
-                {
-                    Directory.Delete(fullFolderPath);
-                }
-                catch (Exception e)
-                {
-                    // We don't have to repair anything, since the deletion was not done.
-                    Flash(tvi);
-                    DisplayFeedback("The folder was not deleted.",
-                        $"For some reason, Windows could not delete this folder: {Environment.NewLine}   {fullFolderPath}."
-                            + $"{Environment.NewLine}{Environment.NewLine}The Windows error message was: {e.Message}");
-                    return;
-                }
-            }
-            else
+            string folderPath = node.Path;
+            string fullFolderPath = Path.Combine(this.RootPathToImages, folderPath);
+            if (Directory.EnumerateFileSystemEntries(fullFolderPath).Any())
             {
                 Flash(tvi);
                 DisplayFeedback("The folder was not deleted.",
                     $"Deletions are only allowed for empty folders. This folder has files and/or other folders in it: {Environment.NewLine}   {fullFolderPath}.");
                 return;
             }
-            // Deletions will only work on folders that are not currently in the TImelapse database.
-            // Thus rebuilding the tree should suffice, as it would no longer be present when we search for other
-            // folders under the root folder
+
+            // Its folder data, if no file Timelapse knows about is in or under it (otherwise the data is still used, so it is left as it is)
+            List<(int Level, string Path)> folderData = FileDatabase.CountFilesInOrUnderFolder(folderPath) == 0
+                ? FileDatabase.GetFolderDataInOrUnderFolder(folderPath)
+                : [];
+            var savedFolderData = FileDatabase.CopyFolderDataRowsInOrUnderFolders([folderPath]);
+            bool deleteFolderData = false;
+            if (folderData.Count > 0)
+            {
+                const int maximumNamed = 3;
+                string dataList = folderData.Count <= maximumNamed
+                    ? string.Concat(folderData.Select(data => "[li 2]" + FolderDataItem(data, true)))
+                    : $"[li 2]{folderData.Count} folders' data (listed in Details)";
+                string details = folderData.Count <= maximumNamed ? null : DetailsList("Folder data with no folder once it's deleted", FolderDataDescriptions(folderData));
+                if (false == Dialogs.FolderEditorConfirmDialog(ParentDialogWindow, $"Deleting {node.Name}",
+                        $"Delete the empty folder [i]{node.Name}[/i]?" +
+                        "[li]No folder or file will use its folder data once it's deleted:" + dataList,
+                        null, null,
+                        "[li][b]Delete folder, keep data[/b] if you will create a folder of that name again, which would take on the data." +
+                        $"[li]{Dialogs.AlertSign}[b]Delete folder and data[/b] if the folder is no longer used (Undo puts both back)." +
+                        "[li][b]Cancel[/b] keeps the folder.",
+                        details, "Delete folder, keep data", "Delete folder and data", out bool keepChosen))
+                {
+                    return;
+                }
+                deleteFolderData = false == keepChosen;
+            }
+
+            // Delete the data first, so that if the folder then can't be deleted, the data can be put back
+            if (deleteFolderData && false == FileDatabase.DeleteFolderDataRows(folderData))
+            {
+                DisplayFeedback("The folder was not deleted.", "Timelapse couldn't update its data file, so nothing was changed.");
+                return;
+            }
+            try
+            {
+                Directory.Delete(fullFolderPath);
+            }
+            catch (Exception e)
+            {
+                if (deleteFolderData)
+                {
+                    FileDatabase.RestoreFolderDataRows(savedFolderData);
+                }
+                Flash(tvi);
+                DisplayFeedback("The folder was not deleted.",
+                    $"For some reason, Windows could not delete this folder: {Environment.NewLine}   {fullFolderPath}."
+                        + $"{Environment.NewLine}{Environment.NewLine}The Windows error message was: {e.Message}");
+                return;
+            }
+
             PathList pathListBefore = MyPathList.DeepClone();
-            MyPathList.Items.RemoveAll(p => p.Path.Equals(node.Path, StringComparison.OrdinalIgnoreCase));
+            MyPathList.Items.RemoveAll(p => p.Path.Equals(folderPath, StringComparison.OrdinalIgnoreCase));
             RebuildTreeAndNodes();
-            string deletedPath = node.Path;
-            AddUndoStep($"delete the folder {node.Name}", null, pathListBefore, () => UndoDeleteFolder(deletedPath));
+            List<FileDatabase.FolderDataRowCopy> deletedFolderData = deleteFolderData ? savedFolderData : null;
+            AddUndoStep($"delete the folder {node.Name}", deleteFolderData ? "Its folder data will be put back too." : null, pathListBefore,
+                () => UndoDeleteFolder(folderPath, deletedFolderData));
         }
         #endregion
 
@@ -2206,8 +2238,8 @@ namespace Timelapse.Controls
             return (true, null);
         }
 
-        // Undo deleting an empty folder: create it again
-        private (bool Done, string FlashPath) UndoDeleteFolder(string folderPath)
+        // Undo deleting an empty folder: create it again, and put back its folder data if that was deleted too (deletedFolderData, otherwise null)
+        private (bool Done, string FlashPath) UndoDeleteFolder(string folderPath, List<FileDatabase.FolderDataRowCopy> deletedFolderData)
         {
             string fullPath = Path.Combine(RootPathToImages, folderPath);
             if (Directory.Exists(fullPath) || File.Exists(fullPath) || false == Directory.Exists(Path.Combine(RootPathToImages, GetParent(folderPath))))
@@ -2222,6 +2254,19 @@ namespace Timelapse.Controls
             catch (Exception e)
             {
                 DisplayFeedback("Nothing was undone", $"Windows could not create the folder [i]{folderPath}[/i] again: {e.Message}");
+                return (false, null);
+            }
+            if (deletedFolderData is { Count: > 0 } && false == FileDatabase.RestoreFolderDataRows(deletedFolderData))
+            {
+                try
+                {
+                    Directory.Delete(Path.Combine(RootPathToImages, folderPath));
+                }
+                catch
+                {
+                    // It stays, empty, as it was before the undo was tried
+                }
+                DisplayFeedback("Nothing was undone", "Timelapse couldn't update its data file to put the folder data back.");
                 return (false, null);
             }
             if (false == MyPathList.Items.Any(item => item.Path.Equals(folderPath, StringComparison.OrdinalIgnoreCase)))

@@ -3334,7 +3334,8 @@ namespace Timelapse.Dialog
             dialog.Width = 760;
         }
 
-        // Folder editor | dragging a folder onto another one: confirm the move, and maybe ask whether to keep or discard some folder data.
+        // Folder editor | confirm a change, and maybe ask whether to keep or discard some folder data: dragging a folder onto another one, or deleting
+        // a folder that has folder data.
         // What asks about the move (and any question); Problem lists what could cause problems; Reason says why it won't fit the folder levels;
         // Solution explains each button; Details (with a Hint pointing to it) lists folders when there are too many to name.
         // Without a question (keepLabel null), the buttons are OK and Cancel.
@@ -3342,7 +3343,7 @@ namespace Timelapse.Dialog
         // Returns false if cancelled; keepChosen says which of the two was chosen.
         // problem: the alert list, shown in the Problem section so it comes before the Reason and Solution
         // (FormattedDialog's sections are in the order What, Problem, Reason, Solution, Result, Hint)
-        public static bool FolderEditorMoveFolderDialog(Window owner, string title, string what, string problem, string reason, string solution, string details, string keepLabel, string deleteLabel, out bool keepChosen)
+        public static bool FolderEditorConfirmDialog(Window owner, string title, string what, string problem, string reason, string solution, string details, string keepLabel, string deleteLabel, out bool keepChosen)
         {
             ThrowIf.IsNullArgument(owner, nameof(owner));
             keepChosen = false;
