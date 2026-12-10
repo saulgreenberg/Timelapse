@@ -1132,9 +1132,35 @@ namespace Timelapse.Controls
         {
             string fullSourcePath = Path.Combine(this.RootPathToImages, sourceNode.Path);
 
+            // The image/video files in the source folder (not its sub-folders) to move
+            List<string> imageAndVideoFiles = FilesFolders.GetAllImageAndVideoFilesInASingleFolder(fullSourcePath);
+            if (imageAndVideoFiles == null || imageAndVideoFiles.Count == 0)
+            {
+                Flash(sourceTvi);
+                DisplayFeedback("No files were moved",
+                    $"This folder has no image or video files in it to move:{Environment.NewLine}   {fullSourcePath}");
+                return;
+            }
+
+            // If folder levels are used, warn if the new folder would be deeper than the lowest level.
+            // Level 1 is the root folder, so a folder with n parts in its relative path is at level n+1, and the new folder one below that.
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            int sourceLevel = string.IsNullOrEmpty(sourceNode.Path) ? 1 : sourceNode.Path.Split(Path.DirectorySeparatorChar).Length + 1;
+            int newFolderLevel = sourceLevel + 1;
+            if (lowestLevel > 0 && newFolderLevel > lowestLevel)
+            {
+                string sourceFolderName = string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Path;
+                if (true != Dialogs.FolderEditorNewFolderBeyondLevelsWarning(ParentDialogWindow, sourceFolderName, newFolderLevel, lowestLevel, LevelName(lowestLevel)))
+                {
+                    return;
+                }
+            }
+
+            // A copy of the path list, to restore it if the files can't be moved
+            PathList originalPathList = MyPathList.DeepClone();
+
             // Create the destination folder (usually a variation of 'New folder')
             TreeViewItem destinationTvi = CreateNewFolder(sourceTvi, false);
-
             if (destinationTvi == null)
             {
                 // Failed for some reason so abort. No need to do anything else, as the CreateNewFolder would have displayed an error message dialog
@@ -1142,8 +1168,7 @@ namespace Timelapse.Controls
             }
 
             // Get the destination node. 
-            Node destinationNode = (Node)destinationTvi.Tag;
-            if (destinationNode == null)
+            if (destinationTvi.Tag is not Node destinationNode)
             {
                 // This would create the new folder but not move the images into it. 
                 DisplayFeedback(
@@ -1151,76 +1176,114 @@ namespace Timelapse.Controls
                     "While a new folder was created, for some reasons we could not move the images into it.");
                 return;
             }
-
-            destinationTvi.IsSelected = true;
             string fullDestinationPath = Path.Combine(this.RootPathToImages, destinationNode.Path);
+            string newFolderName = Path.GetFileName(destinationNode.Path);
 
-            // Get all the image/video files in the source folder and try to move them to the destination
-            List<string> imageAndVideoFiles = FilesFolders.GetAllImageAndVideoFilesInASingleFolder(fullSourcePath);
-            int filesMoved = 0;
-            try
+            // Let go of any of the folder's files the main window shows or caches, as Windows won't move a file that is open.
+            // Its display is then refreshed when the editor closes, even if the move fails.
+            GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsDirectlyInFolder(sourceNode.Path));
+            WereEditsMade = true;
+
+            // Move the files on disk, stopping at the first that can't be moved
+            List<(string From, string To)> movedFiles = [];
+            string failureReason = null;
+            foreach (string file in imageAndVideoFiles)
             {
-                foreach (string file in imageAndVideoFiles)
+                string destinationFile = Path.Combine(fullDestinationPath, Path.GetFileName(file));
+                try
                 {
-                    File.Move(file, Path.Combine(fullDestinationPath, Path.GetFileName(file)));
-                    filesMoved++;
+                    File.Move(file, destinationFile);
+                    movedFiles.Add((file, destinationFile));
                 }
-
-                // Now update the database entries for those files
-                // We assume we can always update the database with no errors. 
-                // It would be good if we could get an error code back!
-                // Note that this would not be an interior node as its a new folder without any children, and we know its not in the database
-                FileDatabase.UpdateRelativePathByReplacingPrefix(sourceNode.Path, destinationNode.Path, false);
-                bool isRootFolder = string.IsNullOrWhiteSpace(sourceNode.Path);
-
-                // Reset the source parent so that it doesn't contain images )
-                // and the destination so it does (as we have moved the images from the source to the destinaton)
-                foreach (PathItem pathItem in MyPathList.Items)
+                catch (Exception e)
                 {
-                    if (isRootFolder)
+                    failureReason = $"Windows could not move the file [i]{Path.GetFileName(file)}[/i]. The Windows error message was: {e.Message}";
+                    break;
+                }
+            }
+
+            // Then update the database
+            if (failureReason == null && false == FileDatabase.MoveFilesInFolderIntoSubfolder(sourceNode.Path, newFolderName))
+            {
+                failureReason = "Timelapse could not update its data file to the files' new folder.";
+            }
+
+            if (failureReason != null)
+            {
+                // Put back the files that were moved, and remove the new folder if that leaves it empty
+                List<string> notMovedBack = [];
+                for (int i = movedFiles.Count - 1; i >= 0; i--)
+                {
+                    try
                     {
-                        if (string.IsNullOrWhiteSpace(pathItem.Path))
-                        {
-                            pathItem.ContainsImages = false;
-                        }
-                        else if (pathItem.Path.Equals(destinationNode.Path))
-                        {
-                            pathItem.ContainsImages = true;
-                        }
+                        File.Move(movedFiles[i].To, movedFiles[i].From);
                     }
-                    else
+                    catch
                     {
-                        string parent = string.IsNullOrWhiteSpace(pathItem.Path)
-                            ? string.Empty
-                            : Path.GetDirectoryName(pathItem.Path);
-                        if (pathItem.Path!.Equals(parent) || pathItem.Path.Equals(sourceNode.Path))
-                        {
-                            pathItem.ContainsImages = false;
-                            // Debug.Print($"Setting '{pathItem.Path}' images to {pathItem.ContainsImages}");
-                        }
-                        else if (pathItem.Path.Equals(destinationNode.Path))
-                        {
-                            pathItem.ContainsImages = true;
-                            //Debug.Print($"Setting '{pathItem.Path}' images to {pathItem.ContainsImages}");
-                        }
+                        notMovedBack.Add(Path.GetFileName(movedFiles[i].To));
                     }
                 }
-                WereEditsMade = true;
+                bool newFolderRemoved = false;
+                try
+                {
+                    if (false == Directory.EnumerateFileSystemEntries(fullDestinationPath).Any())
+                    {
+                        Directory.Delete(fullDestinationPath);
+                        newFolderRemoved = true;
+                    }
+                }
+                catch
+                {
+                    // The new folder stays, and is shown as such
+                }
+                if (newFolderRemoved)
+                {
+                    MyPathList = originalPathList;
+                }
                 RebuildTreeAndNodes();
+
+                string outcome = notMovedBack.Count == 0
+                    ? (newFolderRemoved
+                        ? "Nothing was changed: any files already moved were put back, and the new folder was removed."
+                        : $"Any files already moved were put back, but the new folder [i]{destinationNode.Path}[/i] could not be removed.")
+                    : $"{notMovedBack.Count} file(s) could not be put back, and are still in [i]{destinationNode.Path}[/i]: "
+                      + string.Join(", ", notMovedBack.Take(10)) + (notMovedBack.Count > 10 ? ", ..." : string.Empty)
+                      + $"{Environment.NewLine}Move them back into [i]{(string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Path)}[/i] using Windows Explorer, as otherwise Timelapse will not be able to find them.";
+                DisplayFeedback("The files were not moved into a new folder", $"{failureReason}{Environment.NewLine}{Environment.NewLine}{outcome}");
+                return;
             }
-            catch (Exception e)
+
+            // The source folder no longer has files in it, while the new folder does
+            foreach (PathItem pathItem in MyPathList.Items)
             {
-                // We could try to move the successfully files back to their original location.
-                // but not done, as its likely a rare error (hopefully)
-                DisplayFeedback(
-                    "Moving files were interrupted!",
-                    $"{filesMoved}/{imageAndVideoFiles.Count} of your files were moved into the subfolder '{destinationNode.Path}'."
-                        + (filesMoved == 0
-                            ? string.Empty
-                            : $"{Environment.NewLine}We recommend moving those files back into {sourceNode.Path} using Windows Explorer, as otherwise Timelapse will not be able to find them.")
-                        + $"{Environment.NewLine}{Environment.NewLine}The Windows error message was: {e.Message}"
-                );
+                if (string.Equals(pathItem.Path ?? string.Empty, sourceNode.Path ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+                {
+                    pathItem.ContainsImages = false;
+                }
+                else if (string.Equals(pathItem.Path, destinationNode.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    pathItem.ContainsImages = true;
+                }
             }
+            RebuildTreeAndNodes();
+            Flash(TreeViewFindMatchingPath(destinationNode.Path));
+        }
+
+        // The IDs of the currently selected files that are directly in the folder (not in its sub-folders)
+        private List<long> FileIDsDirectlyInFolder(string folderPath)
+        {
+            List<long> ids = [];
+            if (FileDatabase.FileTable != null)
+            {
+                foreach (ImageRow row in FileDatabase.FileTable)
+                {
+                    if (string.Equals(row.RelativePath ?? string.Empty, folderPath ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ids.Add(row.ID);
+                    }
+                }
+            }
+            return ids;
         }
         #endregion
 

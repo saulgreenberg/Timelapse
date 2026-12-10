@@ -771,6 +771,50 @@ namespace Timelapse.Database
         }
 
         /// <summary>
+        /// Move the files directly in a folder (not those in its sub-folders) into its new sub-folder, in the database only
+        /// (Folder editor | Create a new folder and move this folder's image/video files into it).
+        /// The folder's path matches regardless of capitalization, and each file keeps the folder's capitalization as recorded.
+        /// No folder data changes: the files' folders at each existing level are the same as before.
+        /// A folder selection on the folder still includes the files, as selections include sub-folders.
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool MoveFilesInFolderIntoSubfolder(string folderPath, string subfolderName)
+        {
+            string query;
+            if (string.IsNullOrEmpty(folderPath))
+            {
+                // Files in the root folder
+                query = $"UPDATE {DBTables.FileData} SET {DatabaseColumn.RelativePath} = {Sql.Quote(subfolderName)} " +
+                        $"WHERE {DatabaseColumn.RelativePath} = '' OR {DatabaseColumn.RelativePath} IS NULL";
+            }
+            else
+            {
+                query = $"UPDATE {DBTables.FileData} SET {DatabaseColumn.RelativePath} = {DatabaseColumn.RelativePath} || {Sql.Quote("\\" + subfolderName)} " +
+                        $"WHERE {DatabaseColumn.RelativePath} = {Sql.Quote(folderPath)} COLLATE NOCASE";
+            }
+
+            SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(query);
+            while (!updateResult.Success)
+            {
+                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "move the files into the new folder in the data file", updateResult, FilePath);
+                if (retryChoice != true)
+                {
+                    if (retryChoice == false)
+                    {
+                        Application.Current.Shutdown();
+                    }
+                    return false;
+                }
+                updateResult = Database.ExecuteNonQueryWithRollback(query);
+            }
+
+            UndoHistory.Clear("Folders were renamed or moved");
+            ResetAfterPossibleRelativePathChanges();
+            InvalidateAllFoldersCache();
+            return true;
+        }
+
+        /// <summary>
         /// The folder level at which renaming oldPath to newPath would give two sets of folder data the same path, or 0 if none would.
         /// That happens when the folder being renamed (or one of its sub-folders) has data at a level, and that level also has data
         /// for a folder of the new name that isn't being renamed: data left behind, e.g., when all of a folder's files were removed.

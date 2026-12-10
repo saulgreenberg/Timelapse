@@ -3343,6 +3343,29 @@ namespace Timelapse.Dialog
             return dialog.BuildAndShowDialog();
         }
 
+        // Folder editor | Create a new folder and move this folder's image/video files into it, when the new folder would be
+        // deeper than the lowest folder level
+        public static bool? FolderEditorNewFolderBeyondLevelsWarning(Window owner, string sourceFolderName, int newFolderLevel, int lowestLevel, string lowestLevelName)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            var dialog = new FormattedDialog()
+            {
+                Owner = owner,
+                DialogTitle = "The new folder will be deeper than your folder levels",
+                Icon = DialogIconType.Warning,
+                Problem = $"Your image set's folder levels go down to level {lowestLevel} ([i]{lowestLevelName}[/i]). " +
+                          $"The new folder would be at level {newFolderLevel}, so its files would be in a folder deeper than your folder levels.",
+                Result = $"If you go ahead:[br 2]" +
+                         $"[li] the files still show the folder data of [i]{sourceFolderName}[/i] and the folders above it, as now," +
+                         $"[li] the new folder can't have folder data of its own," +
+                         $"[li] [i]Edit | Analyze folder structure[/i] will report the new folder as deeper than your levels.",
+                Solution = $"Select:[br 2]" +
+                           $"[li] [b]Ok[/b] to create the new folder and move the files into it anyways," +
+                           $"[li] [b]Cancel[/b] to leave things as they are.",
+            };
+            return dialog.BuildAndShowDialog();
+        }
+
         #endregion
 
         #region MessageBox: MenuRecognition - ImportRecognizer File Feeldback
