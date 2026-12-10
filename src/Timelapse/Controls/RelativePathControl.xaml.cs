@@ -237,7 +237,9 @@ namespace Timelapse.Controls
             foldersWithData = FileDatabase.GetFoldersWithFolderData();
 
             // Create the initial TreeViewItem representing the root folder.
+            levelLabels.Clear();
             StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(RootFolderName, rootNodeContainsImages, rootNode.FolderExists, foldersWithData.Contains(string.Empty));
+            AddLevelLabel(sp, string.Empty, rootNodeContainsImages);
             TreeViewItem tvi = new()
             {
                 Header = sp,
@@ -258,6 +260,15 @@ namespace Timelapse.Controls
             TreeView.Items.Clear();
             TreeView.Items.Add(tvi);
 
+            // Line up the level labels in a column, just past the widest (indented) folder name
+            if (levelLabels.Count > 0)
+            {
+                double column = levelLabels.Max(label => label.UsedWidth) + LevelLabelGap;
+                foreach ((TextBlock label, double usedWidth) in levelLabels)
+                {
+                    label.Margin = new(column - usedWidth, 0, 0, 0);
+                }
+            }
         }
 
         // The folders shown with a red bar on their icon, as they have folder data
@@ -292,6 +303,7 @@ namespace Timelapse.Controls
                 // The tag is used to associate a node with its respective TreeViewItem
                 node.FolderExists = Directory.Exists(Path.Combine(this.RootPathToImages, node.Path));
                 StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(node.Name, node.ContainsImages, node.FolderExists, foldersWithData.Contains(node.Path));
+                AddLevelLabel(sp, node.Path, node.ContainsImages);
                 tvi = new()
                 {
                     Header = sp,
@@ -1862,6 +1874,54 @@ namespace Timelapse.Controls
             sp.Children.Add(image);
             sp.Children.Add(tb);
             return sp;
+        }
+
+        // With folder levels, show the folder's level after its name, as Edit | Analyze folder structure does: its level name in gray,
+        // or in red if the folder doesn't fit the levels (deeper than the lowest level, or files outside the lowest level).
+        // It's added after the folder name's TextBlock, so GetTextBlockFromTreeViewItem (used to rename and flash) still finds the name.
+        // The level labels, with the width used before each one (the folder name and its indentation), so they can be lined up in a column
+        private readonly List<(TextBlock Label, double UsedWidth)> levelLabels = [];
+        private const double TreeViewIndentPerLevel = 19; // as in MetadataFolderComplianceControl
+        private const double LevelLabelGap = 40;
+
+        private void AddLevelLabel(StackPanel sp, string path, bool containsImages)
+        {
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            if (lowestLevel <= 0)
+            {
+                return;
+            }
+            int level = LevelOf(path);
+            string lowestName = LevelName(lowestLevel);
+            string label;
+            bool fits = true;
+            if (level > lowestLevel)
+            {
+                label = $"below the {lowestName} level";
+                fits = false;
+            }
+            else
+            {
+                label = LevelName(level);
+            }
+            if (containsImages && level != lowestLevel)
+            {
+                label += $" - files belong only in {lowestName} folders";
+                fits = false;
+            }
+            TextBlock levelLabel = new()
+            {
+                Text = label,
+                FontStyle = FontStyles.Italic,
+                Foreground = fits ? Colours.VeryDarkGray : Brushes.Crimson,
+                ToolTip = fits ? null : "This folder doesn't fit your folder levels"
+            };
+            sp.Children.Add(levelLabel);
+
+            // Its margin is set once all the rows are made (see RebuildTreeAndNodes)
+            TextBlock nameTextBlock = sp.Children.OfType<TextBlock>().First();
+            int depth = string.IsNullOrEmpty(path) ? 0 : path.Split(charSeparator).Length;
+            levelLabels.Add((levelLabel, depth * TreeViewIndentPerLevel + nameTextBlock.MeasureStringWidth(nameTextBlock.Text)));
         }
 
         private static TextBlock GetTextBlockFromTreeViewItem(TreeViewItem tvi)
