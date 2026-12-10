@@ -58,6 +58,12 @@ namespace Timelapse.Dialog
         {
             FormattedDialogHelper.SetupStaticReferenceResolver(MessageNoDivergence);
             FormattedDialogHelper.SetupStaticReferenceResolver(MessageDivergence);
+            if (MetadataInfo is { RowCount: > 0 })
+            {
+                const string redBarHint = "[li]A red bar on the left of a folder's icon means that folder has folder data associated with it.";
+                this.MessageNoDivergence.Hint += redBarHint;
+                this.MessageDivergence.Hint += redBarHint;
+            }
             this.MessageNoDivergence.BuildContentFromProperties();
             this.MessageDivergence.BuildContentFromProperties();
             Dialogs.TryPositionAndFitDialogIntoWindow(this);

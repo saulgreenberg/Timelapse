@@ -710,8 +710,7 @@ namespace Timelapse.Controls
         }
 
         // Drag/drop actions on a mouse move
-        // - Only allows an existing folder to be dragged.
-        // - If it doesn't exist (i.e., a missing folder), its a no-op
+        // - Any folder can be dragged, including a missing one (moved in the database only). Moves that can't be done are explained on the drop.
         private void TreeViewItem_MouseMove(object sender, MouseEventArgs e)
         {
             try
@@ -724,34 +723,37 @@ namespace Timelapse.Controls
                         (Math.Abs(currentPosition.Y - _lastMouseDown.Y) > 10.0))
                     {
                         draggedItem = (TreeViewItem)TreeView.SelectedItem;
-                        // Only allow non-null folders that actually exist to be dragged
-                        if (draggedItem != null && ((Node)draggedItem.Tag).FolderExists)
+                        if (draggedItem is { Tag: Node })
                         {
                             DragDropEffects finalDropEffect = DragDrop.DoDragDrop(TreeView,
                                 TreeView.SelectedValue, DragDropEffects.Move);
                             // Checking target is not null and item is dragging(moving)
                             if (finalDropEffect == DragDropEffects.Move && _target != null)
                             {
-                                // A Move drop was accepted
+                                // A Move drop was accepted (a drop onto the dragged folder itself is just ignored)
                                 string draggedItemText = ((Node)draggedItem.Tag).Path;
                                 string targetItemText = ((Node)_target.Tag).Path;
                                 if (!draggedItemText.Equals(targetItemText))
                                 {
-                                    MoveDraggedItem(draggedItem, _target);
+                                    TreeViewItem source = draggedItem;
+                                    TreeViewItem target = _target;
                                     _target = null;
                                     draggedItem = null;
+                                    MoveDraggedItem(source, target);
                                 }
                             }
                         }
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                TracePrint.CatchException(ex.Message);
             }
         }
 
-        // Show dragover feedback only if the target is a valid drop target
+        // Show dragover feedback: any other folder accepts the drop (a move that can't be done is then explained),
+        // but only folders it can actually be moved into are highlighted
         private void TreeViewItem_DragOver(object sender, DragEventArgs e)
         {
             try
@@ -764,13 +766,11 @@ namespace Timelapse.Controls
                     TreeViewItem item = GetNearestContainer(e.OriginalSource as UIElement);
 
                     TreeViewAutoScrollDuringDrag(currentPosition.Y);
-                    if (IsValidDropTarget(draggedItem, item))
+                    e.Effects = item is { Tag: Node } && item != draggedItem
+                        ? DragDropEffects.Move
+                        : DragDropEffects.None;
+                    if (item != null && false == IsValidDropTarget(draggedItem, item))
                     {
-                        e.Effects = DragDropEffects.Move;
-                    }
-                    else
-                    {
-                        e.Effects = DragDropEffects.None;
                         item.Background = Brushes.White;
                     }
                 }
@@ -794,6 +794,7 @@ namespace Timelapse.Controls
                 TreeViewItem TargetItem = GetNearestContainer(e.OriginalSource as UIElement);
                 if (TargetItem != null && draggedItem != null)
                 {
+                    TargetItem.Background = Brushes.White;
                     _target = TargetItem;
                     e.Effects = DragDropEffects.Move;
                 }
@@ -808,176 +809,467 @@ namespace Timelapse.Controls
             draggedItem = null;
         }
 
-        // Check if a valid drop traget. 
+        // Whether the folder could be moved into the target folder (used to highlight it while dragging).
+        // This leaves out the check of the dragged folder's sub-folders, which doesn't depend on the target and is done on the drop.
         private bool IsValidDropTarget(TreeViewItem _sourceItem, TreeViewItem _targetItem)
         {
-            if (_sourceItem == null || false == _sourceItem.Tag is Node || _targetItem == null)
-            {
-                // For some reason, the source is not valid.
-                return false;
-            }
-
-            string destPath = ((Node)_targetItem.Tag).Path;
-            string sourcePath = ((Node)_sourceItem.Tag).Path;
-            string sourceName = ((Node)_sourceItem.Tag).Name;
-
-            // Case 1: Disallow drop when the destination is an immediate subfolder of the source,
-            // We shouldn't be able to move a folder into its subfolder
-            if (destPath.Equals(GetParent(sourcePath), StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            // Case 2: Disallow drop to a destination that already has a subfolder of the same name,
-            // A folder cannot have two folders with the same name
-            foreach (KeyValuePair<string, Node> kvp in ((Node)_targetItem.Tag).Children)
-            {
-                if (kvp.Key.Equals(sourceName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-            }
-
-            // Case 3: Disallow drop of a folder onto itself
-            if (destPath.Equals(sourcePath, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-
-            }
-            // Case 4: Disallow a drop from a folder into one of its subfolders
-            if ((destPath + charSeparator).StartsWith(sourcePath + charSeparator))
-            {
-                return false;
-            }
-
-            // Case 5: Disallow a drop onto a missing folder
-            if (false == ((Node)_targetItem.Tag).FolderExists)
-            {
-                return false;
-            }
-            return true;
+            return _sourceItem?.Tag is Node sourceNode
+                   && _targetItem?.Tag is Node targetNode
+                   && null == GetMoveRefusal(sourceNode, targetNode, false);
         }
         #endregion
 
         #region Invoke and Do: Move the folder
-
-        // Invoke moving the dragged item
-        private void MoveDraggedItem(TreeViewItem _sourceItem, TreeViewItem _targetItem)
+        // Moving a folder by dragging it onto another one follows the drag-move rules (see FolderEditorEnhancements.md):
+        // 1. Refuse (explaining why) moves that make no sense, of an existing folder onto a missing one, or of a folder with some missing sub-folders
+        // 2. Always confirm the move, saying what it will do: notes (moved in Timelapse's data only if missing, renamed Name_1... if the name is taken,
+        //    its folder data moves with it), and problems (folders that won't fit the folder levels, folder data deleted as the folders change level,
+        //    old data at the destination replaced)
+        // 3. Ask whether to use or discard old folder data left at the destination for folders that no longer exist.
+        //    (Parent folders the move leaves without files are just noted: their data is kept)
+        // 4. Re-check the disk, release the main window's files, move the folder, then update the database in one transaction
+        //    (moving the folder back if that fails)
+        private void MoveDraggedItem(TreeViewItem sourceItem, TreeViewItem targetItem)
         {
-            try
+            if (sourceItem?.Tag is not Node sourceNode || targetItem?.Tag is not Node targetNode)
             {
-                Node sourceNode = (Node)_sourceItem.Tag;
-                Node targetNode = (Node)_targetItem.Tag;
-                MoveRelativePath(sourceNode.Path, sourceNode.Name, targetNode.Path);
-                RebuildTreeAndNodes();
+                return;
             }
-            catch
+            string refusal = GetMoveRefusal(sourceNode, targetNode, true);
+            if (refusal != null)
             {
+                Flash(sourceItem);
+                DisplayFeedback("The folder was not moved", refusal);
+                return;
+            }
+
+            string sourcePath = sourceNode.Path;
+            string destinationPath = targetNode.Path;
+            string sourceFullPath = Path.Combine(RootPathToImages, sourcePath);
+            string destinationFullPath = Path.Combine(RootPathToImages, destinationPath);
+            bool sourceExists = Directory.Exists(sourceFullPath);
+
+            // The moved folder's name: renamed Name_1, Name_2... if the destination already has a folder (or file) of that name
+            string newName = sourceNode.Name;
+            for (int suffix = 1; IsNameTakenInFolder(destinationPath, newName); suffix++)
+            {
+                newName = $"{sourceNode.Name}_{suffix}";
+            }
+            string newPath = string.IsNullOrEmpty(destinationPath) ? newName : destinationPath + charSeparator + newName;
+            string newFullPath = Path.Combine(RootPathToImages, newPath);
+
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            bool levelsUsed = lowestLevel > 0;
+            int shift = LevelOf(newPath) - LevelOf(sourcePath);
+            List<Node> movedNodes = [.. GetNodeAndDescendants(sourceNode)];
+
+            // The confirmation dialog (steps 2 and 3), kept short and concrete:
+            // - What asks about the move, shows the new location, and adds neutral notes (and the keep/discard question, if any)
+            // - Problem ("If you continue:") lists anything that could cause problems, each with an alert sign. It's shown before the Reason and Solution
+            // - Reason says what the folder levels are, when the move doesn't fit them
+            // - Solution explains the buttons
+            // Folders and folder data are named when there are at most maximumNamed of them; otherwise a count is given and Details lists them
+            const string alert = Dialogs.AlertSign;
+            const int maximumNamed = 3;
+            string sourceName = sourceNode.Name;
+            string destinationShortName = string.IsNullOrEmpty(destinationPath) ? "the root folder" : $"[i]{targetNode.Name}[/i]";
+            List<string> notes = [];
+            List<string> problems = [];
+            List<string> details = [];
+            string reason = null;
+            List<(int Level, string Path)> movedData = FileDatabase.GetFolderDataInOrUnderFolder(sourcePath);
+            int movedFileCount = FileDatabase.CountFilesInOrUnderFolder(sourcePath);
+
+            // Neutral notes
+            if (false == sourceExists)
+            {
+                notes.Add($"[li][i]{sourceName}[/i] is missing on disk, so only Timelapse's records will change" +
+                          (Directory.Exists(destinationFullPath) ? "." : $" ({destinationShortName} is missing too)."));
+            }
+            if (false == string.Equals(newName, sourceName, StringComparison.Ordinal))
+            {
+                notes.Add($"[li]It will be renamed [i]{newName}[/i], as {destinationShortName} already has a [i]{sourceName}[/i].");
+                if (false == sourceExists && Directory.Exists(Path.Combine(destinationFullPath, sourceName)))
+                {
+                    // e.g., the missing folder was moved there in Windows Explorer: relinking it is what's wanted, not a renamed copy that stays missing
+                    notes.Add($"[li]If that [i]{sourceName}[/i] is this missing folder, cancel and use [i]Find this missing folder...[/i] instead.");
+                }
+            }
+            bool movedDataDeleted = shift != 0 && movedData.Count > 0;
+            if (movedData.Count > 0 && false == movedDataDeleted)
+            {
+                bool sourceHasData = movedData.Any(data => string.Equals(data.Path, sourcePath, StringComparison.OrdinalIgnoreCase));
+                notes.Add(movedData.Count == 1 && sourceHasData
+                    ? $"[li]Its {FolderDataItem(movedData[0], false)} moves with it."
+                    : sourceHasData
+                        ? "[li]Its folder data, and that of its sub-folders, moves with them."
+                        : "[li]Its sub-folders' folder data moves with them.");
+            }
+
+            // Problems: folders that won't fit the folder levels
+            if (levelsUsed && shift != 0)
+            {
+                string lowestName = LevelName(lowestLevel);
+                List<string> levelIssues = [];
+                List<string> levelIssueFolders = [];
+                foreach (Node node in movedNodes)
+                {
+                    int oldLevel = LevelOf(node.Path);
+                    int newLevel = oldLevel + shift;
+                    string name = node == sourceNode ? newName : node.Name;
+                    string withFiles = node.ContainsImages ? ", with its files," : string.Empty;
+                    if (node.ContainsImages && oldLevel == lowestLevel && newLevel < lowestLevel)
+                    {
+                        levelIssues.Add($"[i]{name}[/i]{withFiles} would become a {LevelName(newLevel)} folder");
+                    }
+                    else if (oldLevel <= lowestLevel && newLevel > lowestLevel)
+                    {
+                        levelIssues.Add($"[i]{name}[/i]{withFiles} would be below the {lowestName} level");
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                    levelIssueFolders.Add(NewPathOf(node.Path, sourcePath, newPath));
+                }
+                if (levelIssues.Count > 0)
+                {
+                    problems.Add($"[li]{alert}It won't fit your folder levels:" +
+                                 SubList(levelIssues, levelIssueFolders, "folders won't fit them", "Folders that won't fit your folder levels", 2, details));
+                    // Starts with the problem bullet's words, so it's clearly the reason for that problem
+                    reason = $"It won't fit because your folder levels are {string.Join(" › ", Enumerable.Range(1, lowestLevel).Select(LevelName))}, " +
+                             $"and files belong only in {lowestName} folders.";
+                }
+            }
+
+            // Problems: the moved folders' data, deleted as they change level
+            if (movedDataDeleted)
+            {
+                problems.Add($"[li]{alert}This folder data will be deleted, and can't be undone:" +
+                             SubList([.. movedData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(movedData),
+                                 "folders' data", "Folder data that will be deleted", 2, details));
+            }
+
+            // Folder data left at the destination for folders that no longer exist (no folder on disk or in Timelapse uses the new name).
+            // At the same level, a moved folder's own data replaces any at its new path, so that data is deleted whatever is chosen.
+            List<(int Level, string Path)> leftoverData = FileDatabase.GetFolderDataInOrUnderFolder(newPath);
+            HashSet<string> movedDataNewKeys = shift == 0
+                ? new(movedData.Select(data => $"{data.Level}|{NewPathOf(data.Path, sourcePath, newPath)}"), StringComparer.OrdinalIgnoreCase)
+                : new(StringComparer.OrdinalIgnoreCase);
+            List<(int Level, string Path)> replacedLeftoverData = [.. leftoverData.Where(data => movedDataNewKeys.Contains($"{data.Level}|{data.Path}"))];
+            List<(int Level, string Path)> askLeftoverData = [.. leftoverData.Except(replacedLeftoverData)];
+            if (replacedLeftoverData.Count > 0)
+            {
+                problems.Add($"[li]{alert}Old folder data left there from earlier folders with the same names will be replaced:" +
+                             SubList([.. replacedLeftoverData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(replacedLeftoverData),
+                                 "folders' old data", "Old folder data that will be replaced", 2, details));
+            }
+
+            // Parent folders the move leaves without any files, and which have folder data. Just a note: their data is kept,
+            // as nothing is lost by keeping it (e.g., files may be put back in them later)
+            List<(int Level, string Path)> emptiedParentData = [];
+            for (string parent = GetParent(sourcePath); false == string.IsNullOrEmpty(parent); parent = GetParent(parent))
+            {
+                // A parent that still has files, or that the folder stays in, keeps its files, as do the folders above it
+                if (FileDatabase.IsSameOrUnderFolder(newPath, parent) || FileDatabase.CountFilesInOrUnderFolder(parent) - movedFileCount > 0)
+                {
+                    break;
+                }
+                emptiedParentData.AddRange(FileDatabase.GetFolderDataInOrUnderFolder(parent)
+                    .Where(data => string.Equals(data.Path, parent, StringComparison.OrdinalIgnoreCase)));
+            }
+            if (emptiedParentData.Count == 1)
+            {
+                (int level, string path) = emptiedParentData[0];
+                notes.Add($"[li][i]{Path.GetFileName(path)}[/i] will have no files left, but keeps its {FolderDataItem((level, path), false)}.");
+            }
+            else if (emptiedParentData.Count > 1)
+            {
+                notes.Add("[li]These folders will have no files left, but keep their folder data:" +
+                          SubList([.. emptiedParentData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(emptiedParentData),
+                              "folders' data", "Folders left without files", 2, details));
+            }
+
+            // The keep/discard question (step 3), only for old data at the destination: the question (added to What), its two button labels,
+            // and the Solution explaining the choices
+            (string Text, List<string> Details, string KeepLabel, string DeleteLabel, string Solution)? question = null;
+            if (askLeftoverData.Count > 0)
+            {
+                List<string> questionDetails = [];
+                question = (
+                    (askLeftoverData.Count == 1
+                        ? "[b]Old data at the destination:[/b] Timelapse still has this folder data from an earlier folder with the same name:"
+                        : "[b]Old data at the destination:[/b] Timelapse still has this folder data from earlier folders with the same names:") +
+                    SubList([.. askLeftoverData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(askLeftoverData),
+                        "folders' old data", "Old folder data at the destination", 1, questionDetails) +
+                    (movedNodes.Count == 1 ? "[br 0]Should the moved folder use it?" : "[br 0]Should the moved folders use it?"),
+                    questionDetails, "Use that data", "Discard that data",
+                    "[li][b]Use that data[/b] if it belongs to the moved folders, e.g., they used to be there." +
+                    $"[li]{alert}[b]Discard that data[/b] to start without it (can't be undone)." +
+                    "[li][b]Cancel[/b] leaves the folder where it is.");
+            }
+
+            // Every move is confirmed, even one with nothing to warn about: OK/Cancel, or Use/Discard/Cancel if there is a question
+            bool keepLeftoverData = true;
+            {
+                string title = $"Moving {sourceName} into {(string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name)}";
+
+                // Mention only what the folder actually contains, e.g., "(63 files)", "(2 sub-folders, 120 files)"
+                int subfolderCount = movedNodes.Count - 1;
+                List<string> contents = [];
+                if (subfolderCount > 0)
+                {
+                    contents.Add(subfolderCount == 1 ? "1 sub-folder" : $"{subfolderCount} sub-folders");
+                }
+                if (movedFileCount > 0)
+                {
+                    contents.Add(movedFileCount == 1 ? "1 file" : $"{movedFileCount} files");
+                }
+                string withContents = contents.Count > 0 ? $" ({string.Join(", ", contents)})" : string.Empty;
+
+                // No [br] before the bullets: [li] starts its own line, and a [br] before it would add a blank line
+                string what = $"Move [i]{sourceName}[/i]{withContents} into {destinationShortName}?" +
+                              $"[li]New location: {newPath}" + string.Join(string.Empty, notes);
+                string problem = problems.Count > 0 ? "If you continue:" + string.Join(string.Empty, problems) : null;
+                string solution = problems.Count > 0
+                    ? "[b]OK[/b] moves it anyway; [b]Cancel[/b] leaves it where it is."
+                    : "[b]OK[/b] moves it; [b]Cancel[/b] leaves it where it is.";
+                string keepLabel = null;
+                string deleteLabel = null;
+                if (question is { } q)
+                {
+                    what += "[br 0]" + q.Text;
+                    details.AddRange(q.Details);
+                    solution = q.Solution;
+                    keepLabel = q.KeepLabel;
+                    deleteLabel = q.DeleteLabel;
+                }
+                if (false == Dialogs.FolderEditorMoveFolderDialog(ParentDialogWindow, title, what, problem, reason, solution,
+                        string.Join("[br 10]", details), keepLabel, deleteLabel, out bool keepChosen))
+                {
+                    return;
+                }
+                if (question != null)
+                {
+                    keepLeftoverData = keepChosen;
+                }
+            }
+
+            // Bullets for up to maximumNamed items; for more, a count, with the items listed in Details
+            string SubList(List<string> items, List<string> detailItems, string countPhrase, string detailsHeading, int bulletLevel, List<string> detailsTarget)
+            {
+                string bullet = bulletLevel == 2 ? "[li 2]" : "[li]";
+                if (items.Count <= maximumNamed)
+                {
+                    return string.Concat(items.Select(item => bullet + item));
+                }
+                detailsTarget.Add(DetailsList(detailsHeading, detailItems));
+                return $"{bullet}{items.Count} {countPhrase} (listed in Details)";
+            }
+
+            // Carry out the move (step 4)
+            // 1. Re-check the disk, as it may have changed while the dialog was open
+            if (Directory.Exists(sourceFullPath) != sourceExists
+                || (sourceExists && false == Directory.Exists(destinationFullPath))
+                || Directory.Exists(newFullPath) || File.Exists(newFullPath))
+            {
+                DisplayFeedback("The folder was not moved",
+                    "The folders on disk changed while the move was being confirmed (e.g., in Windows Explorer or by OneDrive), so nothing was moved. " +
+                    "Close and reopen the folder editor to see the folders as they are now, then try again.");
+                return;
+            }
+
+            // 2. Release the main window's files in the folder, and 3. move the folder on disk (unless it's missing)
+            if (sourceExists)
+            {
+                GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsInFolder(sourcePath));
+                WereEditsMade = true;
+                MoveFolderResultEnum moveResult = FilesFolders.TryMoveFolderIfExists(sourceFullPath, newFullPath);
+                if (moveResult != MoveFolderResultEnum.Success)
+                {
+                    Dialogs.RenameRelativePathError(ParentDialogWindow, moveResult, sourcePath, newPath, true);
+                    return;
+                }
+            }
+
+            // 4. Update the database in one transaction: delete the folder data to delete, then move the paths, and move or delete the moved folders' data
+            List<(int Level, string Path)> folderDataToDelete = [.. replacedLeftoverData];
+            if (false == keepLeftoverData)
+            {
+                folderDataToDelete.AddRange(askLeftoverData);
+            }
+            if (false == FileDatabase.MoveFolderPath(sourcePath, newPath, shift == 0, folderDataToDelete))
+            {
+                // 5. Put the folder back, so nothing has changed
+                if (sourceExists && FilesFolders.TryMoveFolderIfExists(newFullPath, sourceFullPath) != MoveFolderResultEnum.Success)
+                {
+                    // Rare: the folder is now at the new location on disk, but Timelapse's data still has it at the old one, so it will show as missing
+                    Dialogs.DisplayError(ParentDialogWindow, "The folder was moved, but Timelapse's data wasn't updated",
+                        $"Timelapse couldn't update its data file for the move, and then couldn't put the folder back. It is now at [i]{newPath}[/i], " +
+                        $"but Timelapse still expects it at [i]{sourcePath}[/i], so it will show as missing.[br 6]" +
+                        $"Close the folder editor, move the folder back in Windows Explorer, then try again. Or use [i]Find this missing folder...[/i] on it.");
+                    return;
+                }
+                Dialogs.RenameRelativePathError(ParentDialogWindow, MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated, sourcePath, newPath, true);
+                return;
+            }
+            WereEditsMade = true;
+
+            // 6. and 7. (The database update cleared the undo history and moved the main window's folder selection.) Update the tree.
+            UpdatePathListAfterMove(sourcePath, newPath, destinationPath);
+            RebuildTreeAndNodes();
+            Flash(TreeViewFindMatchingPath(newPath));
+        }
+
+        // Why a folder can't be moved into a destination folder, or null if it can.
+        // checkSubfolders: also refuse it if the folder exists but some of its sub-folders are missing (left out while dragging, as it doesn't depend on the target)
+        private string GetMoveRefusal(Node sourceNode, Node targetNode, bool checkSubfolders)
+        {
+            string sourcePath = sourceNode.Path;
+            string destinationPath = targetNode.Path;
+            if (string.IsNullOrEmpty(sourcePath))
+            {
+                return "The root folder can't be moved.";
+            }
+            if (string.Equals(destinationPath, sourcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return "A folder can't be moved into itself.";
+            }
+            if (string.Equals(destinationPath, GetParent(sourcePath), StringComparison.OrdinalIgnoreCase))
+            {
+                return $"[i]{sourcePath}[/i] is already in that folder.";
+            }
+            if (FileDatabase.IsSameOrUnderFolder(destinationPath, sourcePath))
+            {
+                return "A folder can't be moved into one of its own sub-folders.";
+            }
+            // A missing folder can be moved into another missing folder, as only Timelapse's data changes. An existing folder can't, as there is nowhere on disk to put it
+            if (false == Directory.Exists(Path.Combine(RootPathToImages, destinationPath))
+                && Directory.Exists(Path.Combine(RootPathToImages, sourcePath)))
+            {
+                return $"[i]{destinationPath}[/i] is missing, so there is no folder on disk to move it into.[br 6]" +
+                       "To find where that folder is now, right-click it and select [i]Find this missing folder...[/i]";
+            }
+            if (checkSubfolders && Directory.Exists(Path.Combine(RootPathToImages, sourcePath)))
+            {
+                List<string> missingSubfolders = [.. GetNodeAndDescendants(sourceNode)
+                    .Where(node => false == Directory.Exists(Path.Combine(RootPathToImages, node.Path)))
+                    .Select(node => node.Path)];
+                if (missingSubfolders.Count > 0)
+                {
+                    return $"Some of [i]{sourcePath}[/i]'s sub-folders are missing. Moving it would separate their files' locations in Timelapse's data from those folders.[br 6]" +
+                           "To find where those folders are now, right-click each and select [i]Find this missing folder...[/i]" +
+                           "[br 10]" + DetailsList("Missing sub-folders", missingSubfolders);
+                }
+            }
+            return null;
+        }
+
+        // Whether a folder already has a folder or file of that name (regardless of capitalization), on disk or in Timelapse's data (e.g., a missing folder)
+        private bool IsNameTakenInFolder(string folderPath, string name)
+        {
+            string path = string.IsNullOrEmpty(folderPath) ? name : folderPath + charSeparator + name;
+            string fullPath = Path.Combine(RootPathToImages, path);
+            return Directory.Exists(fullPath) || File.Exists(fullPath)
+                   || MyPathList.Items.Any(item => FileDatabase.IsSameOrUnderFolder(item.Path, path));
+        }
+
+        // A folder's level: level 1 is the root folder, so it's one more than the number of parts in its relative path
+        private static int LevelOf(string path)
+        {
+            return string.IsNullOrEmpty(path) ? 1 : path.Split('\\').Length + 1;
+        }
+
+        // A path in or under the moved folder, after the move
+        private static string NewPathOf(string path, string sourcePath, string newPath)
+        {
+            return newPath + path[sourcePath.Length..];
+        }
+
+        private static IEnumerable<Node> GetNodeAndDescendants(Node node)
+        {
+            yield return node;
+            foreach (Node child in node.Children.Values)
+            {
+                foreach (Node descendant in GetNodeAndDescendants(child))
+                {
+                    yield return descendant;
+                }
             }
         }
 
-        // Move the relative path as directed. This mostly updates the PathList, and then invokes the actual move
-        private void MoveRelativePath(string sourcePath, string sourceName, string destinationPath)
+        // Folder data rows as 'path (level name)', noting those with nothing filled in
+        private List<string> FolderDataDescriptions(List<(int Level, string Path)> folderData)
         {
-            string newPath = Path.Combine(destinationPath, sourceName);
-            List<PathItem> newPathItemList = [];
-            List<PathItem> alteredPathItemList = [];
-            List<PathItem> unalteredPathItemList = [];
+            return [.. folderData.Select(data => $"{data.Path} ({LevelName(data.Level)})"
+                                                 + (FileDatabase.IsFolderDataBlank(data.Level, data.Path) ? " - nothing filled in" : string.Empty))];
+        }
 
-            // Create a deep copy of the current path list in case there is an error, as this will let us restore 
-            // things to their original state
-            PathList originalPathList = MyPathList.DeepClone();
+        // Folder data named so people can recognize it, e.g., "Station data of Station3 (S3)", or without the folder: "Station data (S3)".
+        // The value in brackets is the first filled-in field
+        private string FolderDataItem((int Level, string Path) data, bool includeFolderName)
+        {
+            string label = FileDatabase.GetFolderDataLabel(data.Level, data.Path);
+            // Brackets would be read as formatting directives
+            label = label == null ? "nothing filled in" : label.Replace('[', '(').Replace(']', ')');
+            string folderName = string.IsNullOrEmpty(data.Path) ? "the root folder" : $"[i]{Path.GetFileName(data.Path)}[/i]";
+            return includeFolderName
+                ? $"{LevelName(data.Level)} data of {folderName} ({label})"
+                : $"{LevelName(data.Level)} data ({label})";
+        }
 
-            // Create three lists:
-            // - alteredPathItemList is a list containing only those paths that were altered
-            // - unalteredPathItemList is a list containing only those paths that were not altered
-            // - newPathItemList is a list that will contain the correct path items after the move is done.
-            // We do this so we can insert the altered paths into a location that makes sense when displaying the tree
+        // A heading followed by at most 10 items, then '...and N more'
+        private static string DetailsList(string heading, List<string> items)
+        {
+            const int maximum = 10;
+            string list = string.Join("[br]", items.Take(maximum).Select(item => "   " + item));
+            if (items.Count > maximum)
+            {
+                list += $"[br]   ...and {items.Count - maximum} more";
+            }
+            return $"[b]{heading}:[/b][br]{list}";
+        }
+
+        // Update the tree's path list after a folder was moved to newPath (in destinationPath): only the start of the paths in and under it changes.
+        // The moved paths are put where the destination's are, so the rebuilt tree doesn't jump around.
+        private void UpdatePathListAfterMove(string sourcePath, string newPath, string destinationPath)
+        {
+            List<PathItem> movedItems = [];
+            List<PathItem> otherItems = [];
             foreach (PathItem item in MyPathList.Items)
             {
-                if (
-                    (item.Path.StartsWith(sourcePath + charSeparator, StringComparison.OrdinalIgnoreCase))
-                    || (item.Path.Equals(sourcePath, StringComparison.OrdinalIgnoreCase)))
+                if (FileDatabase.IsSameOrUnderFolder(item.Path, sourcePath))
                 {
-                    //string newEntry = this.ReplaceFirstOccurrence(item.Path, sourcePath, newPath);
-                    string newEntry = item.Path.ReplaceFirstOccurrence(sourcePath, newPath);
-                    alteredPathItemList.Add(new(newEntry, item.ContainsImages));
+                    movedItems.Add(new(NewPathOf(item.Path, sourcePath, newPath), item.ContainsImages));
                 }
                 else
                 {
-                    unalteredPathItemList.Add(item);
+                    otherItems.Add(item);
                 }
             }
-
-            // Combine the unaltered and altered PathItem lists into the newPathItemList,
-            // where the insertion of the altered PathItems is done in the correct place
-            // so that the rebuilt tree doesn't jump around
-            bool alteredPathItemListAdded = false;
-            foreach (PathItem item in unalteredPathItemList)
+            List<PathItem> newItems = [];
+            bool movedItemsAdded = false;
+            foreach (PathItem item in otherItems)
             {
-                if (alteredPathItemListAdded == false &&
-                    item.Path.StartsWith(destinationPath, StringComparison.OrdinalIgnoreCase))
+                if (false == movedItemsAdded && FileDatabase.IsSameOrUnderFolder(item.Path, destinationPath))
                 {
-                    newPathItemList.AddRange(alteredPathItemList);
-                    alteredPathItemListAdded = true;
+                    newItems.AddRange(movedItems);
+                    movedItemsAdded = true;
                 }
-                newPathItemList.Add(item);
+                newItems.Add(item);
+            }
+            if (false == movedItemsAdded)
+            {
+                newItems.AddRange(movedItems);
             }
 
-            // However, we need a further possible addition to the newPathItemList.
-            // If the move resulted in an 'orphaned' parent subtree (e.g., a/b where we move b but a has no photos so there is no longer an 'a' in the list)
-            // put the orphaned parent in the list as a new list,  with no photos in it.
+            // Keep showing the old parent folder, even if it no longer has any files or other sub-folders
             string parent = GetParent(sourcePath);
-            if (false == string.IsNullOrEmpty(parent) && false ==
-                newPathItemList.Any(s => s.Path.Equals(parent, StringComparison.OrdinalIgnoreCase)))
+            if (false == string.IsNullOrEmpty(parent) && false == newItems.Any(item => item.Path.Equals(parent, StringComparison.OrdinalIgnoreCase)))
             {
-                newPathItemList.Add(new(parent, false));
+                newItems.Add(new(parent, false));
             }
-
-            // Now set the main path list so that it contains these new lists.
-            MyPathList.Items = newPathItemList;
-
-            // Check to see if the original DB entry was an interior node (i.e., path prefix). If its a '/' terminating prefix for even one of the paths, then it must be
-            // Note that this is differnt than the above, as we only include paths that have a photo in it.
-            bool isDatabaseInteriorNode = false;
-            foreach (PathItem item in originalPathList.Items)
-            {
-                if (item.ContainsImages && item.Path.StartsWith(sourcePath + charSeparator))
-                {
-                    isDatabaseInteriorNode = true;
-                    break;
-                }
-            }
-
-            // To move a folder into a destination folder (both physically and in the database):
-            // create a new destination folder path comprising the destination path and the source folder name
-            string destinationFolderPathAndFolderName = Path.Combine(destinationPath, Path.GetFileName(sourcePath)!);
-            MoveFolderResultEnum result = ExternalMoveFolderIntoFolder(sourcePath,
-                destinationFolderPathAndFolderName, isDatabaseInteriorNode);
-
-            if (result != MoveFolderResultEnum.Success)
-            {
-                Dialogs.RenameRelativePathError(ParentDialogWindow, result, sourcePath, destinationPath);
-                // Restore the tree etc to its pre-renamed form
-                MyPathList = originalPathList;
-            }
-            RebuildTreeAndNodes();
-        }
-
-        // Actualy move the physical folder into another folder, and update the relative paths in the database
-        MoveFolderResultEnum ExternalMoveFolderIntoFolder(string sourceFolderPath, string destinationFolderPath, bool isDatabaseInteriorNode)
-        {
-            MoveFolderResultEnum result = FilesFolders.TryMoveFolderIfExists(
-                Path.Combine(this.RootPathToImages, sourceFolderPath),
-                Path.Combine(this.RootPathToImages, destinationFolderPath));
-            if (result == MoveFolderResultEnum.Success)
-            {
-                // We assume we can always update the database with no errors. 
-                // It would be good if we could get an error code back!
-                FileDatabase.UpdateRelativePathByReplacingPrefix(sourceFolderPath, destinationFolderPath, isDatabaseInteriorNode);
-                WereEditsMade = true;
-            }
-            return result;
+            MyPathList.Items = newItems;
         }
         #endregion
 
@@ -1155,8 +1447,9 @@ namespace Timelapse.Controls
             int newFolderLevel = sourceLevel + 1;
             if (lowestLevel > 0 && newFolderLevel > lowestLevel)
             {
-                string sourceFolderName = string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Path;
-                if (true != Dialogs.FolderEditorNewFolderBeyondLevelsWarning(ParentDialogWindow, sourceFolderName, newFolderLevel, lowestLevel, LevelName(lowestLevel)))
+                string sourceFolderName = string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Name;
+                string levelNames = string.Join(" › ", Enumerable.Range(1, lowestLevel).Select(LevelName));
+                if (true != Dialogs.FolderEditorNewFolderBeyondLevelsWarning(ParentDialogWindow, sourceFolderName, imageAndVideoFiles.Count, LevelName(lowestLevel), levelNames))
                 {
                     return;
                 }
@@ -1452,9 +1745,20 @@ namespace Timelapse.Controls
 
         private void MenuItemNewFolder_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem mi)
+            if (sender is MenuItem { Tag: TreeViewItem { Tag: Node node } tvi })
             {
-                CreateNewFolder((TreeViewItem)mi.Tag, true);
+                // If folder levels are used, confirm a new folder that would be below the lowest level
+                int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+                if (lowestLevel > 0 && LevelOf(node.Path) + 1 > lowestLevel)
+                {
+                    string parentName = string.IsNullOrEmpty(node.Path) ? "the root folder" : node.Name;
+                    string levelNames = string.Join(" › ", Enumerable.Range(1, lowestLevel).Select(LevelName));
+                    if (true != Dialogs.FolderEditorNewEmptyFolderBeyondLevelsWarning(ParentDialogWindow, parentName, LevelName(lowestLevel), levelNames))
+                    {
+                        return;
+                    }
+                }
+                CreateNewFolder(tvi, true);
             }
         }
 

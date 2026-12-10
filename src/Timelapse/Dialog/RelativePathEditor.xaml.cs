@@ -37,6 +37,19 @@ namespace Timelapse.Dialog
 
         private async Task Window_LoadedAsync()
         {
+            // With folder levels, say briefly how the editor treats folder data (this replaces a warning shown before the editor opened)
+            if (FileDatabase?.MetadataInfo is { RowCount: > 0 })
+            {
+                this.Message.What += "[li] #Crimson[[e]Folder levels:[/e]] renaming and moving folders keep their folder data where possible.";
+                this.Message.Solution += "[li] #Crimson[[e]When moving a folder,[/e]] read any warnings about the move, e.g., about folder data that would be deleted.";
+
+                // Add the red bar to the Hint's list of what the folder icons show
+                const string iconListEnd = "in your sub-folder structure.";
+                const string redBarItem = "[li] has folder data associated with that folder, shown as a red bar on the left of its icon.";
+                this.Message.Hint = this.Message.Hint.Contains(iconListEnd)
+                    ? this.Message.Hint.Replace(iconListEnd, "in your sub-folder structure," + redBarItem)
+                    : this.Message.Hint + "[li] A red bar on the left of a folder's icon means that folder has folder data associated with it.";
+            }
             this.Message.BuildContentFromProperties();
             Dialogs.TryPositionAndFitDialogIntoWindow(this);
 

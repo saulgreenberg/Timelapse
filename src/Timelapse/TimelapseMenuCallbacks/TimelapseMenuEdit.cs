@@ -979,15 +979,6 @@ namespace Timelapse
                 return;
             }
 
-            // Warn the user about using the folder editor if metadata is in use
-            if (DataHandler.FileDatabase.MetadataInfo is { RowCount: > 0 })
-            {
-                if (false == Dialogs.FolderEditorMetadataWarning(this))
-                {
-                    return;
-                }
-            }
-
             // Note what is shown now - the file, and in the thumbnail grid its position and selection - by file ID, so it can
             // be shown again afterwards: IDs don't change when folders or files are renamed or moved, but positions may
             // (and renaming files releases the display - see ReleaseFilesForRenaming - which forgets the current file)

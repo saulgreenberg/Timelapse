@@ -3121,11 +3121,12 @@ namespace Timelapse.Dialog
 
         #region Moving and Creating folder errors (used by the RelativePathEditor)
 
-        public static void RenameRelativePathError(Window owner, MoveFolderResultEnum result, string sourceFolderPath, string destinationFolderPath)
+        public static void RenameRelativePathError(Window owner, MoveFolderResultEnum result, string sourceFolderPath, string destinationFolderPath, bool isMove = false)
         {
             ThrowIf.IsNullArgument(owner, nameof(owner));
             AppLog.Error($"RenameRelativePathError (rename): result={result}, source='{sourceFolderPath}', destination='{destinationFolderPath}'.");
-            string title = $"Could not rename the folder {sourceFolderPath}";
+            string verb = isMove ? "move" : "rename";
+            string title = $"Could not {verb} the folder {sourceFolderPath}";
 
             string reason;
             switch (result)
@@ -3134,18 +3135,20 @@ namespace Timelapse.Dialog
                     // This should not have been passed in
                     return;
                 case MoveFolderResultEnum.FailAsSourceFolderDoesNotExist:
-                    reason = $"The source folder [i]{sourceFolderPath}[/i] does not exist. Because of that, Timelapse could not rename the actual folder.";
+                    reason = $"The source folder [i]{sourceFolderPath}[/i] does not exist. Because of that, Timelapse could not {verb} the actual folder.";
                     break;
                 case MoveFolderResultEnum.FailAsDestinationFolderExists:
                     reason = $"The destination folder [i]{destinationFolderPath}[/i] already exists as a Windows subfolder. " +
-                             $"Windows does not allow a folder to be renamed if a folder with the desired name already exists.";
+                             $"Windows does not allow a folder to be {verb}d if a folder with the desired name already exists.";
                     break;
                 case MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated:
-                    reason = "Timelapse couldn't update its data file to match the new name, so the folder was left with its original name.";
+                    reason = isMove
+                        ? "Timelapse couldn't update its data file to match the new location, so the folder was put back where it was."
+                        : "Timelapse couldn't update its data file to match the new name, so the folder was left with its original name.";
                     break;
                 case MoveFolderResultEnum.FailDueToSystemMoveException:
                 default:
-                    reason = "Windows tried to rename your folder, but for some reason couldn't do it. " +
+                    reason = $"Windows tried to {verb} your folder, but for some reason couldn't do it. " +
                              "A file in it may be open in another program (e.g., an image viewer or File Explorer).";
                     break;
             }
@@ -3156,7 +3159,7 @@ namespace Timelapse.Dialog
                 Icon = DialogIconType.Error,
                 DialogTitle = title,
                 // Height = 275,
-                What = $"Timelapse could not rename [i]{sourceFolderPath}[/i] to [i]{destinationFolderPath}[/i]",
+                What = $"Timelapse could not {verb} [i]{sourceFolderPath}[/i] to [i]{destinationFolderPath}[/i]",
                 Reason = reason
             };
             dialog.BuildAndShowDialog();
@@ -3318,51 +3321,113 @@ namespace Timelapse.Dialog
 
         #endregion
 
-        #region FormattedDialog FolderEditor warning as using folder levels
+        #region FormattedDialog FolderEditor: moving folders and folder levels
 
-        public static bool? FolderEditorMetadataWarning(Window owner)
+        // A coloured warning sign put before anything in a message that could cause problems, e.g., deleting data.
+        // Goldenrod is a dark yellow: plain yellow is hard to see on the dialog's white background.
+        public const string AlertSign = "#Goldenrod[⚠] ";
+
+        // The folder editor's confirmation dialogs are wider than the usual 600 (max 640), so folder paths and bullets wrap less
+        private static void SetFolderEditorDialogWidth(FormattedDialog dialog)
+        {
+            dialog.MaxWidth = 760;
+            dialog.Width = 760;
+        }
+
+        // Folder editor | dragging a folder onto another one: confirm the move, and maybe ask whether to keep or discard some folder data.
+        // What asks about the move (and any question); Problem lists what could cause problems; Reason says why it won't fit the folder levels;
+        // Solution explains each button; Details (with a Hint pointing to it) lists folders when there are too many to name.
+        // Without a question (keepLabel null), the buttons are OK and Cancel.
+        // With one, they are keepLabel, deleteLabel and Cancel, with keeping the data (which loses nothing) as the default.
+        // Returns false if cancelled; keepChosen says which of the two was chosen.
+        // problem: the alert list, shown in the Problem section so it comes before the Reason and Solution
+        // (FormattedDialog's sections are in the order What, Problem, Reason, Solution, Result, Hint)
+        public static bool FolderEditorMoveFolderDialog(Window owner, string title, string what, string problem, string reason, string solution, string details, string keepLabel, string deleteLabel, out bool keepChosen)
         {
             ThrowIf.IsNullArgument(owner, nameof(owner));
-            const string title = "The folder editor does not fully work with folder levels and folder metadata";
+            keepChosen = false;
+            bool hasDetails = false == string.IsNullOrWhiteSpace(details);
             var dialog = new FormattedDialog()
             {
                 Owner = owner,
                 DialogTitle = title,
                 Icon = DialogIconType.Warning,
-                // Height = 415,
-                Problem = $"Your image set uses folder levels and folder metadata.[br 2]" +
-                          $"[li] Renaming a folder keeps its metadata: the folder editor updates its folder level locations." +
-                          $"[li] But if you move or delete existing folders that have metadata associated with it, " +
-                          $"the folder editor will not update its folder level locations. " +
-                          $"This means that previously entered metadata may no longer be associated with the edited folder.",
-                Solution = $"You can still use the folder editor to review, rename and create folders. However, we recommend against moving existing folders.[br 4]" +
-                           $"Select:[br 2]" +
-                           $"[li] [b]Ok[/b] to start the folder editor anyways," +
-                           $"[li] [b]Cancel[/b] to abort.",
+                What = what ?? string.Empty,
+                Problem = problem ?? string.Empty,
+                Reason = reason ?? string.Empty,
+                Solution = solution ?? string.Empty,
+                Hint = hasDetails ? "Expand the Details section below to see all the folders." : string.Empty,
+                Details = hasDetails ? details : string.Empty,
+                DetailsHeading = "Click to show which folders",
             };
-            return dialog.BuildAndShowDialog();
+            SetFolderEditorDialogWidth(dialog);
+            bool keepClicked = false;
+            if (keepLabel != null)
+            {
+                dialog.OkButton.Content = deleteLabel;
+                dialog.OkButton.Width = double.NaN;
+                dialog.OkButton.Padding = new Thickness(10, 0, 10, 0);
+                dialog.OkButton.IsDefault = false;
+                dialog.ExtraButton.Content = keepLabel;
+                dialog.ExtraButton.Width = double.NaN;
+                dialog.ExtraButton.Padding = new Thickness(10, 0, 10, 0);
+                dialog.ExtraButton.Margin = new Thickness(5, 0, 5, 0);
+                dialog.ExtraButton.Visibility = Visibility.Visible;
+                dialog.ExtraButton.IsDefault = true;
+                dialog.ExtraButton.Click += (_, _) =>
+                {
+                    keepClicked = true;
+                    dialog.DialogResult = true;
+                };
+            }
+            if (true != dialog.BuildAndShowDialog())
+            {
+                return false;
+            }
+            keepChosen = keepClicked;
+            return true;
         }
 
-        // Folder editor | Create a new folder and move this folder's image/video files into it, when the new folder would be
-        // deeper than the lowest folder level
-        public static bool? FolderEditorNewFolderBeyondLevelsWarning(Window owner, string sourceFolderName, int newFolderLevel, int lowestLevel, string lowestLevelName)
+        // Folder editor | New folder (from the context menu), when the new folder would be below the lowest folder level.
+        // parentFolderName: the folder's name (not its path), or "the root folder"; levelNames: e.g., "Project › Station › Deployment"
+        public static bool? FolderEditorNewEmptyFolderBeyondLevelsWarning(Window owner, string parentFolderName, string lowestLevelName, string levelNames)
         {
             ThrowIf.IsNullArgument(owner, nameof(owner));
             var dialog = new FormattedDialog()
             {
                 Owner = owner,
-                DialogTitle = "The new folder will be deeper than your folder levels",
+                DialogTitle = $"Creating a new folder in {parentFolderName}",
                 Icon = DialogIconType.Warning,
-                Problem = $"Your image set's folder levels go down to level {lowestLevel} ([i]{lowestLevelName}[/i]). " +
-                          $"The new folder would be at level {newFolderLevel}, so its files would be in a folder deeper than your folder levels.",
-                Result = $"If you go ahead:[br 2]" +
-                         $"[li] the files still show the folder data of [i]{sourceFolderName}[/i] and the folders above it, as now," +
-                         $"[li] the new folder can't have folder data of its own," +
-                         $"[li] [i]Edit | Analyze folder structure[/i] will report the new folder as deeper than your levels.",
-                Solution = $"Select:[br 2]" +
-                           $"[li] [b]Ok[/b] to create the new folder and move the files into it anyways," +
-                           $"[li] [b]Cancel[/b] to leave things as they are.",
+                What = $"Create a new folder in [i]{parentFolderName}[/i]?",
+                Problem = "If you continue:" +
+                          $"[li]{AlertSign}It won't fit your folder levels: the new folder would be below the {lowestLevelName} level." +
+                          "[li]It can't have folder data of its own.",
+                Reason = $"It won't fit because your folder levels are {levelNames}, and files belong only in {lowestLevelName} folders.",
+                Solution = "[b]OK[/b] creates the folder anyway; [b]Cancel[/b] doesn't create it.",
             };
+            SetFolderEditorDialogWidth(dialog);
+            return dialog.BuildAndShowDialog();
+        }
+
+        // Folder editor | Create a new folder and move this folder's image/video files into it, when the new folder would be below the lowest level.
+        // sourceFolderName: the folder's name (not its path), or "the root folder"; levelNames: e.g., "Project › Station › Deployment"
+        public static bool? FolderEditorNewFolderBeyondLevelsWarning(Window owner, string sourceFolderName, int fileCount, string lowestLevelName, string levelNames)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            string files = fileCount == 1 ? "1 image or video file" : $"{fileCount} image and video files";
+            var dialog = new FormattedDialog()
+            {
+                Owner = owner,
+                DialogTitle = $"Moving {sourceFolderName}'s files into a new folder",
+                Icon = DialogIconType.Warning,
+                What = $"Create a new folder in [i]{sourceFolderName}[/i], and move its {files} into it?",
+                Problem = "If you continue:" +
+                          $"[li]{AlertSign}It won't fit your folder levels: the new folder, with the files, would be below the {lowestLevelName} level." +
+                          "[li]The files keep showing the folder data they show now. The new folder can't have folder data of its own.",
+                Reason = $"It won't fit because your folder levels are {levelNames}, and files belong only in {lowestLevelName} folders.",
+                Solution = "[b]OK[/b] creates the folder and moves the files anyway; [b]Cancel[/b] leaves things as they are.",
+            };
+            SetFolderEditorDialogWidth(dialog);
             return dialog.BuildAndShowDialog();
         }
 

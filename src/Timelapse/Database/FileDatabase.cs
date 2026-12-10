@@ -1423,7 +1423,7 @@ namespace Timelapse.Database
 
         // Clears the cache above. Call this from any operation that inserts, deletes, or renames
         // FileData rows in a way that could change the set of distinct RelativePath values in the
-        // whole database: AddFiles, DeleteFilesAndMarkers, UpdateRelativePathByReplacingPrefix (folder
+        // whole database: AddFiles, DeleteFilesAndMarkers, MoveFolderPath (folder
         // editor rename/move), the database merge/checkin path (MergeCheckinDatabaseFiles.xaml.cs, which
         // inserts rows via raw SQL rather than AddFiles), and the "find missing file/folder" repair
         // handlers (TimelapseMenuEdit.cs, TimelapseCheckAndCorrectFolders.cs, which call the generic

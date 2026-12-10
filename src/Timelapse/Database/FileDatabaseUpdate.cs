@@ -727,7 +727,33 @@ namespace Timelapse.Database
         /// </summary>
         public bool RenameFolderPath(string oldPath, string newPath)
         {
-            List<string> queries = [CreateRenameFolderPathQuery(DBTables.FileData, DatabaseColumn.RelativePath, oldPath, newPath)];
+            return MoveFolderPath(oldPath, newPath, true, null, "rename the folder in the data file");
+        }
+
+        /// <summary>
+        /// Move a folder in the database (Folder editor | dragging a folder onto another one), all in one transaction:
+        /// - first delete the folder data rows in folderDataToDelete (level, path), e.g., data left at the destination for a folder that no longer exists,
+        /// - then change the relative paths of the files in and under the folder,
+        /// - and either move the folder's (and its sub-folders') folder data with it (keepFolderData, i.e., when it stays at the same level),
+        ///   or delete that data, as it doesn't fit the levels the folders move to.
+        /// Paths match regardless of capitalization. A folder selection in or under the folder follows it.
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool MoveFolderPath(string oldPath, string newPath, bool keepFolderData, List<(int Level, string Path)> folderDataToDelete, string operationDescription = "move the folder in the data file")
+        {
+            List<string> queries = [];
+            if (folderDataToDelete != null)
+            {
+                foreach ((int level, string path) in folderDataToDelete)
+                {
+                    string tableName = MetadataComposeTableNameFromLevel(level);
+                    if (level > 1 && Database.TableExists(tableName))
+                    {
+                        queries.Add($"DELETE FROM {tableName} WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(path)} COLLATE NOCASE");
+                    }
+                }
+            }
+            queries.Add(CreateRenameFolderPathQuery(DBTables.FileData, DatabaseColumn.RelativePath, oldPath, newPath));
             if (MetadataInfo != null)
             {
                 foreach (MetadataInfoRow metadataInfoRow in MetadataInfo)
@@ -736,7 +762,9 @@ namespace Timelapse.Database
                     string tableName = MetadataComposeTableNameFromLevel(metadataInfoRow.Level);
                     if (metadataInfoRow.Level > 1 && Database.TableExists(tableName))
                     {
-                        queries.Add(CreateRenameFolderPathQuery(tableName, DatabaseColumn.FolderDataPath, oldPath, newPath));
+                        queries.Add(keepFolderData
+                            ? CreateRenameFolderPathQuery(tableName, DatabaseColumn.FolderDataPath, oldPath, newPath)
+                            : $"DELETE FROM {tableName} WHERE {CreateSameOrUnderFolderCondition(DatabaseColumn.FolderDataPath, oldPath)}");
                     }
                 }
             }
@@ -744,7 +772,7 @@ namespace Timelapse.Database
             SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(queries);
             while (!updateResult.Success)
             {
-                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "rename the folder in the data file", updateResult, FilePath);
+                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, operationDescription, updateResult, FilePath);
                 if (retryChoice != true)
                 {
                     if (retryChoice == false)
@@ -853,6 +881,77 @@ namespace Timelapse.Database
             return 0;
         }
 
+        /// <summary>
+        /// The folder data rows (level, path) in or under a folder, at every level below the root's, regardless of capitalization
+        /// </summary>
+        public List<(int Level, string Path)> GetFolderDataInOrUnderFolder(string folder)
+        {
+            List<(int Level, string Path)> found = [];
+            if (MetadataTablesByLevel == null)
+            {
+                return found;
+            }
+            foreach ((int level, DataTableBackedList<MetadataRow> rows) in MetadataTablesByLevel)
+            {
+                if (level <= 1 || rows == null)
+                {
+                    continue;
+                }
+                foreach (MetadataRow row in rows)
+                {
+                    string path = row[DatabaseColumn.FolderDataPath];
+                    if (IsSameOrUnderFolder(path, folder))
+                    {
+                        found.Add((level, path));
+                    }
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// True if a folder's data row at a level has nothing filled in: all of its fields are blank
+        /// </summary>
+        public bool IsFolderDataBlank(int level, string path)
+        {
+            if (MetadataTablesByLevel == null || false == MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows) || rows == null)
+            {
+                return true;
+            }
+            MetadataRow row = rows.FirstOrDefault(r => string.Equals(r[DatabaseColumn.FolderDataPath], path, StringComparison.OrdinalIgnoreCase));
+            if (row == null)
+            {
+                return true;
+            }
+            return rows.ColumnNames
+                .Where(column => column != DatabaseColumn.ID && column != DatabaseColumn.FolderDataPath)
+                .All(column => string.IsNullOrWhiteSpace(row[column]));
+        }
+
+        // A short label for a folder's data, so people can recognize it: its first filled-in value (in template order), shortened if long.
+        // Null if there is no such row or nothing is filled in
+        public string GetFolderDataLabel(int level, string path)
+        {
+            const int maximumLength = 30;
+            if (MetadataTablesByLevel == null || false == MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows) || rows == null)
+            {
+                return null;
+            }
+            MetadataRow row = rows.FirstOrDefault(r => string.Equals(r[DatabaseColumn.FolderDataPath], path, StringComparison.OrdinalIgnoreCase));
+            string value = row == null
+                ? null
+                : rows.ColumnNames
+                    .Where(column => column != DatabaseColumn.ID && column != DatabaseColumn.FolderDataPath)
+                    .Select(column => row[column]?.Trim())
+                    .FirstOrDefault(cell => false == string.IsNullOrEmpty(cell));
+            if (value == null)
+            {
+                return null;
+            }
+            value = value.Replace("\r", " ").Replace("\n", " ");
+            return value.Length > maximumLength ? value[..(maximumLength - 1)] + "…" : value;
+        }
+
         // True if path is the folder or one of its sub-folders, regardless of capitalization
         public static bool IsSameOrUnderFolder(string path, string folder)
         {
@@ -914,62 +1013,6 @@ namespace Timelapse.Database
                 return false;
             }
             return true;
-        }
-
-        // This method will rename all relative paths matching a prefix. The Query is different depending upon
-        // whether its an interior node (i.e., a prefix matching any relative paths with a following path) or a leaf (i.e., no subfolders are under it) 
-        // Form:Update DataTable
-        // Interior nodes:
-        //      Update DataTable SET RelativePath =
-        //      'newPrefixPath' || Substr(RelativePath, Length(oldPrefixPath) + 1) where Instr (RelativePath, oldPrefixPath\) == 1
-        // Leaf nodes:
-        //      Update DataTable SET RelativePath = 'newPrefixPath' where RelativePath = 'oldPrefixPath'
-        public void UpdateRelativePathByReplacingPrefix(string oldPrefixPath, string newPrefixPath, bool isInteriorNode)
-        {
-            string query;
-            UndoHistory.Clear("Folders were renamed or moved");
-            this.ResetAfterPossibleRelativePathChanges();
-            this.InvalidateAllFoldersCache();
-            if (isInteriorNode)
-            {
-                query = Sql.Update + DBTables.FileData
-                                   + Sql.Set + DatabaseColumn.RelativePath + Sql.Equal
-                                   + Sql.Quote(newPrefixPath) + Sql.Concatenate
-                                   + Sql.Substr
-                                   + Sql.OpenParenthesis
-                                   + DatabaseColumn.RelativePath + Sql.Comma
-                                   + Sql.Length + Sql.OpenParenthesis + Sql.Quote(oldPrefixPath) +
-                                   Sql.CloseParenthesis + Sql.Plus + "1"
-                                   + Sql.CloseParenthesis
-                                   + Sql.Where
-                                   + Sql.Instr
-                                   + Sql.OpenParenthesis
-                                   + DatabaseColumn.RelativePath + Sql.Comma
-                                   + Sql.Quote(oldPrefixPath + '\\')
-                                   + Sql.CloseParenthesis
-                                   + Sql.BooleanEquals + "1";
-            }
-            else
-            {
-                query = Sql.Update + DBTables.FileData
-                                   + Sql.Set + DatabaseColumn.RelativePath + Sql.Equal + Sql.Quote(newPrefixPath)
-                                   + Sql.Where
-                                   + DatabaseColumn.RelativePath + Sql.BooleanEquals + Sql.Quote(oldPrefixPath);
-            }
-            SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(query);
-            while (!updateResult.Success)
-            {
-                bool? retryChoice = Dialogs.TimelapseOperationRetryDialog(GlobalReferences.MainWindow, "update the folder path for these files", updateResult, this.FilePath);
-                if (retryChoice != true)
-                {
-                    if (retryChoice == false)
-                    {
-                        Application.Current.Shutdown();
-                    }
-                    return;
-                }
-                updateResult = Database.ExecuteNonQueryWithRollback(query);
-            }
         }
         #endregion
     }
