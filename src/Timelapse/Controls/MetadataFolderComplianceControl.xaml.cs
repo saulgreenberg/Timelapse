@@ -461,10 +461,9 @@ namespace Timelapse.Controls
             //    warning += "Missing lower levels. ";
             //}
 
-            string lastLevelAlias = "lowest defined";
             if (containsPhotos && metadataInfoRowCount - 1 != level)
             {
-                lastLevelAlias = MetadataUI.CreateTemporaryAliasIfNeeded(metadataInfoRowCount - 1, MetadataInfo[metadataInfoRowCount - 1].Alias);
+                string lastLevelAlias = MetadataUI.CreateTemporaryAliasIfNeeded(metadataInfoRowCount, MetadataInfo[metadataInfoRowCount - 1].Alias);
                 warning += $"Only {lastLevelAlias} folders should contain images.";
             }
 
@@ -484,8 +483,8 @@ namespace Timelapse.Controls
                 grid.Children.Add(tbWarning);
 
                 // Change which message is displayed in the parent window.
+                // (Its Reason was completed with the lowest level's name before the message was built)
                 ParentDialogWindow.MessageDivergence.Visibility = Visibility.Visible;
-                ParentDialogWindow.MessageDivergence.Reason += $"{lastLevelAlias} folder level.";
                 ParentDialogWindow.MessageNoDivergence.Visibility = Visibility.Collapsed;
                 ParentDialogWindow.CancelButton.Visibility = Visibility.Visible;
             }
@@ -494,16 +493,10 @@ namespace Timelapse.Controls
 
         private static TextBlock GetTextBlockFromTreeViewItem(TreeViewItem tvi)
         {
-            // If the folder doesn't exists, flash the node and don't start the editing operation
-            StackPanel sp = (StackPanel)tvi.Header;
-            foreach (UIElement child in sp.Children)
-            {
-                if (child is TextBlock headerTextBlock)
-                {
-                    return headerTextBlock;
-                }
-            }
-            return null;
+            // Each row's header is a Grid (see CreateTreeViewItemHeaderAsStackPanel), whose first TextBlock is the folder name
+            return tvi.Header is Panel panel
+                ? panel.Children.OfType<TextBlock>().FirstOrDefault()
+                : null;
         }
         #endregion
 
@@ -545,7 +538,8 @@ namespace Timelapse.Controls
             //          Name="b", Path="a\b", Children = <empty>
             //          Name="c", Path="a\c", Chldren=<empty>
             //      Name="d", Path="d", Children =<empty>
-            public readonly IDictionary<string, Node> Children = new Dictionary<string, Node>();
+            // Regardless of capitalization, as elsewhere (e.g., 'Cam' in the database and 'cam' on disk are one folder)
+            public readonly IDictionary<string, Node> Children = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
             public string Name { get; private init; } = string.Empty;
             public string Path { get; private init; } = string.Empty;
             public bool ContainsImages { get; set; }

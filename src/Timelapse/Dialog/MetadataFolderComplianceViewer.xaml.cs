@@ -60,6 +60,9 @@ namespace Timelapse.Dialog
             FormattedDialogHelper.SetupStaticReferenceResolver(MessageDivergence);
             if (MetadataInfo is { RowCount: > 0 })
             {
+                // Complete the Reason ("...not located in the "), here as it must be done before the message is built
+                int lowestLevel = MetadataInfo.RowCount;
+                this.MessageDivergence.Reason += $"{MetadataUI.CreateTemporaryAliasIfNeeded(lowestLevel, MetadataInfo[lowestLevel - 1].Alias)} folder level.";
                 const string redBarHint = "[li]A red bar on the left of a folder's icon means that folder has folder data associated with it.";
                 this.MessageNoDivergence.Hint += redBarHint;
                 this.MessageDivergence.Hint += redBarHint;
