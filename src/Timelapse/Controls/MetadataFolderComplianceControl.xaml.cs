@@ -198,6 +198,9 @@ namespace Timelapse.Controls
                 RecordIsExpandedStateInDict((TreeViewItem)TreeView.Items[0], "", dictIsExpandedState);
             }
 
+            // Which folders have folder data (shown with a red bar on their icon)
+            foldersWithData = FileDatabase.GetFoldersWithFolderData();
+
             // Create the initial TreeViewItem representing the root folder.
             Grid sp = CreateTreeViewItemHeaderAsStackPanel(rootNode, RootFolderName, rootNodeContainsImages, rootNode.FolderExists);
             TreeViewItem tvi = new()
@@ -250,6 +253,9 @@ namespace Timelapse.Controls
             TreeView.Items.Add(tvi);
 
         }
+
+        // The folders shown with a red bar on their icon, as they have folder data
+        private HashSet<string> foldersWithData = new(StringComparer.OrdinalIgnoreCase);
 
         // Record whether or not a treeviewitem (as denoted by its complete path) in a dictionary
         // We will use this to set the expanded state when the tree view item is rebuilt
@@ -396,22 +402,16 @@ namespace Timelapse.Controls
             TreeViewGridRows.Add(grid);
 
             // 1. Generate the appropriate icon for the treeview
-            BitmapImage folderIcon;
-            if (containsPhotos)
-            {
-                folderIcon = folderExists
-                    ? new(new(@"/Icons/FolderPhotos.png", UriKind.Relative))
-                    : new BitmapImage(new(@"/Icons/FolderPhotos_Missing.png", UriKind.Relative));
-            }
-            else
-            {
-                folderIcon = folderExists
-                    ? new(new(@"/Icons/FolderEmpty.png", UriKind.Relative))
-                    : new BitmapImage(new(@"/Icons/FolderEmpty_Missing.png", UriKind.Relative));
-            }
+            // (a folder with folder data gets the same icon with a red bar on its left: the _Data versions)
+            bool hasFolderData = foldersWithData.Contains(node.Path ?? string.Empty);
+            string iconName = (containsPhotos ? "FolderPhotos" : "FolderEmpty")
+                              + (folderExists ? string.Empty : "_Missing")
+                              + (hasFolderData ? "_Data" : string.Empty);
+            BitmapImage folderIcon = new(new($"/Icons/{iconName}.png", UriKind.Relative));
             Image image = new()
             {
-                Source = folderIcon
+                Source = folderIcon,
+                ToolTip = hasFolderData ? "This folder has folder data" : null
             };
             Grid.SetColumn(image, 0);
             grid.Children.Add(image);

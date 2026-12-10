@@ -1713,6 +1713,41 @@ namespace Timelapse.Database
             return Database.ScalarGetScalarFromSelectAsInt(query);
         }
 
+        /// <summary>
+        /// The relative paths of the folders that have folder data: a row, even with no values filled in, in the table of the folder's own level.
+        /// The root folder is "". Empty if folder levels aren't used. Used to mark these folders' icons in the folder editor and analyzer.
+        /// A folder's level is one more than the number of parts in its relative path, as level 1 is the root folder.
+        /// </summary>
+        public HashSet<string> GetFoldersWithFolderData()
+        {
+            HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
+            if (MetadataInfo is not { RowCount: > 0 } || MetadataTablesByLevel == null)
+            {
+                return paths;
+            }
+            foreach ((int level, DataTableBackedList<MetadataRow> rows) in MetadataTablesByLevel)
+            {
+                if (rows == null || rows.RowCount == 0)
+                {
+                    continue;
+                }
+                if (level == 1)
+                {
+                    paths.Add(string.Empty);
+                    continue;
+                }
+                foreach (MetadataRow row in rows)
+                {
+                    string path = row[DatabaseColumn.FolderDataPath];
+                    if (false == string.IsNullOrEmpty(path) && path.Split(Path.DirectorySeparatorChar).Length + 1 == level)
+                    {
+                        paths.Add(path);
+                    }
+                }
+            }
+            return paths;
+        }
+
         // The names of the files Timelapse has in a folder (not its sub-folders), regardless of capitalization
         // (used to recognize a missing folder that was renamed by its files - see FilesFolders.TryGetMissingFolders)
         public HashSet<string> GetFileNamesInRelativePath(string relativePath)

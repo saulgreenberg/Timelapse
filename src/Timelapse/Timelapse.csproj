@@ -214,9 +214,13 @@
     <None Remove="Icons\Exit_22x.png" />
     <None Remove="Icons\ExternalVideoPlayer.png" />
     <None Remove="Icons\FolderEmpty.png" />
+    <None Remove="Icons\FolderEmpty_Data.png" />
     <None Remove="Icons\FolderEmpty_Missing.png" />
+    <None Remove="Icons\FolderEmpty_Missing_Data.png" />
     <None Remove="Icons\FolderPhotos.png" />
+    <None Remove="Icons\FolderPhotos_Data.png" />
     <None Remove="Icons\FolderPhotos_Missing.png" />
+    <None Remove="Icons\FolderPhotos_Missing_Data.png" />
     <None Remove="Icons\FolderPhotos_OutsideTimelapse.png" />
     <None Remove="Icons\Home_32x.png" />
     <None Remove="Icons\ImageExport_32x.png" />
@@ -337,13 +341,25 @@
     <Resource Include="Icons\FolderEmpty.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
+    <Resource Include="Icons\FolderEmpty_Data.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
     <Resource Include="Icons\FolderEmpty_Missing.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
+    <Resource Include="Icons\FolderEmpty_Missing_Data.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Icons\FolderPhotos.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
+    <Resource Include="Icons\FolderPhotos_Data.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
     <Resource Include="Icons\FolderPhotos_Missing.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
+    <Resource Include="Icons\FolderPhotos_Missing_Data.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Icons\FolderPhotos_OutsideTimelapse.png">

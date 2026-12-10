@@ -233,8 +233,11 @@ namespace Timelapse.Controls
                 RecordIsExpandedStateInDict((TreeViewItem) TreeView.Items[0], "", dictIsExpandedState);
             }
 
+            // Which folders have folder data (shown with a red bar on their icon)
+            foldersWithData = FileDatabase.GetFoldersWithFolderData();
+
             // Create the initial TreeViewItem representing the root folder.
-            StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(RootFolderName, rootNodeContainsImages, rootNode.FolderExists);
+            StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(RootFolderName, rootNodeContainsImages, rootNode.FolderExists, foldersWithData.Contains(string.Empty));
             TreeViewItem tvi = new()
             {
                 Header = sp,
@@ -256,6 +259,9 @@ namespace Timelapse.Controls
             TreeView.Items.Add(tvi);
 
         }
+
+        // The folders shown with a red bar on their icon, as they have folder data
+        private HashSet<string> foldersWithData = new(StringComparer.OrdinalIgnoreCase);
 
         // Record whether or not a treeviewitem (as denoted by its complete path) in a dictionary
         // We will use this to set the expanded state when the tree view item is rebuilt
@@ -285,7 +291,7 @@ namespace Timelapse.Controls
                 // So we need to create a new TreeViewItem representing that path, which will be added as a child the existing TreeViewItem
                 // The tag is used to associate a node with its respective TreeViewItem
                 node.FolderExists = Directory.Exists(Path.Combine(this.RootPathToImages, node.Path));
-                StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(node.Name, node.ContainsImages, node.FolderExists);
+                StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(node.Name, node.ContainsImages, node.FolderExists, foldersWithData.Contains(node.Path));
                 tvi = new()
                 {
                     Header = sp,
@@ -1519,31 +1525,27 @@ namespace Timelapse.Controls
 
         #region Treeview and TreeViewItem helpers
         // A TreeViewItem's header is a stackpanel comprising an icon and a textbox
-        private static StackPanel CreateTreeViewItemHeaderAsStackPanel(string text, bool containsPhotos, bool folderExists)
+        // A folder with folder data gets the same icon with a red bar on its left (the _Data versions)
+        private static StackPanel CreateTreeViewItemHeaderAsStackPanel(string text, bool containsPhotos, bool folderExists, bool hasFolderData = false)
         {
             StackPanel sp = new()
             {
                 Name = "StackPanel",
                 Orientation = Orientation.Horizontal
             };
-            BitmapImage bi;
-            if (containsPhotos)
-            {
-                bi = folderExists
-                    ? new(new(@"/Icons/FolderPhotos.png", UriKind.Relative))
-                    : new BitmapImage(new(@"/Icons/FolderPhotos_Missing.png", UriKind.Relative));
-            }
-            else
-            {
-                bi = folderExists
-                    ? new(new(@"/Icons/FolderEmpty.png", UriKind.Relative))
-                    : new BitmapImage(new(@"/Icons/FolderEmpty_Missing.png", UriKind.Relative));
-            }
+            string iconName = (containsPhotos ? "FolderPhotos" : "FolderEmpty")
+                              + (folderExists ? string.Empty : "_Missing")
+                              + (hasFolderData ? "_Data" : string.Empty);
+            BitmapImage bi = new(new($"/Icons/{iconName}.png", UriKind.Relative));
 
             Image image = new()
             {
                 Source = bi
             };
+            if (hasFolderData)
+            {
+                image.ToolTip = "This folder has folder data";
+            }
 
             TextBlock tb = new()
             {
