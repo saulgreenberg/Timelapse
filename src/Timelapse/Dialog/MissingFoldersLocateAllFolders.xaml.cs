@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -32,19 +33,18 @@ namespace Timelapse.Dialog
             get
             {
                 Dictionary<string, string> finalFolderLocations = [];
-                int rowIndex = 0;
-                foreach (MissingFolderRow row in observableCollection)
+                // The row index must advance for every row, even one that is skipped, or later rows would read another row's location
+                for (int rowIndex = 0; rowIndex < observableCollection.Count; rowIndex++)
                 {
-                    DataGridRow dataGridRow = (DataGridRow)DataGrid.ItemContainerGenerator.ContainerFromIndex(rowIndex);
-                    if (dataGridRow == null) continue;
-                    ComboBox comboBox = VisualChildren.GetVisualChild<ComboBox>(dataGridRow, "Part_Combo");
+                    MissingFolderRow row = observableCollection[rowIndex];
+                    DataGridRow dataGridRow = GetDataGridRow(rowIndex);
+                    ComboBox comboBox = dataGridRow == null ? null : VisualChildren.GetVisualChild<ComboBox>(dataGridRow, "Part_Combo");
                     if (comboBox == null) continue;
 
                     if (row.Use && false == string.IsNullOrWhiteSpace((string)comboBox.SelectedItem) && false == String.Equals((string)comboBox.SelectedItem, useLocateButtonText))
                     {
                         finalFolderLocations.Add(row.ExpectedOldLocation, (string)comboBox.SelectedItem);
                     }
-                    rowIndex++;
                 }
                 return finalFolderLocations;
             }
@@ -144,7 +144,40 @@ namespace Timelapse.Dialog
         #region Button callbacks
         private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
-        private void UseNewLocations_Click(object sender, RoutedEventArgs e) => DialogResult = true;
+        // Use the chosen locations, unless two missing folders would be pointed at the same one (their files would end up mixed in one folder)
+        private void UseNewLocations_Click(object sender, RoutedEventArgs e)
+        {
+            List<string> sharedLocations = [];
+            foreach (IGrouping<string, KeyValuePair<string, string>> location in FinalFolderLocations.GroupBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase))
+            {
+                if (location.Count() > 1)
+                {
+                    sharedLocations.Add($"[li][i]{location.Key}[/i], chosen for: {string.Join(", ", location.Select(pair => pair.Key))}");
+                }
+            }
+            if (sharedLocations.Count > 0)
+            {
+                Dialogs.DisplayError(this, "Two missing folders were given the same location",
+                    "Each missing folder needs its own location, or the files of different folders would be mixed in one folder:" +
+                    string.Join(string.Empty, sharedLocations) +
+                    "[br 6]Choose a different location for all but one of them, or uncheck [i]Use[/i] for those.");
+                return;
+            }
+            DialogResult = true;
+        }
+
+        // The data grid's row at this index, brought into view first if it isn't drawn yet (rows out of view may not be)
+        private DataGridRow GetDataGridRow(int rowIndex)
+        {
+            DataGridRow dataGridRow = (DataGridRow)DataGrid.ItemContainerGenerator.ContainerFromIndex(rowIndex);
+            if (dataGridRow == null && rowIndex < DataGrid.Items.Count)
+            {
+                DataGrid.ScrollIntoView(DataGrid.Items[rowIndex]);
+                DataGrid.UpdateLayout();
+                dataGridRow = (DataGridRow)DataGrid.ItemContainerGenerator.ContainerFromIndex(rowIndex);
+            }
+            return dataGridRow;
+        }
         #endregion
 
         #region View/ Locate / CheckChanged, Combobox callbacks
