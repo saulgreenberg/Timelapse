@@ -1280,7 +1280,7 @@ namespace Timelapse.Database
                 $"SELECT {DatabaseColumn.ID}, {DatabaseColumn.RelativePath} FROM {DBTables.FileData} WHERE {condition} LIMIT 1");
             return table == null || table.Rows.Count == 0
                 ? (-1, null)
-                : (Convert.ToInt64(table.Rows[0][0]), table.Rows[0][1]?.ToString() ?? string.Empty);
+                : (Convert.ToInt64(table.Rows[0][0]), table.Rows[0][1].ToString());
         }
 
         /// <summary>
@@ -1290,7 +1290,7 @@ namespace Timelapse.Database
         {
             DataTable table = Database.GetDataTableFromSelect(
                 $"SELECT {DatabaseColumn.RelativePath} FROM {DBTables.FileData} WHERE {DatabaseColumn.ID} = {id}");
-            return table == null || table.Rows.Count == 0 ? null : table.Rows[0][0]?.ToString() ?? string.Empty;
+            return table == null || table.Rows.Count == 0 ? null : table.Rows[0][0].ToString();
         }
 
         /// <summary>

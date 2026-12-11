@@ -1406,7 +1406,7 @@ namespace Timelapse.Controls
         {
             string label = FileDatabase.GetFolderDataLabel(data.Level, data.Path);
             // Brackets would be read as formatting directives
-            label = label == null ? "nothing filled in" : label.Replace('[', '(').Replace(']', ')');
+            label = label?.Replace('[', '(').Replace(']', ')') ?? "nothing filled in";
             string folderName = string.IsNullOrEmpty(data.Path) ? "the root folder" : $"[i]{Path.GetFileName(data.Path)}[/i]";
             return $"{LevelName(data.Level)} data{(includeFolderName ? $" of {folderName}" : string.Empty)} ({label})";
         }
