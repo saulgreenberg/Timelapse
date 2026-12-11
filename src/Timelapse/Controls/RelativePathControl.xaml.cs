@@ -911,8 +911,26 @@ namespace Timelapse.Controls
                     notes.Add($"[li]If that [i]{sourceName}[/i] is this missing folder, cancel and use [i]Find this missing folder...[/i] instead.");
                 }
             }
-            bool movedDataDeleted = shift != 0 && movedData.Count > 0;
-            if (movedData.Count > 0 && false == movedDataDeleted)
+            // As the folder changes level, folder data that can keep its meaning is moved to a new parent, or copied from an old ancestor (see PlanFolderDataTransfers).
+            // The rest of the moved folders' data no longer fits their levels, so it is deleted
+            List<FileDatabase.FolderDataTransfer> transfers = shift == 0 || false == levelsUsed
+                ? []
+                : PlanFolderDataTransfers(movedData, movedNodes, sourcePath, newPath, shift);
+            List<(int Level, string Path)> deletedMovedData = shift == 0
+                ? []
+                : [.. movedData.Where(data => false == transfers.Any(transfer => false == transfer.IsCopy && transfer.Level == data.Level
+                                                                                 && string.Equals(transfer.FromPath, data.Path, StringComparison.OrdinalIgnoreCase)))];
+            bool movedDataDeleted = deletedMovedData.Count > 0;
+            if (transfers.Count > maximumNamed)
+            {
+                details.Add(DetailsList("Folder data moved or copied so the files keep showing it", [.. transfers.Select(TransferDescription)]));
+                notes.Add($"[li]The folder data of {transfers.Count} folders moves or is copied, so their files keep showing it (listed in Details).");
+            }
+            else
+            {
+                notes.AddRange(transfers.Select(transfer => $"[li]{TransferDescription(transfer)}"));
+            }
+            if (movedData.Count > 0 && shift == 0)
             {
                 bool sourceHasData = movedData.Any(data => string.Equals(data.Path, sourcePath, StringComparison.OrdinalIgnoreCase));
                 notes.Add(movedData.Count == 1 && sourceHasData
@@ -962,7 +980,7 @@ namespace Timelapse.Controls
             if (movedDataDeleted)
             {
                 problems.Add($"[li]This folder data will be deleted (Undo puts it back):" +
-                             SubList([.. movedData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(movedData),
+                             SubList([.. deletedMovedData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(deletedMovedData),
                                  "folders' data", "Folder data that will be deleted", 2, details));
             }
 
@@ -1117,7 +1135,7 @@ namespace Timelapse.Controls
             // Copy the folder data the move could delete or replace, and the folder list, so Undo can put them back
             PathList pathListBefore = MyPathList.DeepClone();
             var savedFolderData = FileDatabase.CopyFolderDataRowsInOrUnderFolders([sourcePath, newPath]);
-            if (false == FileDatabase.MoveFolderPath(sourcePath, newPath, shift == 0, folderDataToDelete))
+            if (false == FileDatabase.MoveFolderPath(sourcePath, newPath, shift == 0, folderDataToDelete, folderDataTransfers: transfers))
             {
                 // 5. Put the folder back, so nothing has changed
                 if (sourceExists && FilesFolders.TryMoveFolderIfExists(newFullPath, sourceFullPath) != MoveFolderResultEnum.Success)
@@ -1141,10 +1159,12 @@ namespace Timelapse.Controls
             RebuildTreeAndNodes();
             Flash(TreeViewFindMatchingPath(newPath));
 
-            bool folderDataRemoved = movedDataDeleted || folderDataToDelete.Count > 0;
+            bool folderDataChanged = movedDataDeleted || folderDataToDelete.Count > 0 || transfers.Count > 0;
+            // Data moved to a new parent is outside the moved folder, so Undo removes it there explicitly (copies are inside it, so they go with it)
+            List<(int Level, string Path)> movedToParents = [.. transfers.Where(transfer => false == transfer.IsCopy).Select(transfer => (transfer.Level, transfer.ToPath))];
             AddUndoStep($"move {sourceName} into {(string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name)}",
-                folderDataRemoved ? "The folder data the move deleted or replaced will be put back." : null, pathListBefore,
-                () => UndoMoveFolder(sourcePath, newPath, sourceExists, savedFolderData));
+                folderDataChanged ? "The folder data the move changed will be put back as it was." : null, pathListBefore,
+                () => UndoMoveFolder(sourcePath, newPath, sourceExists, savedFolderData, movedToParents));
         }
 
         // Why a folder can't be moved into a destination folder, or null if it can.
@@ -1201,6 +1221,77 @@ namespace Timelapse.Controls
         }
 
         // A folder's level: level 1 is the root folder, so it's one more than the number of parts in its relative path
+        // When a moved folder changes level, the folder data that can keep its meaning, so its files keep showing the same data at each level:
+        // - Moving down: each moved folder data row goes to the folder now at its level above it (e.g., Root\A's Station data goes to NewStation when
+        //   A is moved into NewStation), if that folder is outside the moved folder, has no data at that level, and has no files of its own.
+        // - Moving up: each moved folder with files gets a copy of its old ancestor's data at its new level, if that ancestor is above the moved
+        //   folder (e.g., Station1\Deployment1a\Card1 moved into Station1 gets a copy of Deployment1a's Deployment data), and it has none there.
+        // Anything else of the moved folders' data no longer fits their levels, and is deleted.
+        private List<FileDatabase.FolderDataTransfer> PlanFolderDataTransfers(List<(int Level, string Path)> movedData, List<Node> movedNodes, string sourcePath, string newPath, int shift)
+        {
+            List<FileDatabase.FolderDataTransfer> transfers = [];
+            if (shift > 0)
+            {
+                HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
+                foreach ((int level, string path) in movedData)
+                {
+                    string target = AncestorAtLevel(NewPathOf(path, sourcePath, newPath), level);
+                    if (target == null || FileDatabase.IsSameOrUnderFolder(target, newPath)
+                        || HasFolderData(level, target) || FileDatabase.CountFilesInOrUnderFolder(target) > 0
+                        || false == taken.Add($"{level}|{target}"))
+                    {
+                        continue;
+                    }
+                    transfers.Add(new(level, path, target, false));
+                }
+            }
+            else if (shift < 0)
+            {
+                int sourceLevel = LevelOf(sourcePath);
+                foreach (Node node in movedNodes)
+                {
+                    int newLevel = LevelOf(node.Path) + shift;
+                    if (newLevel < 2 || newLevel >= sourceLevel)
+                    {
+                        // Only ancestors above the moved folder: those in it are moved folders themselves
+                        continue;
+                    }
+                    string ancestor = AncestorAtLevel(node.Path, newLevel);
+                    string movedTo = NewPathOf(node.Path, sourcePath, newPath);
+                    if (ancestor == null || false == HasFolderData(newLevel, ancestor) || HasFolderData(newLevel, movedTo)
+                        || FileDatabase.CountFilesInOrUnderFolder(node.Path) == 0)
+                    {
+                        continue;
+                    }
+                    transfers.Add(new(newLevel, ancestor, movedTo, true));
+                }
+            }
+            return transfers;
+        }
+
+        // How a folder data transfer is described in the move dialog
+        private string TransferDescription(FileDatabase.FolderDataTransfer transfer)
+        {
+            string toName = $"[i]{Path.GetFileName(transfer.ToPath)}[/i]";
+            return transfer.IsCopy
+                ? $"{toName} gets a copy of the {FolderDataItem((transfer.Level, transfer.FromPath), true)}, so its files keep showing it."
+                : $"The {FolderDataItem((transfer.Level, transfer.FromPath), true)} moves to {toName}, so the files keep showing it.";
+        }
+
+        // The folder at a level that a path is in or under (level 2 is the path's first folder), or null if the path isn't that deep
+        private static string AncestorAtLevel(string path, int level)
+        {
+            string[] parts = string.IsNullOrEmpty(path) ? [] : path.Split('\\');
+            return level < 2 || level - 1 > parts.Length ? null : string.Join("\\", parts.Take(level - 1));
+        }
+
+        // Whether a folder has folder data at a level, regardless of capitalization
+        private bool HasFolderData(int level, string path)
+        {
+            return FileDatabase.GetFolderDataInOrUnderFolder(path)
+                .Any(data => data.Level == level && string.Equals(data.Path, path, StringComparison.OrdinalIgnoreCase));
+        }
+
         private static int LevelOf(string path)
         {
             return string.IsNullOrEmpty(path) ? 1 : path.Split('\\').Length + 1;
@@ -2067,7 +2158,8 @@ namespace Timelapse.Controls
 
         // Undo moving originalPath to currentPath: move it back on disk (if it exists), then in one database transaction move its files' paths back
         // and put back the folder data in or under both paths as it was before the move (savedFolderData), so data the move deleted or replaced returns
-        private (bool Done, string FlashPath) UndoMoveFolder(string originalPath, string currentPath, bool existedOnDisk, List<FileDatabase.FolderDataRowCopy> savedFolderData)
+        private (bool Done, string FlashPath) UndoMoveFolder(string originalPath, string currentPath, bool existedOnDisk, List<FileDatabase.FolderDataRowCopy> savedFolderData,
+            List<(int Level, string Path)> movedToParents)
         {
             string currentFullPath = Path.Combine(RootPathToImages, currentPath);
             string originalFullPath = Path.Combine(RootPathToImages, originalPath);
@@ -2090,7 +2182,7 @@ namespace Timelapse.Controls
                     return (false, null);
                 }
             }
-            if (false == FileDatabase.UndoMoveFolderPath(currentPath, originalPath, savedFolderData))
+            if (false == FileDatabase.UndoMoveFolderPath(currentPath, originalPath, savedFolderData, movedToParents))
             {
                 if (existedOnDisk && FilesFolders.TryMoveFolderIfExists(originalFullPath, currentFullPath) != MoveFolderResultEnum.Success)
                 {
