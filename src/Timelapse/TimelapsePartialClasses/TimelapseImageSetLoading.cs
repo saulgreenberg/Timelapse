@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -481,6 +482,7 @@ namespace Timelapse
             else
             {
                 await OnFolderLoadingCompleteAsync(false).ConfigureAwait(true);
+                NotifyIfFoldersDontFitLevels();
             }
             if (SqlErrorState.HasError)
             {
@@ -491,11 +493,43 @@ namespace Timelapse
 
         #endregion
 
+        #region Folder structure check when opening an image set
+        // When an existing image set is opened, say in a notification if its files' folders don't fit the folder levels (files belong only in
+        // folders at the lowest level). Only with two or more levels (with one, sub-folders aren't flagged). It is quick, as it uses only the
+        // folders in Timelapse's data (not the disk): one indexed query, then each folder's depth from its path.
+        private void NotifyIfFoldersDontFitLevels()
+        {
+            try
+            {
+                if (DataHandler?.FileDatabase is not { MetadataInfo.RowCount: >= 2 } fileDatabase)
+                {
+                    return;
+                }
+                int levels = fileDatabase.MetadataInfo.RowCount;
+                bool anyFolderDoesntFit = fileDatabase.GetDistinctValuesInColumn(DBTables.FileData, DatabaseColumn.RelativePath)
+                    .Select(value => value?.ToString() ?? string.Empty)
+                    .Any(path => (string.IsNullOrEmpty(path) ? 1 : path.Split(Path.DirectorySeparatorChar).Length + 1) != levels);
+                if (anyFolderDoesntFit)
+                {
+                    ToastNotifier.ShowWarning($"Your folder structure doesn't conform to your folder levels.{Environment.NewLine}To fix it, use Edit | Folder editor.",
+                        new NotificationOptions { ShowCloseButton = true, CloseAfter = 10000 });
+                }
+            }
+            catch (Exception ex)
+            {
+                TracePrint.CatchException(ex.Message);
+            }
+        }
+        #endregion
+
         #region TryBeginImageFolderLoad
         // True from when a folder load starts in the background until it completes or is cancelled.
         // Callers that return as soon as the load has started (e.g., DoLoadImages) check it so that they don't reset the busy indicator,
         // as that would hide it and replace the cancellation source while files are still being loaded.
         private bool isFolderLoadInProgress;
+
+        // Set when the user chose, in the folder structure check, to open the folder editor once the files are loaded
+        private bool openFolderEditorAfterLoad;
 
         // Note: HandleProcessCorruptedStateExceptions attribute removed as it's obsolete in .NET 8
         // out parameters can't be used in anonymous methods, so a separate pointer to backgroundWorker is required for return to the caller
@@ -503,6 +537,7 @@ namespace Timelapse
         {
             List<FileInfo> filesToAdd = [];
             bool isCancelled = false;
+            openFolderEditorAfterLoad = false;
 
             // Generate FileInfo list for every single image / video file in the folder path (including subfolders). These become the files to add to the database
             // PERFORMANCE - takes modest but noticable time to do if there are a huge number of files, and much longer on slow drives.
@@ -539,7 +574,8 @@ namespace Timelapse
             // Strip the root folder path off the folders list
             int levels = templateDatabase.GetMetadataInfoTableMaxLevel();
             List<string> relativePathFolderList = [];
-            if (levels > 0 && foldersWithImagesOrVideos.Count > 0)
+            // With only one level (the root folder), sub-folders with files aren't checked: every file is still under the root folder
+            if (levels > 1 && foldersWithImagesOrVideos.Count > 0)
             {
                 int rootPathFolderCount = imageSetFolderPath.Split(Path.DirectorySeparatorChar).Length;
                 int rootPathLength = imageSetFolderPath.Length;
@@ -563,6 +599,7 @@ namespace Timelapse
                         Mouse.OverrideCursor = null;
                         return false;
                     }
+                    openFolderEditorAfterLoad = dialog.OpenFolderEditorRequested;
                 }
             }
             // END CHECK LEVELS
@@ -738,6 +775,16 @@ namespace Timelapse
                     ? "Cancelled adding files to image set "
                     : "Loading completed");
                 Mouse.OverrideCursor = null;
+
+                // The user chose to fix the folder structure once the files are loaded
+                if (openFolderEditorAfterLoad)
+                {
+                    openFolderEditorAfterLoad = false;
+                    if (false == isCancelled)
+                    {
+                        await MenuItemFolderEditor_ClickAsync();
+                    }
+                }
             };
 
             // Background worker initialization

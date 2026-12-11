@@ -24,6 +24,24 @@ namespace Timelapse.Dialog
             Owner = owner;
             FileDatabase = fileDatabase;
             RelativePathControl.UndoStateChanged += RelativePathControl_UndoStateChanged;
+            RelativePathControl.CanRepairChanged += RelativePathControl_CanRepairChanged;
+        }
+
+        // The Solution as written in the XAML, and the line about Preview and repair... added before its Undo line while that button is shown
+        private string baseSolution;
+        private const string UndoLine = "[li] Use [i]Undo[/i]";
+        private const string RepairLine = "[li] click [i]Preview and repair...[/i] to see and then fix folders that don't fit your folder levels.";
+
+        private void RelativePathControl_CanRepairChanged(object sender, EventArgs e)
+        {
+            baseSolution ??= this.Message.Solution;
+            int undoIndex = baseSolution.IndexOf(UndoLine, StringComparison.Ordinal);
+            this.Message.Solution = false == RelativePathControl.CanRepair
+                ? baseSolution
+                : undoIndex >= 0
+                    ? baseSolution.Insert(undoIndex, RepairLine + " ")
+                    : baseSolution + RepairLine;
+            this.Message.BuildContentFromProperties();
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)

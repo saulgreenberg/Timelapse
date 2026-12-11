@@ -1016,12 +1016,23 @@ namespace Timelapse
         #endregion
 
         #region CompareFoldersToExpectedStructure
-        private void MenuItemAnalyzeFolderStructure_Click(object sender, RoutedEventArgs e)
+        // Analyze folder structure. Its Open folder editor button closes it, then the folder editor is opened (to repair the folders that don't fit)
+        private async void MenuItemAnalyzeFolderStructure_Click(object sender, RoutedEventArgs e)
         {
-            if (null == DataHandler?.FileDatabase?.MetadataInfo) return;
-            MetadataFolderComplianceViewer dialog = new(this, DataHandler.FileDatabase, [], DataHandler.FileDatabase.MetadataInfo, false);
-            dialog.ShowDialog();
-
+            try
+            {
+                if (null == DataHandler?.FileDatabase?.MetadataInfo) return;
+                MetadataFolderComplianceViewer dialog = new(this, DataHandler.FileDatabase, [], DataHandler.FileDatabase.MetadataInfo, false);
+                dialog.ShowDialog();
+                if (dialog.OpenFolderEditorRequested)
+                {
+                    await MenuItemFolderEditor_ClickAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                TracePrint.CatchException(ex.Message);
+            }
         }
         #endregion
 

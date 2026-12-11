@@ -83,6 +83,8 @@
             <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button DockPanel.Dock="Left" Name="ExpandAll" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="10,10,10,10" Click="ExpandAll_Click">_Expand all</Button>
                 <Button DockPanel.Dock="Left" Name="ContractAll" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="10,10,10,10" Click="ContractAll_Click">_Collapse all</Button>
+                <Button Name="OpenFolderEditorButton" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="30,10,10,10" Click="OpenFolderEditorButton_Click"
+                        ToolTip="Open the folder editor (after loading the images, if loading them), where Preview and repair... can move the folders that don't fit">Open _folder editor</Button>
                 <Button Name="CancelButton" IsDefault="True" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="30,10,10,10" Click="CancelButton_Click" >_Cancel</Button>
                 <Button Name="OkButton" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="10" Margin="10,10,10,10" Click="OkButton_Click" >_Okay</Button>
             </StackPanel>

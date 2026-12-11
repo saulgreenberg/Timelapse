@@ -5,7 +5,7 @@
                                xmlns:toolkit="clr-namespace:TimelapseWpf.Toolkit;assembly=TimelapseWpf.Toolkit"
                                Title="Relative Path Editor" 
                                MinHeight="200" MinWidth="768"
-                               Height="700" Width="768"
+                               Height="850" Width="768"
                                ResizeMode="CanResizeWithGrip"
                                ShowInTaskbar="False"
                                WindowStartupLocation="CenterOwner" BorderBrush="Black" Loaded="Window_Loaded"

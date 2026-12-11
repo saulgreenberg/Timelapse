@@ -432,9 +432,16 @@ namespace Timelapse.Controls
             // 3. Generate thise level's Alias name
             string alias;
 
+            // With only one level (the root folder), sub-folders aren't flagged: every file is still under the root folder,
+            // so it shows the only folder data there is
+            bool oneLevel = metadataInfoRowCount == 1;
             if (level < metadataInfoRowCount)
             {
                 alias = MetadataUI.CreateTemporaryAliasIfNeeded(level+1, MetadataInfo[level].Alias);
+            }
+            else if (oneLevel)
+            {
+                alias = $"below the {MetadataUI.CreateTemporaryAliasIfNeeded(1, MetadataInfo[0].Alias)} level";
             }
             else
             {
@@ -461,7 +468,7 @@ namespace Timelapse.Controls
             //    warning += "Missing lower levels. ";
             //}
 
-            if (containsPhotos && metadataInfoRowCount - 1 != level)
+            if (containsPhotos && metadataInfoRowCount - 1 != level && false == oneLevel)
             {
                 string lastLevelAlias = MetadataUI.CreateTemporaryAliasIfNeeded(metadataInfoRowCount, MetadataInfo[metadataInfoRowCount - 1].Alias);
                 warning += $"Only {lastLevelAlias} folders should contain images.";
@@ -487,6 +494,7 @@ namespace Timelapse.Controls
                 ParentDialogWindow.MessageDivergence.Visibility = Visibility.Visible;
                 ParentDialogWindow.MessageNoDivergence.Visibility = Visibility.Collapsed;
                 ParentDialogWindow.CancelButton.Visibility = Visibility.Visible;
+                ParentDialogWindow.OpenFolderEditorButton.Visibility = Visibility.Visible;
             }
             return grid;
         }

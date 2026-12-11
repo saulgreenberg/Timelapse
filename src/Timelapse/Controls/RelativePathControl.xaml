@@ -8,23 +8,44 @@
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width ="*"/>
+            <!--The repair preview's column: width 0 unless it is shown (see ShowRepairPreview)-->
+            <ColumnDefinition Name="PreviewColumn" Width="0"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <!--The headers above the two trees while the repair preview is shown: both in this row, so their bottoms line up-->
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <!--With folder levels: whether all folders fit them, and a button to show those that don't (see UpdateLevelsStatus)-->
-        <StackPanel Grid.Row="0" Name="LevelsStatusPanel" Orientation="Horizontal" Margin="5,2,5,6" Visibility="Collapsed">
+        <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Name="LevelsStatusPanel" Orientation="Horizontal" Margin="5,2,5,6" Visibility="Collapsed">
             <TextBlock Name="LevelsStatus" VerticalAlignment="Center"/>
             <Button Name="ShowFoldersNotFittingButton" Margin="10,0,0,0" Padding="8,1" VerticalAlignment="Center"
                     ToolTip="Collapse the tree, then open it just enough to show the folders that don't fit your folder levels"
                     Click="ShowFoldersNotFittingButton_Click">Show them</Button>
-            <Button Name="RepairFoldersButton" Margin="6,0,0,0" Padding="8,1" VerticalAlignment="Center"
-                    ToolTip="Move the folders that don't fit your folder levels so they do, after showing what will be moved"
-                    Click="RepairFoldersButton_Click">Repair...</Button>
+            <Button Name="RepairPreviewButton" Margin="6,0,0,0" Padding="8,1" VerticalAlignment="Center"
+                    ToolTip="Show beside the folders what Repair would make of them, then Repair or Cancel"
+                    Click="RepairPreviewButton_Click">Preview and repair...</Button>
         </StackPanel>
         <!--SelectedItemChanged="TreeView_SelectedItemChanged"-->
-        <Canvas Grid.Row="1" Name="Canvas" DragOver="Canvas_DragOver"  MouseDown = "TreeViewItem_Cancel" Background="Aqua">
+        <!--While the repair preview is shown: above the current tree, a header labelled Original, as tall as the preview's (see ShowRepairPreview)-->
+        <Border Grid.Row="1" Grid.Column="0" Name="OriginalHeader" Visibility="Collapsed" Background="#FFF2F2F2" BorderBrush="DarkGray" BorderThickness="1,1,1,0" Padding="6,3">
+            <TextBlock Text="Original" FontWeight="SemiBold" VerticalAlignment="Top"/>
+        </Border>
+        <!--The repair preview: what Repair does, its Repair and Cancel buttons, and the folders as Repair would leave them, read-only (see BuildRepairPreview)-->
+        <Border Grid.Row="1" Grid.Column="1" Name="PreviewHeader" Visibility="Collapsed" Margin="6,0,0,0" Background="#FFEAF1FB" BorderBrush="RoyalBlue" BorderThickness="1,1,1,0" Padding="6,3">
+            <StackPanel>
+                <TextBlock Name="PreviewStatus" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,2">
+                    <Button Name="RepairButton" Padding="14,2" Margin="0,0,6,0" Click="RepairButton_Click"
+                            ToolTip="Make these moves (Undo reverses the whole repair)">_Repair</Button>
+                    <Button Name="CancelRepairButton" Padding="14,2" Click="CancelRepairButton_Click"
+                            ToolTip="Close the preview without changing anything">Cancel</Button>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <TreeView Grid.Row="2" Grid.Column="1" Name="PreviewTreeView" Visibility="Collapsed" Margin="6,0,0,0" BorderBrush="RoyalBlue" BorderThickness="1"/>
+        <Canvas Grid.Row="2" Grid.Column="0" Name="Canvas" DragOver="Canvas_DragOver"  MouseDown = "TreeViewItem_Cancel" Background="Aqua">
             <TreeView x:Name="TreeView" HorizontalAlignment="Left"
                       AllowDrop="True" 
                       Width="{Binding ActualWidth, ElementName=Canvas}"

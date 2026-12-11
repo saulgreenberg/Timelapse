@@ -32,11 +32,21 @@ namespace Timelapse.Dialog
             FileDatabase = fileDatabase;
             MetadataInfo = metadataInfo;
             AddedRelativePathList = addedRelativePathList;
+            this.ShowOptionToLoadImages = showOptionToLoadImages;
             this.MessageDivergence.Solution += showOptionToLoadImages
-                ? "[li][b]Cancel[/b]: to abort loading images. You can then reorganize your folders and images to match your metadata structure.[li][b]Okay[/b]   to continue loading images anyways."
-                : " You may then want to consider reorganizing your folders and images to match your metadata structure.";
-            if (showOptionToLoadImages == false)
+                ? "[li][b]Cancel[/b]: to abort loading images. You can then reorganize your folders and images to match your metadata structure." +
+                  "[li][b]Okay[/b]   to continue loading images anyways." +
+                  "[li][b]Fix using Folder editor (after loading)[/b]: to continue loading images, then fix the folders in the folder editor. Its [i]Preview and repair...[/i] button moves them for you, and [i]Undo[/i] reverses it."
+                : "[li]To fix them, click [b]Open folder editor[/b]. Its [i]Preview and repair...[/i] button moves them for you, and [i]Undo[/i] reverses it.";
+            // The Open folder editor button is shown only if some folders don't fit (see MetadataFolderComplianceControl)
+            if (showOptionToLoadImages)
             {
+                // Opened while loading images: the folder editor can only fix the folders once the files are loaded
+                this.OpenFolderEditorButton.Content = "Fix using _Folder editor (after loading)";
+            }
+            else
+            {
+                // Opened from the Edit menu
                 this.OkButton.Visibility = Visibility.Collapsed;
                 this.CancelButton.Content = "Close";
             }
@@ -165,6 +175,19 @@ namespace Timelapse.Dialog
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = true;
+            Mouse.OverrideCursor = null;
+        }
+
+        // Whether the user asked to open the folder editor when this closes (see OpenFolderEditorButton_Click)
+        public bool OpenFolderEditorRequested { get; private set; }
+
+        private readonly bool ShowOptionToLoadImages;
+
+        // Close this, so the caller opens the folder editor: when loading images, it continues loading them (as Okay does) and opens it afterwards
+        private void OpenFolderEditorButton_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFolderEditorRequested = true;
+            DialogResult = ShowOptionToLoadImages;
             Mouse.OverrideCursor = null;
         }
 
