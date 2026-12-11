@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1243,6 +1244,64 @@ namespace Timelapse.Database
         {
             return Database.ScalarGetScalarFromSelectAsInt(
                 $"SELECT COUNT(*) FROM {DBTables.FileData} WHERE {CreateSameOrUnderFolderCondition(DatabaseColumn.RelativePath, folder)}");
+        }
+
+        /// <summary>
+        /// The length of the longest relative path of a file (its folder's relative path, a \, and its name) in or under a folder, or 0 if there are none.
+        /// Used to check that moving or renaming the folder won't make a file's full path longer than Windows allows.
+        /// </summary>
+        public int LongestRelativeFilePathInOrUnderFolder(string folder)
+        {
+            return Database.ScalarGetScalarFromSelectAsInt(
+                $"SELECT COALESCE(MAX(LENGTH({DatabaseColumn.RelativePath}) + 1 + LENGTH({DatabaseColumn.File})), 0) FROM {DBTables.FileData} " +
+                $"WHERE {CreateSameOrUnderFolderCondition(DatabaseColumn.RelativePath, folder)}");
+        }
+
+        /// <summary>
+        /// The length of the longest name of a file directly in a folder (not its sub-folders), or 0 if there are none
+        /// </summary>
+        public int LongestFileNameInFolder(string folder)
+        {
+            return Database.ScalarGetScalarFromSelectAsInt(
+                $"SELECT COALESCE(MAX(LENGTH({DatabaseColumn.File})), 0) FROM {DBTables.FileData} " +
+                $"WHERE {DatabaseColumn.RelativePath} = {Sql.Quote(folder ?? string.Empty)} COLLATE NOCASE");
+        }
+
+        /// <summary>
+        /// One file in or under a folder (directlyInFolder: only directly in it), as its ID and relative path, or (-1, null) if there is none.
+        /// The folder editor's crash journal uses it to tell, later, whether a change to the files' folders reached the database.
+        /// </summary>
+        public (long Id, string RelativePath) GetOneFileInFolder(string folder, bool directlyInFolder)
+        {
+            string condition = directlyInFolder
+                ? $"{DatabaseColumn.RelativePath} = {Sql.Quote(folder ?? string.Empty)} COLLATE NOCASE"
+                : CreateSameOrUnderFolderCondition(DatabaseColumn.RelativePath, folder);
+            DataTable table = Database.GetDataTableFromSelect(
+                $"SELECT {DatabaseColumn.ID}, {DatabaseColumn.RelativePath} FROM {DBTables.FileData} WHERE {condition} LIMIT 1");
+            return table == null || table.Rows.Count == 0
+                ? (-1, null)
+                : (Convert.ToInt64(table.Rows[0][0]), table.Rows[0][1]?.ToString() ?? string.Empty);
+        }
+
+        /// <summary>
+        /// A file's relative path, read from the database file (not the cache), or null if there is no file with that ID
+        /// </summary>
+        public string GetFileRelativePath(long id)
+        {
+            DataTable table = Database.GetDataTableFromSelect(
+                $"SELECT {DatabaseColumn.RelativePath} FROM {DBTables.FileData} WHERE {DatabaseColumn.ID} = {id}");
+            return table == null || table.Rows.Count == 0 ? null : table.Rows[0][0]?.ToString() ?? string.Empty;
+        }
+
+        /// <summary>
+        /// Whether the database file has folder data at a level for exactly this folder path, with exactly this capitalization
+        /// (so a change of capitalization alone counts as a change)
+        /// </summary>
+        public bool FolderDataRowExists(int level, string folder)
+        {
+            string tableName = MetadataComposeTableNameFromLevel(level);
+            return Database.TableExists(tableName) && Database.ScalarGetScalarFromSelectAsInt(
+                $"SELECT COUNT(*) FROM {tableName} WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(folder ?? string.Empty)}") > 0;
         }
 
         /// <summary>

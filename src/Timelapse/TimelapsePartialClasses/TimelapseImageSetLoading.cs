@@ -368,6 +368,17 @@ namespace Timelapse
                     MessageBoxButton.OK, renameRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
             }
 
+            // Likewise finish, or put back, a folder editor change (moving or renaming a folder, or moving files into new folders) that was
+            // interrupted between changing the disk and updating the database, e.g., by a crash or a lost connection to a file server
+            FolderEditJournal.RecoveryResult folderEditRecovery = FolderEditJournal.Recover(fileDatabase);
+            if (folderEditRecovery != null)
+            {
+                Mouse.OverrideCursor = null;
+                MessageBox.Show(this, folderEditRecovery.Message,
+                    folderEditRecovery.Success ? "An interrupted folder editor change was finished" : "An interrupted folder editor change couldn't be finished",
+                    MessageBoxButton.OK, folderEditRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+
             // Check: if there are any missing folders as specified by the relative paths, ask the user to try to locate those folders.
             int missingFoldersCount = await Task.Run(() => GetMissingFolders(fileDatabase).Count).ConfigureAwait(true);
             if (missingFoldersCount > 0)

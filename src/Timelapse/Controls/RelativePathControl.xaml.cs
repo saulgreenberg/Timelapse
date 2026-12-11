@@ -611,10 +611,22 @@ namespace Timelapse.Controls
                 return;
             }
 
+            // Disallow it if a file's path would become longer than Windows allows
+            string tooLong = PathTooLongProblem(oldPath, newPath);
+            if (tooLong != null)
+            {
+                DisplayFeedback("Rename cancelled", tooLong);
+                return;
+            }
+
             // Rename the folder, both on disk and in the database
             PathList pathListBefore = MyPathList.DeepClone();
-            MoveFolderResultEnum result = DoRenameFolder(oldPath, newPath);
-            if (result == MoveFolderResultEnum.Success)
+            MoveFolderResultEnum? result = DoRenameFolder(oldPath, newPath);
+            if (result == null)
+            {
+                // Refused, and already explained (see TryBeginJournal)
+            }
+            else if (result == MoveFolderResultEnum.Success)
             {
                 // Update the tree's paths: only the start of the paths in and under the folder changes
                 ReplacePathPrefixInPathList(oldPath, newPath);
@@ -623,7 +635,7 @@ namespace Timelapse.Controls
             }
             else
             {
-                Dialogs.RenameRelativePathError(ParentDialogWindow, result, oldPath, newPath);
+                Dialogs.RenameRelativePathError(ParentDialogWindow, result.Value, oldPath, newPath);
             }
             RebuildTreeAndNodes();
         }
@@ -631,7 +643,8 @@ namespace Timelapse.Controls
         // Rename the folder on disk, then in the database (its files' paths and its folder data). If the database can't be updated,
         // the folder gets its old name back. A missing folder is renamed only in the database, as long as no folder of the new name
         // exists (pointing a missing folder at an existing one is what File | Find missing folders is for).
-        private MoveFolderResultEnum DoRenameFolder(string oldFolderPath, string newFolderPath)
+        // A rename on disk is journaled (see TryBeginJournal); null if that was refused (and already explained), so nothing was changed.
+        private MoveFolderResultEnum? DoRenameFolder(string oldFolderPath, string newFolderPath)
         {
             string oldFullPath = Path.Combine(RootPathToImages, oldFolderPath);
             string newFullPath = Path.Combine(RootPathToImages, newFolderPath);
@@ -642,12 +655,18 @@ namespace Timelapse.Controls
             {
                 // Let go of any of its files the main window shows or caches, as Windows won't move a folder with a file open in it.
                 // Its display is then refreshed when the editor closes, even if the rename fails.
+                if (false == TryBeginJournal(FolderMoveJournal($"rename {oldFolderPath} to {newFolderPath}", oldFolderPath, newFolderPath), false))
+                {
+                    return null;
+                }
                 GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsInFolder(oldFolderPath));
                 WereEditsMade = true;
 
                 MoveFolderResultEnum moveResult = FilesFolders.TryRenameFolder(oldFullPath, newFullPath);
                 if (moveResult != MoveFolderResultEnum.Success)
                 {
+                    // Nothing was renamed (TryRenameFolder puts the name back if it can't finish)
+                    EndJournal();
                     return moveResult;
                 }
             }
@@ -658,11 +677,16 @@ namespace Timelapse.Controls
 
             if (false == FileDatabase.RenameFolderPath(oldFolderPath, newFolderPath))
             {
-                if (folderExists)
+                // Put the old name back. If that fails too, the journal stays, and the name is put back when the image set is next opened
+                if (folderExists && FilesFolders.TryRenameFolder(newFullPath, oldFullPath) == MoveFolderResultEnum.Success)
                 {
-                    FilesFolders.TryRenameFolder(newFullPath, oldFullPath);
+                    EndJournal();
                 }
                 return MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated;
+            }
+            if (folderExists)
+            {
+                EndJournal();
             }
             WereEditsMade = true;
             return MoveFolderResultEnum.Success;
@@ -887,6 +911,20 @@ namespace Timelapse.Controls
             }
             string newPath = string.IsNullOrEmpty(destinationPath) ? newName : destinationPath + charSeparator + newName;
             string newFullPath = Path.Combine(RootPathToImages, newPath);
+
+            // Refuse it if a file's path would become longer than Windows allows
+            string tooLong = PathTooLongProblem(sourcePath, newPath);
+            if (tooLong != null)
+            {
+                if (false == confirm)
+                {
+                    quietMoveRefusal = tooLong;
+                    return false;
+                }
+                Flash(sourceItem);
+                DisplayFeedback("The folder was not moved", tooLong);
+                return false;
+            }
 
             int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
             bool levelsUsed = lowestLevel > 0;
@@ -1137,14 +1175,21 @@ namespace Timelapse.Controls
                 return false;
             }
 
-            // 2. Release the main window's files in the folder, and 3. move the folder on disk (unless it's missing)
+            // 2. Record the move in the journal (for crash recovery), release the main window's files in the folder, and 3. move the folder
+            // on disk (unless it's missing)
             if (sourceExists)
             {
+                string destinationName = string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name;
+                if (false == TryBeginJournal(FolderMoveJournal($"move {sourcePath} into {destinationName}", sourcePath, newPath), false == confirm))
+                {
+                    return false;
+                }
                 GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsInFolder(sourcePath));
                 WereEditsMade = true;
                 MoveFolderResultEnum moveResult = FilesFolders.TryMoveFolderIfExists(sourceFullPath, newFullPath);
                 if (moveResult != MoveFolderResultEnum.Success)
                 {
+                    EndJournal();
                     Dialogs.RenameRelativePathError(ParentDialogWindow, moveResult, sourcePath, newPath, true);
                     return false;
                 }
@@ -1165,16 +1210,24 @@ namespace Timelapse.Controls
                 if (sourceExists && FilesFolders.TryMoveFolderIfExists(newFullPath, sourceFullPath) != MoveFolderResultEnum.Success)
                 {
                     // Rare: the folder is now at the new location on disk, but Timelapse's data still has it at the old one, so it will show as missing.
-                    // Earlier undo steps may no longer apply
+                    // The journal stays, so the folder is put back when the image set is next opened. Earlier undo steps may no longer apply
                     ClearUndoSteps();
                     Dialogs.DisplayError(ParentDialogWindow, "The folder was moved, but Timelapse's data wasn't updated",
                         $"Timelapse couldn't update its data file for the move, and then couldn't put the folder back. It is now at [i]{newPath}[/i], " +
                         $"but Timelapse still expects it at [i]{sourcePath}[/i], so it will show as missing.[br 6]" +
-                        $"Close the folder editor, move the folder back in Windows Explorer, then try again. Or use [i]Find this missing folder...[/i] on it.");
+                        "Close and reopen the image set: Timelapse will then put the folder back.");
                     return false;
+                }
+                if (sourceExists)
+                {
+                    EndJournal();
                 }
                 Dialogs.RenameRelativePathError(ParentDialogWindow, MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated, sourcePath, newPath, true);
                 return false;
+            }
+            if (sourceExists)
+            {
+                EndJournal();
             }
             WereEditsMade = true;
 
@@ -1355,9 +1408,7 @@ namespace Timelapse.Controls
             // Brackets would be read as formatting directives
             label = label == null ? "nothing filled in" : label.Replace('[', '(').Replace(']', ')');
             string folderName = string.IsNullOrEmpty(data.Path) ? "the root folder" : $"[i]{Path.GetFileName(data.Path)}[/i]";
-            return includeFolderName
-                ? $"{LevelName(data.Level)} data of {folderName} ({label})"
-                : $"{LevelName(data.Level)} data ({label})";
+            return $"{LevelName(data.Level)} data{(includeFolderName ? $" of {folderName}" : string.Empty)} ({label})";
         }
 
         // A heading followed by at most 10 items, then '...and N more'
@@ -1672,6 +1723,21 @@ namespace Timelapse.Controls
             string fullDestinationPath = Path.Combine(this.RootPathToImages, destinationNode.Path);
             string newFolderName = Path.GetFileName(destinationNode.Path);
 
+            // Refuse it if a file's path would become longer than Windows allows, and record the moves in the journal (for crash recovery).
+            // If either stops it, the new folder is removed
+            string tooLong = FilesPathTooLongProblem(sourceNode.Path, destinationNode.Path, imageAndVideoFiles);
+            if (tooLong != null)
+            {
+                DisplayFeedback("No files were moved", tooLong);
+            }
+            if (tooLong != null || false == TryBeginJournal(FilesMoveJournal($"move the files of {sourceNode.Path} into {destinationNode.Path}", sourceNode.Path ?? string.Empty,
+                    destinationNode.Path, [.. imageAndVideoFiles.Select(file => (file, Path.Combine(fullDestinationPath, Path.GetFileName(file))))], [destinationNode.Path]), false))
+            {
+                RemoveEmptyCreatedFolders([destinationNode.Path]);
+                RebuildTreeAndNodes();
+                return;
+            }
+
             // Let go of any of the folder's files the main window shows or caches, as Windows won't move a file that is open.
             // Its display is then refreshed when the editor closes, even if the move fails.
             GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsDirectlyInFolder(sourceNode.Path));
@@ -1685,7 +1751,7 @@ namespace Timelapse.Controls
                 string destinationFile = Path.Combine(fullDestinationPath, Path.GetFileName(file));
                 try
                 {
-                    File.Move(file, destinationFile);
+                    FilesFolders.RetryIfBriefIOFailure(() => File.Move(file, destinationFile));
                     movedFiles.Add((file, destinationFile));
                 }
                 catch (Exception e)
@@ -1709,12 +1775,18 @@ namespace Timelapse.Controls
                 {
                     try
                     {
-                        File.Move(movedFiles[i].To, movedFiles[i].From);
+                        (string from, string to) = movedFiles[i];
+                        FilesFolders.RetryIfBriefIOFailure(() => File.Move(to, from));
                     }
                     catch
                     {
                         notMovedBack.Add(Path.GetFileName(movedFiles[i].To));
                     }
+                }
+                // If all were put back, the change is over; otherwise the journal stays, and they're put back when the image set is next opened
+                if (notMovedBack.Count == 0)
+                {
+                    EndJournal();
                 }
                 bool newFolderRemoved = false;
                 try
@@ -1741,7 +1813,7 @@ namespace Timelapse.Controls
                         : $"Any files already moved were put back, but the new folder [i]{destinationNode.Path}[/i] could not be removed.")
                     : $"{notMovedBack.Count} file(s) could not be put back, and are still in [i]{destinationNode.Path}[/i]: "
                       + string.Join(", ", notMovedBack.Take(10)) + (notMovedBack.Count > 10 ? ", ..." : string.Empty)
-                      + $"{Environment.NewLine}Move them back into [i]{(string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Path)}[/i] using Windows Explorer, as otherwise Timelapse will not be able to find them.";
+                      + $"{Environment.NewLine}Close and reopen the image set: Timelapse will then put them back into [i]{(string.IsNullOrEmpty(sourceNode.Path) ? "the root folder" : sourceNode.Path)}[/i].";
                 if (notMovedBack.Count > 0 || false == newFolderRemoved)
                 {
                     // Not everything was put back, so earlier undo steps may no longer apply
@@ -1750,6 +1822,8 @@ namespace Timelapse.Controls
                 DisplayFeedback("The files were not moved into a new folder", $"{failureReason}{Environment.NewLine}{Environment.NewLine}{outcome}");
                 return;
             }
+
+            EndJournal();
 
             // The source folder no longer has files in it, while the new folder does
             foreach (PathItem pathItem in MyPathList.Items)
@@ -2270,6 +2344,109 @@ namespace Timelapse.Controls
         }
         #endregion
 
+        #region Crash safety (journal) and path lengths
+        // Start a change that moves a folder, or files, on disk and then updates the database, by saving its journal (see FolderEditJournal).
+        // Refused if an earlier change's journal is still there (it is finished or put back when the image set is next opened), or if the
+        // journal can't be saved: then it says why (or, if quiet, puts it in quietMoveRefusal), returns false, and nothing should be changed
+        private bool TryBeginJournal(FolderEditJournal.Journal journal, bool quiet)
+        {
+            string problem = FolderEditJournal.Exists(FileDatabase)
+                ? "An earlier change in the folder editor couldn't be finished. Close and reopen the image set, so Timelapse can finish it or put it back, then try again."
+                : FolderEditJournal.TryBegin(FileDatabase, journal, out string saveProblem) ? null : saveProblem;
+            if (problem == null)
+            {
+                return true;
+            }
+            if (quiet)
+            {
+                quietMoveRefusal = problem;
+            }
+            else
+            {
+                DisplayFeedback("Nothing was changed", problem);
+            }
+            return false;
+        }
+
+        private void EndJournal()
+        {
+            FolderEditJournal.End(FileDatabase);
+        }
+
+        // The journal for moving (or renaming) a folder from fromPath to toPath. Its probe is one file in or under the folder, whose relative path
+        // the database update changes as MoveFolderPath does (toPath followed by the rest of its path), or else (if useFolderDataProbe) one of its
+        // folder data rows, which the update moves or deletes. Not for Undo, which can put back data at fromPath that was there before the move
+        private FolderEditJournal.Journal FolderMoveJournal(string description, string fromPath, string toPath, bool useFolderDataProbe = true)
+        {
+            FolderEditJournal.Journal journal = new()
+            {
+                Description = description,
+                MovesAreFolders = true,
+                Moves = [new() { From = fromPath, To = toPath }]
+            };
+            (long id, string relativePath) = FileDatabase.GetOneFileInFolder(fromPath, false);
+            if (id >= 0)
+            {
+                journal.ProbeFileId = id;
+                journal.ProbeOldRelativePath = relativePath;
+                journal.ProbeNewRelativePath = NewPathOf(relativePath, fromPath, toPath);
+            }
+            else if (useFolderDataProbe && FileDatabase.GetFolderDataInOrUnderFolder(fromPath) is { Count: > 0 } folderData)
+            {
+                journal.ProbeDataLevel = folderData[0].Level;
+                journal.ProbeOldDataPath = folderData[0].Path;
+            }
+            return journal;
+        }
+
+        // The journal for moving the files directly in fromFolderPath (full paths) into toFolderPath, which is a sub-folder of it or (for Undo)
+        // the folder it is a sub-folder of, with the new folders made for them. Its probe is one of the files, whose relative path the database
+        // update changes as MoveFilesInFolderIntoSubfolder (or MoveFilesInSubfolderBackToFolder) does
+        private FolderEditJournal.Journal FilesMoveJournal(string description, string fromFolderPath, string toFolderPath, List<(string From, string To)> files, List<string> createdFolders)
+        {
+            FolderEditJournal.Journal journal = new()
+            {
+                Description = description,
+                MovesAreFolders = false,
+                Moves = [.. files.Select(file => new FolderEditJournal.Move { From = Path.GetRelativePath(RootPathToImages, file.From), To = Path.GetRelativePath(RootPathToImages, file.To) })],
+                CreatedFolders = [.. createdFolders]
+            };
+            (long id, string relativePath) = FileDatabase.GetOneFileInFolder(fromFolderPath, true);
+            if (id >= 0)
+            {
+                journal.ProbeFileId = id;
+                journal.ProbeOldRelativePath = relativePath;
+                journal.ProbeNewRelativePath = toFolderPath.Length > fromFolderPath.Length
+                    ? (string.IsNullOrEmpty(fromFolderPath) ? toFolderPath : relativePath + charSeparator + toFolderPath[(fromFolderPath.Length + 1)..])
+                    : relativePath[..toFolderPath.Length];
+            }
+            return journal;
+        }
+
+        // Why moving or renaming a folder (with everything in it) from oldPath to newPath would make a file's full path longer than Windows allows,
+        // or null if it wouldn't. Uses the files Timelapse has in or under it
+        private string PathTooLongProblem(string oldPath, string newPath)
+        {
+            int longest = FileDatabase.LongestRelativeFilePathInOrUnderFolder(oldPath);
+            return longest == 0 ? null : PathLengthProblem(RootPathToImages.Length + 1 + longest - oldPath.Length + newPath.Length);
+        }
+
+        // Why moving a folder's own files into newFolderPath would make a file's full path longer than Windows allows, or null if it wouldn't.
+        // Uses the files Timelapse has directly in the folder, and those given (e.g., found on disk)
+        private string FilesPathTooLongProblem(string folderPath, string newFolderPath, IEnumerable<string> filePaths)
+        {
+            int longestName = Math.Max(FileDatabase.LongestFileNameInFolder(folderPath), filePaths.Select(file => Path.GetFileName(file).Length).DefaultIfEmpty(0).Max());
+            return longestName == 0 ? null : PathLengthProblem(RootPathToImages.Length + 1 + newFolderPath.Length + 1 + longestName);
+        }
+
+        private static string PathLengthProblem(int longestPathLength)
+        {
+            return longestPathLength <= Constant.File.MaxPathLength
+                ? null
+                : $"Some of its files' paths would be {longestPathLength} characters long, but Windows allows at most {Constant.File.MaxPathLength}. Use shorter folder names.";
+        }
+        #endregion
+
         #region Repair folder structure
         // The reason the latest move without confirmation (confirm false) was refused, for Repair's summary
         private string quietMoveRefusal;
@@ -2283,7 +2460,8 @@ namespace Timelapse.Controls
         //   (so the paths of folders still to move don't change). Its sub-folders without files come with it (they fit, as they have no files).
         // - Moves down: each folder above the lowest level with files of its own and no sub-folders gets new folders above it, named after the levels.
         // Moves up and down are the same as the Move up/down commands, with the same folder data rules, but without confirming each.
-        // Left as they are: missing folders above the lowest level. The whole repair is one Undo step.
+        // Left as they are: missing folders above the lowest level, and folders whose files' paths would become longer than Windows allows.
+        // The whole repair is one Undo step.
         // A summary is shown only if something wasn't moved; otherwise the tree and the levels status line show the result.
         private void RepairButton_Click(object sender, RoutedEventArgs e)
         {
@@ -2396,13 +2574,13 @@ namespace Timelapse.Controls
         }
 
         // What Repair would do: the folders whose files move down, and the folders moved up and down, each with the new paths planned in the
-        // order the moves are made (so they are what the moves will make), and the paths of the folders left as they are
+        // order the moves are made (so they are what the moves will make), and the folders left as they are, with why
         private sealed class RepairPlan
         {
             public List<(Node Node, List<string> NewFolders)> FilesDown { get; } = [];
             public List<(Node Node, string NewPath)> MovesUp { get; } = [];
             public List<(Node Node, List<string> NewFolders, string NewPath)> MovesDown { get; } = [];
-            public List<string> LeftAsTheyAre { get; } = []; // missing folders above the lowest level, as their files can't be moved
+            public List<(string Path, string Reason)> LeftAsTheyAre { get; } = [];
             public bool IsEmpty => FilesDown.Count == 0 && MovesUp.Count == 0 && MovesDown.Count == 0;
         }
 
@@ -2422,21 +2600,45 @@ namespace Timelapse.Controls
             foreach (Node node in nodes.Where(node => node.ContainsImages && LevelOf(node.Path) != lowestLevel && lowestLevel > 1
                                                      && false == movesUp.Contains(node) && false == movesDown.Contains(node) && false == filesDown.Contains(node)))
             {
-                plan.LeftAsTheyAre.Add(string.IsNullOrEmpty(node.Path) ? "the root folder" : node.Path);
+                plan.LeftAsTheyAre.Add((node.Path ?? string.Empty, "it is missing on disk, so its files can't be moved (use Find this missing folder... first)."));
             }
+
+            // A move that would make a file's path longer than Windows allows is left out, and the names planned for it are freed again
+            const string tooLongReason = "some of its files' paths would become longer than Windows allows (use shorter folder names).";
             HashSet<string> plannedFolderPaths = new(StringComparer.OrdinalIgnoreCase);
             foreach (Node node in filesDown)
             {
-                plan.FilesDown.Add((node, PlanNewFolderPaths(node.Path, LevelOf(node.Path) + 1, lowestLevel, plannedFolderPaths)));
+                List<string> newFolders = PlanNewFolderPaths(node.Path, LevelOf(node.Path) + 1, lowestLevel, plannedFolderPaths);
+                if (FilesPathTooLongProblem(node.Path, newFolders[^1], []) == null)
+                {
+                    plan.FilesDown.Add((node, newFolders));
+                    continue;
+                }
+                plannedFolderPaths.ExceptWith(newFolders);
+                plan.LeftAsTheyAre.Add((node.Path ?? string.Empty, tooLongReason));
             }
             foreach (Node node in movesUp)
             {
-                plan.MovesUp.Add((node, PlanMovedFolderPath(UpDestination(node.Path, lowestLevel), node.Name, plannedFolderPaths)));
+                string newPath = PlanMovedFolderPath(UpDestination(node.Path, lowestLevel), node.Name, plannedFolderPaths);
+                if (PathTooLongProblem(node.Path, newPath) == null)
+                {
+                    plan.MovesUp.Add((node, newPath));
+                    continue;
+                }
+                plannedFolderPaths.Remove(newPath);
+                plan.LeftAsTheyAre.Add((node.Path, tooLongReason));
             }
             foreach (Node node in movesDown)
             {
                 List<string> newFolders = PlanNewFolderPaths(GetParent(node.Path), LevelOf(node.Path), lowestLevel - 1, plannedFolderPaths);
-                plan.MovesDown.Add((node, newFolders, JoinPath(newFolders[^1], node.Name)));
+                string newPath = JoinPath(newFolders[^1], node.Name);
+                if (PathTooLongProblem(node.Path, newPath) == null)
+                {
+                    plan.MovesDown.Add((node, newFolders, newPath));
+                    continue;
+                }
+                plannedFolderPaths.ExceptWith(newFolders);
+                plan.LeftAsTheyAre.Add((node.Path, tooLongReason));
             }
             return plan;
         }
@@ -2490,6 +2692,11 @@ namespace Timelapse.Controls
                 missing.UnionWith(GetNodeAndDescendants(rootNode).Where(node => false == node.FolderExists).Select(node => node.Path ?? string.Empty));
             }
             Dictionary<string, string> changes = new(StringComparer.OrdinalIgnoreCase);
+            // The folders left as they are: why, shown when pointing at one (they stay in red)
+            foreach ((string path, string reason) in plan.LeftAsTheyAre)
+            {
+                changes[path] = CantBeRepaired + reason;
+            }
 
             foreach ((Node node, List<string> newFolders) in plan.FilesDown)
             {
@@ -2549,19 +2756,16 @@ namespace Timelapse.Controls
                 }
             }
             // What Repair does, and what it leaves
-            string left = plan.LeftAsTheyAre.Count == 0
-                ? string.Empty
-                : (plan.LeftAsTheyAre.Count == 1
-                      ? $" {plan.LeftAsTheyAre[0]} is missing on disk, so its files can't be moved"
-                      : $" {plan.LeftAsTheyAre.Count} folders ({string.Join(", ", plan.LeftAsTheyAre.Take(5))}{(plan.LeftAsTheyAre.Count > 5 ? ", ..." : string.Empty)}) are missing on disk, so their files can't be moved") +
-                  ": use Find this missing folder... first.";
+            string left = plan.LeftAsTheyAre.Count switch
+            {
+                0 => string.Empty,
+                1 => $" {(string.IsNullOrEmpty(plan.LeftAsTheyAre[0].Path) ? "The root folder" : plan.LeftAsTheyAre[0].Path)} can't be repaired: {plan.LeftAsTheyAre[0].Reason}",
+                _ => $" {plan.LeftAsTheyAre.Count} folders can't be repaired (in red; point at one to see why)."
+            };
             PreviewStatus.Text = plan.IsEmpty
                 ? "Nothing can be repaired automatically." + left
-                : "New and moved folders are in blue; point at one to see what happens to it." +
-                  (notFitting.Count == 0
-                      ? string.Empty
-                      : notFitting.Count == 1 ? " 1 folder still wouldn't fit (in red)." : $" {notFitting.Count} folders still wouldn't fit (in red).") +
-                  left + " Use the editor afterwards to fine tune the repair if needed. Undo reverses the whole repair.";
+                : "New and moved folders are in blue; point at one to see what happens to it." + left +
+                  " Use the editor afterwards to fine tune the repair if needed. Undo reverses the whole repair.";
             RepairButton.IsEnabled = false == plan.IsEmpty;
         }
 
@@ -2589,6 +2793,8 @@ namespace Timelapse.Controls
             }
         }
 
+        private const string CantBeRepaired = "Can't be repaired: ";
+
         private TreeViewItem CreatePreviewTreeViewItem(Node node, string name, HashSet<string> withData, HashSet<string> missing, Dictionary<string, string> changes,
             List<(TextBlock Label, double UsedWidth)> labels, List<string> notFitting)
         {
@@ -2596,10 +2802,14 @@ namespace Timelapse.Controls
             StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(name, node.ContainsImages, false == missing.Contains(path), withData.Contains(path));
             if (changes.TryGetValue(path, out string change))
             {
+                // New and moved folders are in blue; those left as they are keep their color (their level label is red)
                 TextBlock nameTextBlock = sp.Children.OfType<TextBlock>().First();
-                nameTextBlock.Foreground = Brushes.RoyalBlue;
-                nameTextBlock.FontWeight = FontWeights.SemiBold;
                 nameTextBlock.ToolTip = change;
+                if (false == change.StartsWith(CantBeRepaired, StringComparison.Ordinal))
+                {
+                    nameTextBlock.Foreground = Brushes.RoyalBlue;
+                    nameTextBlock.FontWeight = FontWeights.SemiBold;
+                }
             }
             AddLevelLabel(sp, node, node.ContainsImages, labels, notFitting);
             TreeViewItem tvi = new()
@@ -2656,9 +2866,17 @@ namespace Timelapse.Controls
                 return false;
             }
 
+            // Refuse it if a file's path would become longer than Windows allows
+            List<string> newFolderPaths = PlanNewFolderPaths(folderPath, LevelOf(folderPath) + 1, lowestLevel, null);
+            string tooLong = FilesPathTooLongProblem(folderPath, newFolderPaths[^1], files);
+            if (tooLong != null)
+            {
+                quietMoveRefusal = tooLong;
+                return false;
+            }
+
             // Create the new folders, and show them in the tree after the folder
             PathList pathListBefore = MyPathList.DeepClone();
-            List<string> newFolderPaths = PlanNewFolderPaths(folderPath, LevelOf(folderPath) + 1, lowestLevel, null);
             List<string> createdFolderPaths = [];
             foreach (string newFolderPath in newFolderPaths)
             {
@@ -2673,9 +2891,17 @@ namespace Timelapse.Controls
             int index = MyPathList.Items.FindIndex(item => string.Equals(item.Path ?? string.Empty, folderPath, StringComparison.OrdinalIgnoreCase));
             MyPathList.Items.InsertRange(index + 1, newFolderPaths.Select(path => new PathItem(path, false)));
 
-            // Move the files on disk, stopping at the first that can't be moved, then update the database
+            // Record the moves in the journal (for crash recovery), move the files on disk, stopping at the first that can't be moved,
+            // then update the database
             string deepestPath = newFolderPaths[^1];
             string fullDeepestPath = Path.Combine(RootPathToImages, deepestPath);
+            if (false == TryBeginJournal(FilesMoveJournal($"move the files of {(string.IsNullOrEmpty(folderPath) ? "the root folder" : folderPath)} into {deepestPath}", folderPath,
+                    deepestPath, [.. files.Select(file => (file, Path.Combine(fullDeepestPath, Path.GetFileName(file))))], createdFolderPaths), true))
+            {
+                RemoveEmptyCreatedFolders(createdFolderPaths);
+                RebuildTreeAndNodes();
+                return false;
+            }
             GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsDirectlyInFolder(folderPath));
             WereEditsMade = true;
             List<(string From, string To)> movedFiles = [];
@@ -2685,7 +2911,7 @@ namespace Timelapse.Controls
                 try
                 {
                     string destinationFile = Path.Combine(fullDeepestPath, Path.GetFileName(file));
-                    File.Move(file, destinationFile);
+                    FilesFolders.RetryIfBriefIOFailure(() => File.Move(file, destinationFile));
                     movedFiles.Add((file, destinationFile));
                 }
                 catch (Exception e)
@@ -2706,7 +2932,8 @@ namespace Timelapse.Controls
                 {
                     try
                     {
-                        File.Move(movedFiles[i].To, movedFiles[i].From);
+                        (string from, string to) = movedFiles[i];
+                        FilesFolders.RetryIfBriefIOFailure(() => File.Move(to, from));
                     }
                     catch
                     {
@@ -2716,15 +2943,22 @@ namespace Timelapse.Controls
                 RemoveEmptyCreatedFolders(createdFolderPaths);
                 if (notMovedBack.Count > 0)
                 {
-                    // Not everything was put back, so earlier undo steps may no longer apply
+                    // Not everything was put back, so earlier undo steps may no longer apply. The journal stays, so they're put back when
+                    // the image set is next opened
                     ClearUndoSteps();
                     failureReason += $" {notMovedBack.Count} file(s) couldn't be put back, and are still in [i]{deepestPath}[/i]. " +
-                                     "Move them back using Windows Explorer, as otherwise Timelapse will not be able to find them.";
+                                     "Close and reopen the image set: Timelapse will then put them back.";
+                }
+                else
+                {
+                    EndJournal();
                 }
                 RebuildTreeAndNodes();
                 quietMoveRefusal = failureReason;
                 return false;
             }
+
+            EndJournal();
 
             // The folder no longer has files of its own, while the deepest new folder does
             foreach (PathItem pathItem in MyPathList.Items)
@@ -2873,10 +3107,13 @@ namespace Timelapse.Controls
                 DisplayUndoRefused($"[i]{currentPath}[/i] or [i]{originalPath}[/i] changed since the rename,");
                 return (false, null);
             }
-            MoveFolderResultEnum result = DoRenameFolder(currentPath, originalPath);
+            MoveFolderResultEnum? result = DoRenameFolder(currentPath, originalPath);
             if (result != MoveFolderResultEnum.Success)
             {
-                Dialogs.RenameRelativePathError(ParentDialogWindow, result, currentPath, originalPath);
+                if (result != null)
+                {
+                    Dialogs.RenameRelativePathError(ParentDialogWindow, result.Value, currentPath, originalPath);
+                }
                 RebuildTreeAndNodes();
                 return (false, null);
             }
@@ -2901,11 +3138,16 @@ namespace Timelapse.Controls
             }
             if (existedOnDisk)
             {
+                if (false == TryBeginJournal(FolderMoveJournal($"undo moving {originalPath}", currentPath, originalPath, false), false))
+                {
+                    return (false, null);
+                }
                 GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsInFolder(currentPath));
                 WereEditsMade = true;
                 MoveFolderResultEnum moveResult = FilesFolders.TryMoveFolderIfExists(currentFullPath, originalFullPath);
                 if (moveResult != MoveFolderResultEnum.Success)
                 {
+                    EndJournal();
                     Dialogs.RenameRelativePathError(ParentDialogWindow, moveResult, currentPath, originalPath, true);
                     return (false, null);
                 }
@@ -2914,16 +3156,25 @@ namespace Timelapse.Controls
             {
                 if (existedOnDisk && FilesFolders.TryMoveFolderIfExists(originalFullPath, currentFullPath) != MoveFolderResultEnum.Success)
                 {
-                    // The folder and Timelapse's data now disagree, so no undo step applies any more
+                    // The folder and Timelapse's data now disagree, so no undo step applies any more. The journal stays, so the folder
+                    // is put back where Timelapse's data has it when the image set is next opened
                     ClearUndoSteps();
                     Dialogs.DisplayError(ParentDialogWindow, "The folder was moved back, but Timelapse's data wasn't updated",
                         $"Timelapse couldn't update its data file to undo the move, and then couldn't put the folder where it was. It is now at [i]{originalPath}[/i], " +
                         $"but Timelapse still expects it at [i]{currentPath}[/i], so it will show as missing.[br 6]" +
-                        "Close the folder editor, move the folder in Windows Explorer, then try again. Or use [i]Find this missing folder...[/i] on it.");
+                        "Close and reopen the image set: Timelapse will then put the folder where its data has it.");
                     return (false, null);
+                }
+                if (existedOnDisk)
+                {
+                    EndJournal();
                 }
                 Dialogs.RenameRelativePathError(ParentDialogWindow, MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated, currentPath, originalPath, true);
                 return (false, null);
+            }
+            if (existedOnDisk)
+            {
+                EndJournal();
             }
             WereEditsMade = true;
             UpdatePathListAfterMove(currentPath, originalPath, GetParent(originalPath));
@@ -2943,6 +3194,13 @@ namespace Timelapse.Controls
                 return (false, null);
             }
 
+            // The created folder's path inside the original folder (e.g., Station\Deployment when Repair made two)
+            string createdSubfolderPath = createdFolderPath[(string.IsNullOrEmpty(originalFolderPath) ? 0 : originalFolderPath.Length + 1)..];
+            if (false == TryBeginJournal(FilesMoveJournal($"undo moving the files of {(string.IsNullOrEmpty(originalFolderPath) ? "the root folder" : originalFolderPath)}",
+                    createdFolderPath, originalFolderPath, [.. movedFiles.Select(file => (file.To, file.From))], []), false))
+            {
+                return (false, null);
+            }
             GlobalReferences.MainWindow.ReleaseFilesForRenaming(FileIDsDirectlyInFolder(createdFolderPath));
             WereEditsMade = true;
             List<(string From, string To)> movedBack = [];
@@ -2951,7 +3209,7 @@ namespace Timelapse.Controls
             {
                 try
                 {
-                    File.Move(to, from);
+                    FilesFolders.RetryIfBriefIOFailure(() => File.Move(to, from));
                     movedBack.Add((from, to));
                 }
                 catch (Exception e)
@@ -2960,8 +3218,6 @@ namespace Timelapse.Controls
                     break;
                 }
             }
-            // The created folder's path inside the original folder (e.g., Station\Deployment when Repair made two)
-            string createdSubfolderPath = createdFolderPath[(string.IsNullOrEmpty(originalFolderPath) ? 0 : originalFolderPath.Length + 1)..];
             if (failureReason == null && false == FileDatabase.MoveFilesInSubfolderBackToFolder(originalFolderPath, createdSubfolderPath))
             {
                 failureReason = "Timelapse could not update its data file to the files' old folder.";
@@ -2973,7 +3229,8 @@ namespace Timelapse.Controls
                 {
                     try
                     {
-                        File.Move(movedBack[i].From, movedBack[i].To);
+                        (string from, string to) = movedBack[i];
+                        FilesFolders.RetryIfBriefIOFailure(() => File.Move(from, to));
                     }
                     catch
                     {
@@ -2984,14 +3241,21 @@ namespace Timelapse.Controls
                     ? "Nothing was changed: the files are still in the new folder."
                     : $"{notReturned.Count} file(s) are back in {originalName} on disk, but Timelapse expects them in [i]{createdFolderPath}[/i]: " +
                       string.Join(", ", notReturned.Take(10)) + (notReturned.Count > 10 ? ", ..." : string.Empty) +
-                      $". Move them into [i]{createdFolderPath}[/i] using Windows Explorer, as otherwise Timelapse will not be able to find them.";
+                      $". Close and reopen the image set: Timelapse will then put them where its data has them.";
                 if (notReturned.Count > 0)
                 {
+                    // The journal stays, so they're put back when the image set is next opened
                     ClearUndoSteps();
+                }
+                else
+                {
+                    EndJournal();
                 }
                 DisplayFeedback("Nothing was undone", $"{failureReason}[br 6]{outcome}");
                 return (false, null);
             }
+
+            EndJournal();
 
             // Remove the new folder, if that leaves it empty
             bool createdFolderRemoved = false;

@@ -98,7 +98,7 @@ namespace Timelapse.Util
                         // Perform the move
                         if (destinationFolderPath != null)
                         {
-                            Directory.Move(sourceFolderPath, destinationFolderPath);
+                            RetryIfBriefIOFailure(() => Directory.Move(sourceFolderPath, destinationFolderPath));
                         }
                     }
                     else
@@ -120,6 +120,40 @@ namespace Timelapse.Util
             }
         }
 
+        // Do a file or folder operation (e.g., a move), trying again if it fails in a way that is often brief: a slow or busy file server,
+        // or a file held open for a moment by antivirus, OneDrive or Windows Explorer. Up to 3 more tries, 0.5, 1 and 2 seconds apart.
+        // Failures that won't go away by waiting (e.g., the file or folder doesn't exist, or the destination already does) are thrown at once.
+        public static void RetryIfBriefIOFailure(Action action)
+        {
+            const int maximumRetries = 3;
+            for (int retry = 0; ; retry++)
+            {
+                try
+                {
+                    action();
+                    return;
+                }
+                catch (Exception exception) when (retry < maximumRetries && IsPossiblyBriefIOFailure(exception))
+                {
+                    TracePrint.PrintMessage($"Retrying a file operation after: {exception.Message}");
+                    Thread.Sleep(500 << retry);
+                }
+            }
+        }
+
+        private static bool IsPossiblyBriefIOFailure(Exception exception)
+        {
+            const int errorFileExists = unchecked((int)0x80070050);
+            const int errorAlreadyExists = unchecked((int)0x800700B7);
+            return exception switch
+            {
+                FileNotFoundException or DirectoryNotFoundException or PathTooLongException => false,
+                IOException io => io.HResult != errorFileExists && io.HResult != errorAlreadyExists,
+                UnauthorizedAccessException => true,
+                _ => false
+            };
+        }
+
         // Rename (move) a folder as TryMoveFolderIfExists does, but also allow a change of capitalization alone (e.g., site1 to Site1).
         // Windows sees such a destination as the folder itself, so that is done in two steps via a temporary name.
         public static MoveFolderResultEnum TryRenameFolder(string sourceFolderPath, string destinationFolderPath)
@@ -135,7 +169,7 @@ namespace Timelapse.Util
             string temporaryFolderPath = $"{sourceFolderPath}~{Guid.NewGuid():N}";
             try
             {
-                Directory.Move(sourceFolderPath, temporaryFolderPath);
+                RetryIfBriefIOFailure(() => Directory.Move(sourceFolderPath, temporaryFolderPath));
             }
             catch (Exception exception)
             {
@@ -144,7 +178,7 @@ namespace Timelapse.Util
             }
             try
             {
-                Directory.Move(temporaryFolderPath, destinationFolderPath);
+                RetryIfBriefIOFailure(() => Directory.Move(temporaryFolderPath, destinationFolderPath));
                 return MoveFolderResultEnum.Success;
             }
             catch (Exception exception)
@@ -153,7 +187,7 @@ namespace Timelapse.Util
                 TracePrint.PrintMessage($"Rename not done of {sourceFolderPath} to {destinationFolderPath}: {exception.Message}");
                 try
                 {
-                    Directory.Move(temporaryFolderPath, sourceFolderPath);
+                    RetryIfBriefIOFailure(() => Directory.Move(temporaryFolderPath, sourceFolderPath));
                 }
                 catch (Exception restoreException)
                 {
