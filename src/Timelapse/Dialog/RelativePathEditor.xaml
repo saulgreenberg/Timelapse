@@ -14,6 +14,7 @@
     <DockPanel>
         <toolkit:FormattedMessageContent x:Name="Message" DockPanel.Dock="Top" Icon="{x:Static toolkit:DialogIconType.Information}"
                                       DialogTitle="Timelapse Folder Editor"
+                                      ShowExplanationVisibility="True"
                                       What="Rename, move, and delete sub-folders already loaded into Timelapse, and create new sub-folders as desired.
                                         [li] You can also rename the image and video files in a folder, using a name pattern ([i]Rename files...[/i]).
                                         [li] Changes are made both to your folders on disk and to Timelapse's data."
@@ -23,9 +24,10 @@
                                         [li] right-click a folder for all other operations.
                                         [li] Use [i]Undo[/i] to reverse your changes, one at a time, until you click [i]Done[/i]."
                                       
-                                      Hint="Folder icons show whether a folder:
-                                        [li] has image or video files that Timelapse knows about,
-                                        [li] is missing from disk (right-click it and select [i]Find this missing folder...[/i] to locate it).
+                                      Hint="Folder icons show:
+                                        [li][img:/Icons/FolderPhotos.png] a folder with image or video files that Timelapse knows about,
+                                        [li][img:/Icons/FolderEmpty.png] a folder without them,
+                                        [li][img:/Icons/FolderPhotos_Missing.png] a folder missing from disk (right-click it and select [i]Find this missing folder...[/i] to locate it).
                                           [br] Other factors to consider:
                                         [li][i]Merge[/i] and [i]Import Recognitions[/i] operations may fail if folder paths or file names are changed.
                                         [li] You may want to read the [e]Folder Editor[/e] section in the [link:{x:Static constant:ExternalLinks.TimelapseGuideReference}|Timelapse Reference Guide]."

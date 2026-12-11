@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -238,8 +239,9 @@ namespace Timelapse.Controls
 
             // Create the initial TreeViewItem representing the root folder.
             levelLabels.Clear();
+            foldersNotFitting.Clear();
             StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(RootFolderName, rootNodeContainsImages, rootNode.FolderExists, foldersWithData.Contains(string.Empty));
-            AddLevelLabel(sp, string.Empty, rootNodeContainsImages);
+            AddLevelLabel(sp, rootNode, rootNodeContainsImages);
             TreeViewItem tvi = new()
             {
                 Header = sp,
@@ -269,6 +271,7 @@ namespace Timelapse.Controls
                     label.Margin = new(column - usedWidth, 0, 0, 0);
                 }
             }
+            UpdateLevelsStatus();
         }
 
         // The folders shown with a red bar on their icon, as they have folder data
@@ -303,7 +306,7 @@ namespace Timelapse.Controls
                 // The tag is used to associate a node with its respective TreeViewItem
                 node.FolderExists = Directory.Exists(Path.Combine(this.RootPathToImages, node.Path));
                 StackPanel sp = CreateTreeViewItemHeaderAsStackPanel(node.Name, node.ContainsImages, node.FolderExists, foldersWithData.Contains(node.Path));
-                AddLevelLabel(sp, node.Path, node.ContainsImages);
+                AddLevelLabel(sp, node, node.ContainsImages);
                 tvi = new()
                 {
                     Header = sp,
@@ -2322,13 +2325,19 @@ namespace Timelapse.Controls
         private const double TreeViewIndentPerLevel = 19; // as in MetadataFolderComplianceControl
         private const double LevelLabelGap = 40;
 
-        private void AddLevelLabel(StackPanel sp, string path, bool containsImages)
+        // The folders that don't fit the folder levels (shown in red), found while building the tree
+        private readonly List<string> foldersNotFitting = [];
+
+        // A folder doesn't fit the levels if it has files but isn't at the lowest level, or if it is below the lowest level and has files in or under it.
+        // As in Edit | Analyze folder structure, only folders with files count, so an empty folder below the lowest level fits (its label is gray).
+        private void AddLevelLabel(StackPanel sp, Node node, bool containsImages)
         {
             int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
             if (lowestLevel <= 0)
             {
                 return;
             }
+            string path = node.Path ?? string.Empty;
             int level = LevelOf(path);
             string lowestName = LevelName(lowestLevel);
             string label;
@@ -2336,7 +2345,7 @@ namespace Timelapse.Controls
             if (level > lowestLevel)
             {
                 label = $"below the {lowestName} level";
-                fits = false;
+                fits = false == (containsImages || GetNodeAndDescendants(node).Skip(1).Any(descendant => descendant.ContainsImages));
             }
             else
             {
@@ -2346,6 +2355,10 @@ namespace Timelapse.Controls
             {
                 label += $" - files belong only in {lowestName} folders";
                 fits = false;
+            }
+            if (false == fits)
+            {
+                foldersNotFitting.Add(path);
             }
             TextBlock levelLabel = new()
             {
@@ -2360,6 +2373,52 @@ namespace Timelapse.Controls
             TextBlock nameTextBlock = sp.Children.OfType<TextBlock>().First();
             int depth = string.IsNullOrEmpty(path) ? 0 : path.Split(charSeparator).Length;
             levelLabels.Add((levelLabel, depth * TreeViewIndentPerLevel + nameTextBlock.MeasureStringWidth(nameTextBlock.Text)));
+        }
+
+        // With folder levels, say above the tree whether all folders fit them, and offer to show those that don't
+        private void UpdateLevelsStatus()
+        {
+            if ((FileDatabase?.MetadataInfo?.RowCount ?? 0) <= 0)
+            {
+                LevelsStatusPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            LevelsStatus.Inlines.Clear();
+            if (foldersNotFitting.Count == 0)
+            {
+                LevelsStatus.Inlines.Add(new Run("\u2713 All folders fit your folder levels.") { Foreground = Brushes.DarkGreen });
+                ShowFoldersNotFittingButton.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                LevelsStatus.Inlines.Add(new Run("\u26A0 ") { Foreground = Brushes.Goldenrod });
+                LevelsStatus.Inlines.Add(new Run(foldersNotFitting.Count == 1
+                    ? "1 folder doesn't fit your folder levels (shown in red)."
+                    : $"{foldersNotFitting.Count} folders don't fit your folder levels (shown in red).") { Foreground = Brushes.Crimson });
+                ShowFoldersNotFittingButton.Visibility = Visibility.Visible;
+            }
+            LevelsStatusPanel.Visibility = Visibility.Visible;
+        }
+
+        // Collapse the tree, then expand it just enough to show the folders that don't fit the levels, and bring the first into view
+        private void ShowFoldersNotFittingButton_Click(object sender, RoutedEventArgs e)
+        {
+            ExpandTreeView(false);
+            TreeViewItem first = null;
+            foreach (string path in foldersNotFitting)
+            {
+                TreeViewItem tvi = TreeViewFindMatchingPath(path);
+                if (tvi == null)
+                {
+                    continue;
+                }
+                first ??= tvi;
+                for (TreeViewItem parent = tvi.Parent as TreeViewItem; parent != null; parent = parent.Parent as TreeViewItem)
+                {
+                    parent.IsExpanded = true;
+                }
+            }
+            first?.BringIntoView();
         }
 
         private static TextBlock GetTextBlockFromTreeViewItem(TreeViewItem tvi)

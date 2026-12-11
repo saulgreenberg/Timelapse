@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace TimelapseWpf.Toolkit
 {
@@ -32,6 +33,10 @@ namespace TimelapseWpf.Toolkit
     //
     // Links:
     //   [link:url|display text] - Clickable hyperlink: [link:https://example.com|Click here]
+    //
+    // Images:
+    //   [img:path]   - A small image in the text, the height of a line: [img:/Icons/FolderPhotos.png]
+    //                  A path starting with / is a resource of the application (pack://application:,,,/...); a full URI is used as is
     //
     // Line Breaks and Spacing:
     //   [br]         - Single line break: Line 1[br]Line 2
@@ -885,6 +890,7 @@ namespace TimelapseWpf.Toolkit
                 (@"\[f\s*([-+]?\d+)\](.*?)\[/f\]", "fontsize"), // [f #]text[/f] -> Font size adjustment (space is optional)
                 (@"#(\w+)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]", "color"), // #Color[text] -> Colored text (handles nested brackets)
                 (@"\[link:(.*?)\|(.*?)\]", "link"), // [link:url|display text] -> Clickable hyperlink
+                (@"\[img:([^\]]+)\]", "image"),    // [img:path] -> A small image in the text
                 (@"\[br(?:\s+(\d+))?\]", "linebreak") // [br] or [br 8] -> Line break with optional custom spacing
             };
 
@@ -1018,8 +1024,38 @@ namespace TimelapseWpf.Toolkit
                 "color" => CreateColorInline(content, extra, currentFontSize, currentFontFamily),                 // #Color[text] -> Colored with nested parsing
                 "link" => CreateHyperlink(content, extra),                    // [link:url|display] -> Clickable Hyperlink (no nesting)
                 "linebreak" => CreateLineBreakWithSpacing(extra),             // [br] or [br 8] -> Line break (no nesting)
+                "image" => CreateImageInline(content, currentFontSize),       // [img:path] -> A small image in the text (no nesting)
                 _ => new Run(content)                                          // Fallback to plain text
             };
+        }
+
+        // A small image in the text, about the height of a line ([img:path]). A path starting with / is an application resource
+        // (e.g., /Icons/FolderPhotos.png); a full URI is used as is. If it can't be loaded, nothing is shown.
+        private static Inline CreateImageInline(string source, double currentFontSize = 12.0)
+        {
+            try
+            {
+                string trimmed = source.Trim();
+                Uri uri = trimmed.Contains("://")
+                    ? new Uri(trimmed, UriKind.Absolute)
+                    : new Uri("pack://application:,,," + (trimmed.StartsWith('/') ? trimmed : "/" + trimmed), UriKind.Absolute);
+                double size = Math.Max(16, Math.Round(currentFontSize * 1.34));
+                Image image = new()
+                {
+                    Source = new BitmapImage(uri),
+                    Width = size,
+                    Height = size,
+                    Stretch = Stretch.Uniform,
+                    Margin = new Thickness(0, 0, 3, 0)
+                };
+                // Small icons stay crisp
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+                return new InlineUIContainer(image) { BaselineAlignment = BaselineAlignment.Center };
+            }
+            catch (Exception)
+            {
+                return new Run(string.Empty);
+            }
         }
 
         // Generic method to create formatted inline elements that support nested content

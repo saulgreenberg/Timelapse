@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using Timelapse.ControlsMetadata;
 using Timelapse.Database;
 using Timelapse.DataStructures;
 using Timelapse.DebuggingSupport;
@@ -38,15 +40,25 @@ namespace Timelapse.Dialog
 
         private async Task Window_LoadedAsync()
         {
-            // With folder levels, add the red bar to the Hint's list of what the folder icons show.
-            // (Nothing else about levels is needed here: the tree shows each folder's level, and every change explains its effect on folder data.)
-            if (FileDatabase?.MetadataInfo is { RowCount: > 0 })
+            // With folder levels: say what they are, and add the red bar to the Hint's list of what the folder icons show.
+            // (The tree shows each folder's level, the line above it whether all fit, and every change explains its effect on folder data.)
+            if (FileDatabase?.MetadataInfo is { RowCount: > 0 } metadataInfo)
             {
+                int lowestLevel = metadataInfo.RowCount;
+                string LevelName(int level) => MetadataUI.CreateTemporaryAliasIfNeeded(level, metadataInfo.FirstOrDefault(row => row.Level == level)?.Alias);
+                this.Message.What += $"[li][e]Folder levels:[/e] {string.Join(" › ", Enumerable.Range(1, lowestLevel).Select(LevelName))}. " +
+                                     $"Files belong only in {LevelName(lowestLevel)} folders.";
+                const string mergeItem = "[li][i]Merge[/i]";
+                const string namesItem = "[li]Folder names don't matter, only where folders and files sit in the levels.";
+                this.Message.Hint = this.Message.Hint.Contains(mergeItem)
+                    ? this.Message.Hint.Replace(mergeItem, namesItem + mergeItem)
+                    : this.Message.Hint + namesItem;
+
                 const string iconListEnd = "to locate it).";
-                const string redBarItem = "[li] has folder data, shown as a red bar on the left of its icon.";
+                const string redBarItem = "[li][img:/Icons/FolderPhotos_Data.png] a folder with folder data (the red bar on the left of its icon).";
                 this.Message.Hint = this.Message.Hint.Contains(iconListEnd)
                     ? this.Message.Hint.Replace(iconListEnd, iconListEnd + redBarItem)
-                    : this.Message.Hint + "[li] A red bar on the left of a folder's icon means that folder has folder data.";
+                    : this.Message.Hint + "[li][img:/Icons/FolderPhotos_Data.png] A red bar on the left of a folder's icon means that folder has folder data.";
             }
             this.Message.BuildContentFromProperties();
             Dialogs.TryPositionAndFitDialogIntoWindow(this);

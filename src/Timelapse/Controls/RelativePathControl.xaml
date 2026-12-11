@@ -13,6 +13,13 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
+        <!--With folder levels: whether all folders fit them, and a button to show those that don't (see UpdateLevelsStatus)-->
+        <StackPanel Grid.Row="0" Name="LevelsStatusPanel" Orientation="Horizontal" Margin="5,2,5,6" Visibility="Collapsed">
+            <TextBlock Name="LevelsStatus" VerticalAlignment="Center"/>
+            <Button Name="ShowFoldersNotFittingButton" Margin="10,0,0,0" Padding="8,1" VerticalAlignment="Center"
+                    ToolTip="Collapse the tree, then open it just enough to show the folders that don't fit your folder levels"
+                    Click="ShowFoldersNotFittingButton_Click">Show them</Button>
+        </StackPanel>
         <!--SelectedItemChanged="TreeView_SelectedItemChanged"-->
         <Canvas Grid.Row="1" Name="Canvas" DragOver="Canvas_DragOver"  MouseDown = "TreeViewItem_Cancel" Background="Aqua">
             <TreeView x:Name="TreeView" HorizontalAlignment="Left"
