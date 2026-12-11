@@ -3389,6 +3389,25 @@ namespace Timelapse.Dialog
             return true;
         }
 
+        // Folder editor: information with an OK button (e.g., what Repair did), with the folders in Details when there are too many to name
+        public static void FolderEditorInformation(Window owner, string title, string what, string details)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            bool hasDetails = false == string.IsNullOrWhiteSpace(details);
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = title,
+                Icon = DialogIconType.Information,
+                What = what ?? string.Empty,
+                Hint = hasDetails ? "Expand the Details section below to see all the folders." : string.Empty,
+                Details = hasDetails ? details : string.Empty,
+                DetailsHeading = "Click to show which folders",
+            };
+            SetFolderEditorDialogWidth(dialog);
+            dialog.BuildAndShowDialog();
+        }
+
         // Folder editor | Undo: confirm undoing the latest change. description: e.g., "move Deployment3a into Station1"; note: an extra line, or null
         public static bool FolderEditorUndoDialog(Window owner, string description, string note)
         {

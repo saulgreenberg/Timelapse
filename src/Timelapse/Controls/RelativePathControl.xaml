@@ -19,6 +19,9 @@
             <Button Name="ShowFoldersNotFittingButton" Margin="10,0,0,0" Padding="8,1" VerticalAlignment="Center"
                     ToolTip="Collapse the tree, then open it just enough to show the folders that don't fit your folder levels"
                     Click="ShowFoldersNotFittingButton_Click">Show them</Button>
+            <Button Name="RepairFoldersButton" Margin="6,0,0,0" Padding="8,1" VerticalAlignment="Center"
+                    ToolTip="Move the folders that don't fit your folder levels so they do, after showing what will be moved"
+                    Click="RepairFoldersButton_Click">Repair...</Button>
         </StackPanel>
         <!--SelectedItemChanged="TreeView_SelectedItemChanged"-->
         <Canvas Grid.Row="1" Name="Canvas" DragOver="Canvas_DragOver"  MouseDown = "TreeViewItem_Cancel" Background="Aqua">

@@ -846,7 +846,9 @@ namespace Timelapse.Controls
         // 4. Re-check the disk, release the main window's files, move the folder, then update the database in one transaction
         //    (moving the folder back if that fails)
         // extraNote: an extra bullet for the confirmation (e.g., about new folders made for the move), or null. Returns whether the folder was moved
-        private bool MoveDraggedItem(TreeViewItem sourceItem, TreeViewItem targetItem, string extraNote = null)
+        // confirm false (for Repair): no confirmation; a refusal is put in quietMoveRefusal instead of shown, and the moved folder is renamed
+        // Name_1... also if Timelapse has leftover folder data for its new path, so it neither picks up nor deletes that data unasked
+        private bool MoveDraggedItem(TreeViewItem sourceItem, TreeViewItem targetItem, string extraNote = null, bool confirm = true)
         {
             if (sourceItem?.Tag is not Node sourceNode || targetItem?.Tag is not Node targetNode)
             {
@@ -855,6 +857,11 @@ namespace Timelapse.Controls
             string refusal = GetMoveRefusal(sourceNode, targetNode, true);
             if (refusal != null)
             {
+                if (false == confirm)
+                {
+                    quietMoveRefusal = refusal;
+                    return false;
+                }
                 Flash(sourceItem);
                 DisplayFeedback("The folder was not moved", refusal);
                 return false;
@@ -868,7 +875,9 @@ namespace Timelapse.Controls
 
             // The moved folder's name: renamed Name_1, Name_2... if the destination already has a folder (or file) of that name
             string newName = sourceNode.Name;
-            for (int suffix = 1; IsNameTakenInFolder(destinationPath, newName); suffix++)
+            for (int suffix = 1; IsNameTakenInFolder(destinationPath, newName)
+                                 || (false == confirm && FileDatabase.GetFolderDataInOrUnderFolder(string.IsNullOrEmpty(destinationPath) ? newName : destinationPath + charSeparator + newName).Count > 0);
+                 suffix++)
             {
                 newName = $"{sourceNode.Name}_{suffix}";
             }
@@ -1050,6 +1059,7 @@ namespace Timelapse.Controls
 
             // Every move is confirmed, even one with nothing to warn about: OK/Cancel, or Use/Discard/Cancel if there is a question
             bool keepLeftoverData = true;
+            if (confirm)
             {
                 string title = $"Moving {sourceName} into {(string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name)}";
 
@@ -2016,7 +2026,7 @@ namespace Timelapse.Controls
                 return;
             }
             int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
-            string destinationPath = lowestLevel == 2 ? string.Empty : AncestorAtLevel(node.Path, lowestLevel - 1);
+            string destinationPath = UpDestination(node.Path, lowestLevel);
             TreeViewItem destinationTvi = destinationPath == null ? null : TreeViewFindMatchingPath(destinationPath);
             if (destinationTvi == null)
             {
@@ -2033,18 +2043,29 @@ namespace Timelapse.Controls
         // Undo reverses the move and the new folders as one step.
         private void MenuItemMoveDownToLevel_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node || false == CanMoveDownToLowestLevel(node))
+            if (sender is MenuItem { Tag: TreeViewItem { Tag: Node node } } && CanMoveDownToLowestLevel(node))
             {
-                return;
+                MoveDownToLowestLevel(node, true);
             }
+        }
+
+        // Returns whether the folder was moved. confirm false (for Repair): no confirmation, and a refusal is put in quietMoveRefusal instead of shown
+        private bool MoveDownToLowestLevel(Node node, bool confirm)
+        {
             int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
             int level = LevelOf(node.Path);
             string parentPath = GetParent(node.Path);
             if (false == Directory.Exists(Path.Combine(RootPathToImages, parentPath)) || false == Directory.Exists(Path.Combine(RootPathToImages, node.Path)))
             {
-                Flash(tvi);
-                DisplayFeedback("The folder was not moved", $"[i]{node.Path}[/i] or the folder it is in is missing on disk.");
-                return;
+                const string missing = "It, or the folder it is in, is missing on disk.";
+                if (false == confirm)
+                {
+                    quietMoveRefusal = missing;
+                    return false;
+                }
+                Flash(TreeViewFindMatchingPath(node.Path));
+                DisplayFeedback("The folder was not moved", $"[i]{node.Path}[/i]: {missing}");
+                return false;
             }
 
             // The new folders' paths, one per level from the folder's level to the one above the lowest. A name is taken if a folder or file has it,
@@ -2073,8 +2094,13 @@ namespace Timelapse.Controls
                 if (result != CreateSubfolderResultEnum.Success)
                 {
                     RemoveEmptyCreatedFolders(createdFolderPaths);
+                    if (false == confirm)
+                    {
+                        quietMoveRefusal = $"Windows could not create the new folder [i]{newFolderPath}[/i].";
+                        return false;
+                    }
                     Dialogs.RenameRelativePathError(ParentDialogWindow, result, GetParent(newFolderPath), Path.GetFileName(newFolderPath));
-                    return;
+                    return false;
                 }
                 createdFolderPaths.Add(newFolderPath);
             }
@@ -2089,11 +2115,11 @@ namespace Timelapse.Controls
             TreeViewItem sourceTvi = TreeViewFindMatchingPath(node.Path);
             TreeViewItem destinationTvi = TreeViewFindMatchingPath(newFolderPaths[^1]);
             int undoStepCount = undoSteps.Count;
-            if (sourceTvi == null || destinationTvi == null || false == MoveDraggedItem(sourceTvi, destinationTvi, newFoldersNote))
+            if (sourceTvi == null || destinationTvi == null || false == MoveDraggedItem(sourceTvi, destinationTvi, newFoldersNote, confirm))
             {
                 RemoveEmptyCreatedFolders(createdFolderPaths);
                 RebuildTreeAndNodes();
-                return;
+                return false;
             }
 
             // Make the move and the new folders one undo step: undo the move, then remove the new folders
@@ -2110,6 +2136,7 @@ namespace Timelapse.Controls
                     return (done, flashPath);
                 });
             }
+            return true;
         }
 
         // A folder name for a level: its name, with any characters a folder name can't have replaced by _
@@ -2219,6 +2246,192 @@ namespace Timelapse.Controls
                 }
                 //FLASH FLASH FLASH
             }
+        }
+        #endregion
+
+        #region Repair folder structure
+        // The reason the latest move without confirmation (confirm false) was refused, for Repair's summary
+        private string quietMoveRefusal;
+
+        // Repair: after one preview, move every folder with files that doesn't fit the folder levels, and can be fixed, to the lowest level.
+        // - Moves up: each folder below the lowest level with files of its own goes into its ancestor just above the lowest level, deepest first
+        //   (so the paths of folders still to move don't change). Its sub-folders without files come with it (they fit, as they have no files).
+        // - Moves down: each folder above the lowest level with files of its own and no sub-folders gets new folders above it, named after the levels.
+        // Each is the same move as the Move up/down commands, with the same folder data rules, but without confirming each.
+        // Left as they are, and listed: folders above the lowest level with files and sub-folders, files in the root folder, missing folders
+        // that would need new folders above them, and (with only one level) sub-folders with files.
+        // The whole repair is one Undo step.
+        private void RepairFoldersButton_Click(object sender, RoutedEventArgs e)
+        {
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            if (lowestLevel <= 0 || TreeView.Items.Count != 1 || TreeView.Items[0] is not TreeViewItem { Tag: Node rootNode })
+            {
+                return;
+            }
+            const int maximumNamed = 8;
+            string lowestName = LevelName(lowestLevel);
+            string levelNames = string.Join(" › ", Enumerable.Range(1, lowestLevel).Select(LevelName));
+
+            // The plan
+            List<Node> nodes = [.. GetNodeAndDescendants(rootNode)];
+            List<Node> movesUp = [.. nodes.Where(node => node.ContainsImages && CanMoveUpToLowestLevel(node)).OrderByDescending(node => LevelOf(node.Path))];
+            List<Node> movesDown = [.. nodes.Where(CanMoveDownToLowestLevel)];
+            List<string> leftAsTheyAre = [];
+            foreach (Node node in nodes.Where(node => node.ContainsImages && LevelOf(node.Path) != lowestLevel && false == movesUp.Contains(node) && false == movesDown.Contains(node)))
+            {
+                string name = string.IsNullOrEmpty(node.Path) ? "The root folder" : $"[i]{node.Path}[/i]";
+                if (LevelOf(node.Path) > lowestLevel)
+                {
+                    leftAsTheyAre.Add($"{name}: with only one folder level, files can't be in sub-folders.");
+                }
+                else if (string.IsNullOrEmpty(node.Path))
+                {
+                    leftAsTheyAre.Add($"{name} has files, but no folders can be put above it. Move them into a sub-folder with [i]Create a new folder and move this folder's image/video files into it[/i].");
+                }
+                else if (node.Children.Count > 0)
+                {
+                    leftAsTheyAre.Add($"{name} has files and sub-folders. Use [i]Create a new folder and move this folder's image/video files into it[/i], then Repair again.");
+                }
+                else
+                {
+                    leftAsTheyAre.Add($"{name} is missing on disk, so no folders can be put above it. Use [i]Find this missing folder...[/i] first.");
+                }
+            }
+            List<string> details = [];
+            string leftList = leftAsTheyAre.Count == 0 ? null : NamedOrCounted(leftAsTheyAre, "folders (listed in Details)", "Folders left as they are");
+
+            if (movesUp.Count == 0 && movesDown.Count == 0)
+            {
+                Dialogs.FolderEditorInformation(ParentDialogWindow, "Nothing to repair",
+                    leftList == null
+                        ? "All folders with files fit your folder levels."
+                        : $"Your folder levels are {levelNames}, and files belong only in {lowestName} folders. These folders don't fit, but can't be repaired automatically:" + leftList,
+                    string.Join("[br 10]", details));
+                return;
+            }
+
+            // The preview
+            List<string> upItems = [.. movesUp.Select(node => $"[i]{node.Path}[/i] → {JoinPath(UpDestination(node.Path, lowestLevel), node.Name)}")];
+            List<string> downItems = [.. movesDown.Select(node => $"[i]{node.Path}[/i] → {DownPreview(node, lowestLevel)}")];
+            string what = $"Move these folders so their files are in {lowestName} folders, as your folder levels are {levelNames}?" +
+                          (upItems.Count > 0 ? "[li]Up into the folder above them:" + NamedOrCounted(upItems, "folders (listed in Details)", "Folders moved up") : string.Empty) +
+                          (downItems.Count > 0 ? "[li]Down into new folders named after their levels:" + NamedOrCounted(downItems, "folders (listed in Details)", "Folders moved down") : string.Empty) +
+                          "[li]Folder data is moved or copied with them, so their files keep showing it. A new name gets _1, _2... if it is already used.";
+            string problem = $"{Dialogs.AlertSign}If you continue:" +
+                             "[li]Any folder data that can't be kept at its level is deleted (Undo puts it back)." +
+                             (leftList == null ? string.Empty : "[li]These folders don't fit, but are left as they are:" + leftList);
+            string solution = "[b]OK[/b] makes all these moves; [i]Undo[/i] then reverses the whole repair. [b]Cancel[/b] changes nothing.";
+            if (false == Dialogs.FolderEditorConfirmDialog(ParentDialogWindow, "Repair the folder structure", what, problem, null, solution,
+                    string.Join("[br 10]", details), null, null, out _))
+            {
+                return;
+            }
+
+            // The moves, as one undo step
+            PathList pathListBefore = MyPathList.DeepClone();
+            int undoStepCount = undoSteps.Count;
+            int movedCount = 0;
+            List<string> notMoved = [];
+            Mouse.OverrideCursor = Cursors.Wait;
+            try
+            {
+                foreach (Node node in movesUp)
+                {
+                    quietMoveRefusal = null;
+                    string destinationPath = UpDestination(node.Path, lowestLevel);
+                    TreeViewItem sourceTvi = TreeViewFindMatchingPath(node.Path);
+                    TreeViewItem destinationTvi = destinationPath == null ? null : TreeViewFindMatchingPath(destinationPath);
+                    if (sourceTvi != null && destinationTvi != null && MoveDraggedItem(sourceTvi, destinationTvi, null, false))
+                    {
+                        movedCount++;
+                    }
+                    else
+                    {
+                        notMoved.Add($"[i]{node.Path}[/i]: {quietMoveRefusal ?? "it couldn't be moved."}");
+                    }
+                }
+                foreach (string path in movesDown.Select(node => node.Path))
+                {
+                    quietMoveRefusal = null;
+                    if (TreeViewFindMatchingPath(path)?.Tag is Node node && CanMoveDownToLowestLevel(node) && MoveDownToLowestLevel(node, false))
+                    {
+                        movedCount++;
+                    }
+                    else
+                    {
+                        notMoved.Add($"[i]{path}[/i]: {quietMoveRefusal ?? "it couldn't be moved."}");
+                    }
+                }
+            }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+            }
+            if (undoSteps.Count > undoStepCount)
+            {
+                // Latest first. If one can't be undone, the steps before it stay undone, and Undo can be tried again from that one
+                List<UndoStep> steps = [];
+                while (undoSteps.Count > undoStepCount)
+                {
+                    steps.Add(undoSteps.Pop());
+                }
+                int undoneCount = 0;
+                AddUndoStep($"repair the folder structure ({(steps.Count == 1 ? "1 folder" : $"{steps.Count} folders")} moved)",
+                    "Every folder the repair moved, and the folder data it changed, will be put back.", pathListBefore, () =>
+                    {
+                        for (; undoneCount < steps.Count; undoneCount++)
+                        {
+                            if (false == steps[undoneCount].Undo().Done)
+                            {
+                                RebuildTreeAndNodes();
+                                return (false, null);
+                            }
+                        }
+                        return (true, null);
+                    });
+            }
+
+            // The summary
+            List<string> summaryDetails = [];
+            details = summaryDetails;
+            string summary = (movedCount == 1 ? "1 folder was moved." : $"{movedCount} folders were moved.") +
+                             (movedCount > 0 ? " [i]Undo[/i] reverses the whole repair." : string.Empty) +
+                             (notMoved.Count > 0 ? "[br 6]These weren't moved:" + NamedOrCounted(notMoved, "folders (listed in Details)", "Folders not moved") : string.Empty) +
+                             (leftList != null ? "[br 6]These don't fit, but were left as they are:" + NamedOrCounted(leftAsTheyAre, "folders (listed in Details)", "Folders left as they are") : string.Empty);
+            Dialogs.FolderEditorInformation(ParentDialogWindow, "Folder structure repaired", summary, string.Join("[br 10]", summaryDetails));
+
+            // Bullets for up to maximumNamed items; for more, a count, with the items listed in Details
+            string NamedOrCounted(List<string> items, string countPhrase, string detailsHeading)
+            {
+                if (items.Count <= maximumNamed)
+                {
+                    return string.Concat(items.Select(item => "[li 2]" + item));
+                }
+                details.Add(DetailsList(detailsHeading, items));
+                return $"[li 2]{items.Count} {countPhrase}";
+            }
+        }
+
+        // Where Move up puts a folder: its ancestor just above the lowest level (the root folder if that is level 1)
+        private static string UpDestination(string path, int lowestLevel)
+        {
+            return lowestLevel == 2 ? string.Empty : AncestorAtLevel(path, lowestLevel - 1);
+        }
+
+        // Where Move down would put a folder, using the level names (the new folders may get _1, _2... if a name is taken)
+        private string DownPreview(Node node, int lowestLevel)
+        {
+            string path = GetParent(node.Path);
+            for (int level = LevelOf(node.Path); level < lowestLevel; level++)
+            {
+                path = JoinPath(path, FolderNameForLevel(level));
+            }
+            return JoinPath(path, node.Name);
+        }
+
+        private string JoinPath(string folderPath, string name)
+        {
+            return string.IsNullOrEmpty(folderPath) ? name : folderPath + charSeparator + name;
         }
         #endregion
 
@@ -2692,6 +2905,7 @@ namespace Timelapse.Controls
             {
                 LevelsStatus.Inlines.Add(new Run("\u2713 All folders fit your folder levels.") { Foreground = Brushes.DarkGreen });
                 ShowFoldersNotFittingButton.Visibility = Visibility.Collapsed;
+                RepairFoldersButton.Visibility = Visibility.Collapsed;
             }
             else
             {
@@ -2700,6 +2914,7 @@ namespace Timelapse.Controls
                     ? "1 folder doesn't fit your folder levels (shown in red)."
                     : $"{foldersNotFitting.Count} folders don't fit your folder levels (shown in red).") { Foreground = Brushes.Crimson });
                 ShowFoldersNotFittingButton.Visibility = Visibility.Visible;
+                RepairFoldersButton.Visibility = Visibility.Visible;
             }
             LevelsStatusPanel.Visibility = Visibility.Visible;
         }
