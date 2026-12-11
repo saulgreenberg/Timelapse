@@ -96,6 +96,9 @@ namespace Timelapse.Dialog
             DialogResult = RelativePathControl.WereEditsMade;
         }
 
+        // Whether every change made in the editor was undone (or none was made). The main window then keeps its Edit | Undo history.
+        public bool AreAllChangesUndone => RelativePathControl.AreAllChangesUndone;
+
         private void SortButton_Click(object sender, RoutedEventArgs e)
         {
             RelativePathControl.RebuildTreeAndNodes(true);

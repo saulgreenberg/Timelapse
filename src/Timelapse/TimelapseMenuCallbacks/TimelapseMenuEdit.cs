@@ -987,8 +987,20 @@ namespace Timelapse
                 ? MarkableCanvas.ThumbnailGridVirtualized.GetViewState()
                 : null;
 
+            // Changes made in the editor would clear the Edit | Undo history (if a step depends on files' folders or names).
+            // That is held back until it closes, so the history is kept if every change was undone in the editor.
             RelativePathEditor relativePathEditor = new(this, DataHandler.FileDatabase);
-            if (true == relativePathEditor.ShowDialog())
+            bool? editorResult;
+            DataHandler.FileDatabase.UndoHistory.BeginDeferringClears();
+            try
+            {
+                editorResult = relativePathEditor.ShowDialog();
+            }
+            finally
+            {
+                DataHandler.FileDatabase.UndoHistory.EndDeferringClears(relativePathEditor.AreAllChangesUndone);
+            }
+            if (true == editorResult)
             {
                 // true is returned if any edits were actually made by the user that led to changes
                 // So reselect/display the files to show those changes, returning to the same file(s)

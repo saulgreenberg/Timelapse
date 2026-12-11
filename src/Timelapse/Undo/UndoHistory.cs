@@ -48,6 +48,12 @@ namespace Timelapse.Undo
         private int totalCells;
         private string lastClearReason;
 
+        // While the Folder editor is open, clearing is held back (see BeginDeferringClears): the reasons of the clears asked for meanwhile
+        private bool isDeferringClears;
+        private string pendingClearReason;
+        private string pendingPathClearReason;
+        private bool wasRecordedWhileDeferring;
+
         // The open groups, by id. While an action's group is open, the steps recorded by that action (see currentGroupId) are collected
         // into its one step. A group that grows too large to keep discards its remaining steps until it is ended.
         // Several can be open at once: an action's group is ended a moment after the action (once its writes are done), and another
@@ -110,6 +116,7 @@ namespace Timelapse.Undo
         // isGroupBeingEnded: the step is an ended group's, so it goes on the stack rather than into a group.
         private bool RecordLocked(UndoStep step, bool isGroupBeingEnded)
         {
+            wasRecordedWhileDeferring |= isDeferringClears;
             {
                 if (!isGroupBeingEnded && currentGroupId.Value != 0 && openGroups.TryGetValue(currentGroupId.Value, out OpenGroup group))
                 {
@@ -344,6 +351,12 @@ namespace Timelapse.Undo
             bool hadSteps;
             lock (historyLock)
             {
+                if (isDeferringClears)
+                {
+                    // Held back until EndDeferringClears (Folder editor)
+                    pendingClearReason = reason;
+                    return;
+                }
                 hadSteps = undoSteps.Count > 0 || redoSteps.Count > 0;
                 ClearLocked(reason);
             }
@@ -364,6 +377,12 @@ namespace Timelapse.Undo
             bool hadSteps;
             lock (historyLock)
             {
+                if (isDeferringClears)
+                {
+                    // Held back until EndDeferringClears (Folder editor)
+                    pendingPathClearReason ??= reason;
+                    return false;
+                }
                 // An open group is an action still being recorded, so it is cleared to be safe
                 if (openGroups.Count == 0 && false == undoSteps.Any(DependsOnFilePaths) && false == redoSteps.Any(DependsOnFilePaths))
                 {
@@ -377,6 +396,54 @@ namespace Timelapse.Undo
                 Changed?.Invoke(this, EventArgs.Empty);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Folder editor: hold back any clearing of the history (Clear, ClearIfAnyStepDependsOnFilePaths) until EndDeferringClears,
+        /// as the editor's own Undo can put everything back the way it was, leaving the history still valid.
+        /// </summary>
+        public void BeginDeferringClears()
+        {
+            lock (historyLock)
+            {
+                isDeferringClears = true;
+                pendingClearReason = null;
+                pendingPathClearReason = null;
+                wasRecordedWhileDeferring = false;
+            }
+        }
+
+        /// <summary>
+        /// End BeginDeferringClears. If everything changed meanwhile was put back as it was (allChangesUndone), the held-back clearing
+        /// is dropped, so the history is kept; otherwise it is applied now. Returns true if the history was cleared.
+        /// </summary>
+        public bool EndDeferringClears(bool allChangesUndone)
+        {
+            string clearReason;
+            string pathClearReason;
+            lock (historyLock)
+            {
+                if (false == isDeferringClears)
+                {
+                    return false;
+                }
+                isDeferringClears = false;
+                clearReason = pendingClearReason;
+                pathClearReason = pendingPathClearReason;
+                pendingClearReason = null;
+                pendingPathClearReason = null;
+                // A step recorded meanwhile means something outside the editor's Undo changed, so the held-back clearing still applies
+                if (allChangesUndone && false == wasRecordedWhileDeferring)
+                {
+                    return false;
+                }
+            }
+            if (clearReason != null)
+            {
+                Clear(clearReason);
+                return true;
+            }
+            return pathClearReason != null && ClearIfAnyStepDependsOnFilePaths(pathClearReason);
         }
 
         // Whether undoing or redoing a step would put back, or rely on, files' folders or names, which folder changes may have made out of date:

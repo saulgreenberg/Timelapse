@@ -1315,39 +1315,57 @@ namespace Timelapse.Controls
             }
             string folderPath = node.Path;
             string fullFolderPath = Path.Combine(this.RootPathToImages, folderPath);
-            if (Directory.EnumerateFileSystemEntries(fullFolderPath).Any())
+            // Only an empty folder can be deleted: say what is in it
+            List<string> entries = Directory.Exists(fullFolderPath) ? [.. Directory.EnumerateFileSystemEntries(fullFolderPath)] : [];
+            if (entries.Count > 0)
             {
+                const int maximumNamed = 5;
+                string contents = string.Concat(entries.Take(maximumNamed).Select(entry =>
+                    Directory.Exists(entry) ? $"[li]📁 {Path.GetFileName(entry)}" : $"[li]{Path.GetFileName(entry)}"));
+                if (entries.Count > maximumNamed)
+                {
+                    contents += $"[li]...and {entries.Count - maximumNamed} more";
+                }
                 Flash(tvi);
-                DisplayFeedback("The folder was not deleted.",
-                    $"Deletions are only allowed for empty folders. This folder has files and/or other folders in it: {Environment.NewLine}   {fullFolderPath}.");
+                DisplayFeedback("The folder was not deleted",
+                    $"Only empty folders can be deleted, but [i]{node.Name}[/i] has these in it on disk:{contents}" +
+                    "[br 6]To delete it, first move or delete these, e.g., in Windows Explorer. Files Timelapse doesn't use (such as a .json file) also count.");
                 return;
             }
 
-            // Its folder data, if no file Timelapse knows about is in or under it (otherwise the data is still used, so it is left as it is)
-            List<(int Level, string Path)> folderData = FileDatabase.CountFilesInOrUnderFolder(folderPath) == 0
-                ? FileDatabase.GetFolderDataInOrUnderFolder(folderPath)
-                : [];
+            // Empty on disk, but Timelapse still has files in it (their files are missing): deleting the folder would leave them with no folder
+            int knownFiles = FileDatabase.CountFilesInOrUnderFolder(folderPath);
+            if (knownFiles > 0)
+            {
+                Flash(tvi);
+                DisplayFeedback("The folder was not deleted",
+                    $"The folder [i]{node.Name}[/i] is empty on disk, but Timelapse still has {knownFiles} file(s) recorded in or under it, whose files are missing." +
+                    "[br 6]Either put the files back (e.g., Edit | Try to find missing folders), or delete their records in the main window (Edit | Delete, choosing to delete the data too).");
+                return;
+            }
+
+            // Its folder data (no file Timelapse knows about is in or under it, checked above, so no file uses that data)
+            List<(int Level, string Path)> folderData = FileDatabase.GetFolderDataInOrUnderFolder(folderPath);
             var savedFolderData = FileDatabase.CopyFolderDataRowsInOrUnderFolders([folderPath]);
-            bool deleteFolderData = false;
-            if (folderData.Count > 0)
+            // Its data goes with it (kept, no folder would show it, and it couldn't be reached or removed). Undo puts both back.
+            bool deleteFolderData = folderData.Count > 0;
+            if (deleteFolderData)
             {
                 const int maximumNamed = 3;
                 string dataList = folderData.Count <= maximumNamed
                     ? string.Concat(folderData.Select(data => "[li 2]" + FolderDataItem(data, true)))
                     : $"[li 2]{folderData.Count} folders' data (listed in Details)";
-                string details = folderData.Count <= maximumNamed ? null : DetailsList("Folder data with no folder once it's deleted", FolderDataDescriptions(folderData));
+                string details = folderData.Count <= maximumNamed ? null : DetailsList("Folder data deleted with the folder", FolderDataDescriptions(folderData));
                 if (false == Dialogs.FolderEditorConfirmDialog(ParentDialogWindow, $"Deleting {node.Name}",
                         $"Delete the empty folder [i]{node.Name}[/i]?" +
-                        "[li]No folder or file will use its folder data once it's deleted:" + dataList,
+                        $"[li]{Dialogs.AlertSign}Its folder data will be deleted too:" + dataList,
                         null, null,
-                        "[li][b]Delete folder, keep data[/b] if you will create a folder of that name again, which would take on the data." +
-                        $"[li]{Dialogs.AlertSign}[b]Delete folder and data[/b] if the folder is no longer used (Undo puts both back)." +
+                        "[li][b]OK[/b] deletes the folder and its folder data. [i]Undo[/i] puts both back." +
                         "[li][b]Cancel[/b] keeps the folder.",
-                        details, "Delete folder, keep data", "Delete folder and data", out bool keepChosen))
+                        details, null, null, out _))
                 {
                     return;
                 }
-                deleteFolderData = false == keepChosen;
             }
 
             // Delete the data first, so that if the folder then can't be deleted, the data can be put back
@@ -1772,14 +1790,9 @@ namespace Timelapse.Controls
                 string newFolderPath = Path.Combine(this.RootPathToImages, node.Path);
                 if (LogicalTreeHelper.FindLogicalNode(cm, "DeleteMenuItem") is MenuItem deleteMenuItem)
                 {
-                    // If the folder doesn't exist, or if the folder isn't empty (or flagged as containing photos), disable the Delete MenuItem
-                    if (node.FolderExists == false || node.ContainsImages || false == Directory.Exists(newFolderPath))
-                    {
-                        deleteMenuItem.IsEnabled = false;
-                        return;
-                    }
-                    // Check to ensure that the folder is totally empty, including subfolders and any files
-                    deleteMenuItem.IsEnabled = !Directory.EnumerateFileSystemEntries(newFolderPath).Any();
+                    // Enabled for any folder on disk. If it can't be deleted (it isn't empty, or Timelapse still has files in it),
+                    // DeleteFolder says why, rather than the item just being disabled
+                    deleteMenuItem.IsEnabled = node.FolderExists && Directory.Exists(newFolderPath);
                 }
             }
         }
@@ -1953,8 +1966,14 @@ namespace Timelapse.Controls
             UndoStateChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        // Whether every change made in the editor was undone (or none was made), so the data, folders and files are as they were when it opened.
+        // Not if steps were cleared, which happens only when a change failed part way and couldn't put everything back.
+        public bool AreAllChangesUndone => undoSteps.Count == 0 && false == wereUndoStepsCleared;
+        private bool wereUndoStepsCleared;
+
         private void ClearUndoSteps()
         {
+            wereUndoStepsCleared = true;
             if (undoSteps.Count > 0)
             {
                 undoSteps.Clear();
