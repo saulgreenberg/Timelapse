@@ -53,7 +53,7 @@ namespace Timelapse
         public SplashWindow()
         {
             InitializeComponent();
-            PositionAtTimelapseWindowTopLeft();
+            PositionAtTimelapseWindowCenter();
 
             dotsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
             dotsTimer.Tick += (_, _) =>
@@ -65,12 +65,12 @@ namespace Timelapse
             Closed += (_, _) => dotsTimer.Stop();
         }
 
-        // Place the splash so its top left corner is where the Timelapse window's will be.
+        // Place the splash at the center of where the Timelapse window will be.
         // This mirrors how the Timelapse window restores its last-used position (see AvalonLayout_TryLoad):
-        // the saved position fitted into a single screen, or that screen's top left if it was maximized.
+        // the saved position fitted into a single screen, or that screen's working area if it was maximized.
         // The splash is then nudged, if needed, so all of it is on that screen (e.g., when a small Timelapse window is near the screen's bottom right).
         // If there is no saved position (e.g., Timelapse's first run), or anything goes wrong, the splash is centered on the primary screen.
-        private void PositionAtTimelapseWindowTopLeft()
+        private void PositionAtTimelapseWindowCenter()
         {
             try
             {
@@ -94,18 +94,20 @@ namespace Timelapse
                 DpiScale dpi = VisualTreeHelper.GetDpi(this);
                 Matrix transformFromDevice = new(1.0 / dpi.DpiScaleX, 0, 0, 1.0 / dpi.DpiScaleY, 0, 0);
                 windowRect = TimelapseAvalonExtensions.FitRectIntoASingleScreen(windowRect, transformFromDevice);
-                Point topLeft = windowRect.TopLeft;
 
                 if (isMaximized)
                 {
                     // A maximized window fills the working area of the screen it was restored to
                     Matrix transformToDevice = transformFromDevice;
                     transformToDevice.Invert();
-                    Point deviceTopLeft = transformToDevice.Transform(topLeft);
+                    Point deviceTopLeft = transformToDevice.Transform(windowRect.TopLeft);
                     System.Drawing.Rectangle workingArea = System.Windows.Forms.Screen.FromPoint(new((int)deviceTopLeft.X, (int)deviceTopLeft.Y)).WorkingArea;
-                    topLeft = transformFromDevice.Transform(new Point(workingArea.Left, workingArea.Top));
+                    windowRect = new(transformFromDevice.Transform(new Point(workingArea.Left, workingArea.Top)),
+                                     transformFromDevice.Transform(new Point(workingArea.Right, workingArea.Bottom)));
                 }
 
+                // The splash's top left, so its center is the window's
+                Point topLeft = new(windowRect.Left + (windowRect.Width - Width) / 2, windowRect.Top + (windowRect.Height - Height) / 2);
                 if (double.IsNaN(topLeft.X) || double.IsNaN(topLeft.Y))
                 {
                     CenterOnPrimaryScreen();
