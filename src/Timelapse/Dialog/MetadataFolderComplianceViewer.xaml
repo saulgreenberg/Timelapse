@@ -23,7 +23,12 @@
               DialogTitle="Your image set's folders match the expected folder structure"
               What="Your template defines an expected folder structure for your image set, including where images should be located.
                [br]Your actual folder hierarchy and locations of your images currently correspond to that folder structure."
-              Hint = "[li]You can name your sub-folders whatever you want, as long their contents reflect the expected folder structure.
+              Hint = "Folder icons show:
+                      [li][img:/Icons/FolderPhotos.png] a folder with image or video files that Timelapse knows about,
+                      [li][img:/Icons/FolderEmpty.png] a folder without them,
+                      [li][img:/Icons/FolderPhotos_Missing.png] a folder missing from disk.
+                        [br] Other things to know:
+                      [li]You can name your sub-folders whatever you want, as long their contents reflect the expected folder structure.
                       [li]Only folder paths that contain images somewhere within them are considered in this comparison."
             />
 
@@ -38,7 +43,12 @@
                       [li]your folder structure does not match the expected folder structure, and/or
                       [li]some of your images/videos are not located in the "
                 Solution="Review the expected structure vs. which folders diverge, as listed below." 
-                Hint = "[li]You can name your sub-folders whatever you want, as long their contents reflect the expected folder structure.
+                Hint = "Folder icons show:
+                        [li][img:/Icons/FolderPhotos.png] a folder with image or video files that Timelapse knows about,
+                        [li][img:/Icons/FolderEmpty.png] a folder without them,
+                        [li][img:/Icons/FolderPhotos_Missing.png] a folder missing from disk.
+                          [br] Other things to know:
+                        [li]You can name your sub-folders whatever you want, as long their contents reflect the expected folder structure.
                         [li]Only folder paths that contain images somewhere within them are considered in this comparison."
             />
 

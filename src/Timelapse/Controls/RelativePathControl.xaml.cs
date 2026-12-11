@@ -881,7 +881,7 @@ namespace Timelapse.Controls
 
             // The confirmation dialog (steps 2 and 3), kept short and concrete:
             // - What asks about the move, shows the new location, and adds neutral notes (and the keep/discard question, if any)
-            // - Problem ("If you continue:") lists anything that could cause problems, each with an alert sign. It's shown before the Reason and Solution
+            // - Problem ("If you continue:") lists anything that could cause problems, with one alert sign before "If you continue:". It's shown before the Reason and Solution
             // - Reason says what the folder levels are, when the move doesn't fit them
             // - Solution explains the buttons
             // Folders and folder data are named when there are at most maximumNamed of them; otherwise a count is given and Details lists them
@@ -950,7 +950,7 @@ namespace Timelapse.Controls
                 }
                 if (levelIssues.Count > 0)
                 {
-                    problems.Add($"[li]{alert}It won't fit your folder levels:" +
+                    problems.Add($"[li]It won't fit your folder levels:" +
                                  SubList(levelIssues, levelIssueFolders, "folders won't fit them", "Folders that won't fit your folder levels", 2, details));
                     // Starts with the problem bullet's words, so it's clearly the reason for that problem
                     reason = $"It won't fit because your folder levels are {string.Join(" › ", Enumerable.Range(1, lowestLevel).Select(LevelName))}, " +
@@ -961,7 +961,7 @@ namespace Timelapse.Controls
             // Problems: the moved folders' data, deleted as they change level
             if (movedDataDeleted)
             {
-                problems.Add($"[li]{alert}This folder data will be deleted (Undo puts it back):" +
+                problems.Add($"[li]This folder data will be deleted (Undo puts it back):" +
                              SubList([.. movedData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(movedData),
                                  "folders' data", "Folder data that will be deleted", 2, details));
             }
@@ -976,7 +976,7 @@ namespace Timelapse.Controls
             List<(int Level, string Path)> askLeftoverData = [.. leftoverData.Except(replacedLeftoverData)];
             if (replacedLeftoverData.Count > 0)
             {
-                problems.Add($"[li]{alert}Old folder data left there from earlier folders with the same names will be replaced:" +
+                problems.Add($"[li]Old folder data left there from earlier folders with the same names will be replaced:" +
                              SubList([.. replacedLeftoverData.Select(data => FolderDataItem(data, true))], FolderDataDescriptions(replacedLeftoverData),
                                  "folders' old data", "Old folder data that will be replaced", 2, details));
             }
@@ -1046,7 +1046,7 @@ namespace Timelapse.Controls
                 // No [br] before the bullets: [li] starts its own line, and a [br] before it would add a blank line
                 string what = $"Move [i]{sourceName}[/i]{withContents} into {destinationShortName}?" +
                               $"[li]New location: {newPath}" + string.Join(string.Empty, notes);
-                string problem = problems.Count > 0 ? "If you continue:" + string.Join(string.Empty, problems) : null;
+                string problem = problems.Count > 0 ? $"{alert}If you continue:" + string.Join(string.Empty, problems) : null;
                 string solution = problems.Count > 0
                     ? "[b]OK[/b] moves it anyway; [b]Cancel[/b] leaves it where it is."
                     : "[b]OK[/b] moves it; [b]Cancel[/b] leaves it where it is.";

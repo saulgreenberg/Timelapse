@@ -63,9 +63,15 @@ namespace Timelapse.Dialog
                 // Complete the Reason ("...not located in the "), here as it must be done before the message is built
                 int lowestLevel = MetadataInfo.RowCount;
                 this.MessageDivergence.Reason += $"{MetadataUI.CreateTemporaryAliasIfNeeded(lowestLevel, MetadataInfo[lowestLevel - 1].Alias)} folder level.";
-                const string redBarHint = "[li]A red bar on the left of a folder's icon means that folder has folder data associated with it.";
-                this.MessageNoDivergence.Hint += redBarHint;
-                this.MessageDivergence.Hint += redBarHint;
+                // Add the red-bar icon to the Hint's list of what the folder icons show
+                const string iconListEnd = "a folder missing from disk.";
+                const string redBarItem = "[li][img:/Icons/FolderPhotos_Data.png] a folder with folder data (the red bar on the left of its icon).";
+                foreach (TimelapseWpf.Toolkit.FormattedMessageContent message in new[] { this.MessageNoDivergence, this.MessageDivergence })
+                {
+                    message.Hint = message.Hint.Contains(iconListEnd)
+                        ? message.Hint.Replace(iconListEnd, iconListEnd + redBarItem)
+                        : message.Hint + redBarItem;
+                }
             }
             this.MessageNoDivergence.BuildContentFromProperties();
             this.MessageDivergence.BuildContentFromProperties();

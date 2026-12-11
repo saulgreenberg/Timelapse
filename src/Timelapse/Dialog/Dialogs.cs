@@ -3416,8 +3416,8 @@ namespace Timelapse.Dialog
                 DialogTitle = $"Creating a new folder in {parentFolderName}",
                 Icon = DialogIconType.Warning,
                 What = $"Create a new folder in [i]{parentFolderName}[/i]?",
-                Problem = "If you continue:" +
-                          $"[li]{AlertSign}It won't fit your folder levels: the new folder would be below the {lowestLevelName} level." +
+                Problem = $"{AlertSign}If you continue:" +
+                          $"[li]It won't fit your folder levels: the new folder would be below the {lowestLevelName} level." +
                           "[li]It can't have folder data of its own.",
                 Reason = $"It won't fit because your folder levels are {levelNames}, and files belong only in {lowestLevelName} folders.",
                 Solution = "[b]OK[/b] creates the folder anyway; [b]Cancel[/b] doesn't create it.",
@@ -3438,8 +3438,8 @@ namespace Timelapse.Dialog
                 DialogTitle = $"Moving {sourceFolderName}'s files into a new folder",
                 Icon = DialogIconType.Warning,
                 What = $"Create a new folder in [i]{sourceFolderName}[/i], and move its {files} into it?",
-                Problem = "If you continue:" +
-                          $"[li]{AlertSign}It won't fit your folder levels: the new folder, with the files, would be below the {lowestLevelName} level." +
+                Problem = $"{AlertSign}If you continue:" +
+                          $"[li]It won't fit your folder levels: the new folder, with the files, would be below the {lowestLevelName} level." +
                           "[li]The files keep showing the folder data they show now. The new folder can't have folder data of its own.",
                 Reason = $"It won't fit because your folder levels are {levelNames}, and files belong only in {lowestLevelName} folders.",
                 Solution = "[b]OK[/b] creates the folder and moves the files anyway; [b]Cancel[/b] leaves things as they are.",
