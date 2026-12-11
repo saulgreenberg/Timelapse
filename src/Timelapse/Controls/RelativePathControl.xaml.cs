@@ -845,18 +845,19 @@ namespace Timelapse.Controls
         //    (Parent folders the move leaves without files are just noted: their data is kept)
         // 4. Re-check the disk, release the main window's files, move the folder, then update the database in one transaction
         //    (moving the folder back if that fails)
-        private void MoveDraggedItem(TreeViewItem sourceItem, TreeViewItem targetItem)
+        // extraNote: an extra bullet for the confirmation (e.g., about new folders made for the move), or null. Returns whether the folder was moved
+        private bool MoveDraggedItem(TreeViewItem sourceItem, TreeViewItem targetItem, string extraNote = null)
         {
             if (sourceItem?.Tag is not Node sourceNode || targetItem?.Tag is not Node targetNode)
             {
-                return;
+                return false;
             }
             string refusal = GetMoveRefusal(sourceNode, targetNode, true);
             if (refusal != null)
             {
                 Flash(sourceItem);
                 DisplayFeedback("The folder was not moved", refusal);
-                return;
+                return false;
             }
 
             string sourcePath = sourceNode.Path;
@@ -897,6 +898,10 @@ namespace Timelapse.Controls
             int movedFileCount = FileDatabase.CountFilesInOrUnderFolder(sourcePath);
 
             // Neutral notes
+            if (extraNote != null)
+            {
+                notes.Add(extraNote);
+            }
             if (false == sourceExists)
             {
                 notes.Add($"[li][i]{sourceName}[/i] is missing on disk, so only Timelapse's records will change" +
@@ -1081,7 +1086,7 @@ namespace Timelapse.Controls
                 if (false == Dialogs.FolderEditorConfirmDialog(ParentDialogWindow, title, what, problem, reason, solution,
                         string.Join("[br 10]", details), keepLabel, deleteLabel, out bool keepChosen))
                 {
-                    return;
+                    return false;
                 }
                 if (question != null)
                 {
@@ -1110,7 +1115,7 @@ namespace Timelapse.Controls
                 DisplayFeedback("The folder was not moved",
                     "The folders on disk changed while the move was being confirmed (e.g., in Windows Explorer or by OneDrive), so nothing was moved. " +
                     "Close and reopen the folder editor to see the folders as they are now, then try again.");
-                return;
+                return false;
             }
 
             // 2. Release the main window's files in the folder, and 3. move the folder on disk (unless it's missing)
@@ -1122,7 +1127,7 @@ namespace Timelapse.Controls
                 if (moveResult != MoveFolderResultEnum.Success)
                 {
                     Dialogs.RenameRelativePathError(ParentDialogWindow, moveResult, sourcePath, newPath, true);
-                    return;
+                    return false;
                 }
             }
 
@@ -1147,10 +1152,10 @@ namespace Timelapse.Controls
                         $"Timelapse couldn't update its data file for the move, and then couldn't put the folder back. It is now at [i]{newPath}[/i], " +
                         $"but Timelapse still expects it at [i]{sourcePath}[/i], so it will show as missing.[br 6]" +
                         $"Close the folder editor, move the folder back in Windows Explorer, then try again. Or use [i]Find this missing folder...[/i] on it.");
-                    return;
+                    return false;
                 }
                 Dialogs.RenameRelativePathError(ParentDialogWindow, MoveFolderResultEnum.FailAsDatabaseCouldNotBeUpdated, sourcePath, newPath, true);
-                return;
+                return false;
             }
             WereEditsMade = true;
 
@@ -1165,6 +1170,7 @@ namespace Timelapse.Controls
             AddUndoStep($"move {sourceName} into {(string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name)}",
                 folderDataChanged ? "The folder data the move changed will be put back as it was." : null, pathListBefore,
                 () => UndoMoveFolder(sourcePath, newPath, sourceExists, savedFolderData, movedToParents));
+            return true;
         }
 
         // Why a folder can't be moved into a destination folder, or null if it can.
@@ -1220,7 +1226,6 @@ namespace Timelapse.Controls
                    || MyPathList.Items.Any(item => FileDatabase.IsSameOrUnderFolder(item.Path, path));
         }
 
-        // A folder's level: level 1 is the root folder, so it's one more than the number of parts in its relative path
         // When a moved folder changes level, the folder data that can keep its meaning, so its files keep showing the same data at each level:
         // - Moving down: each moved folder data row goes to the folder now at its level above it (e.g., Root\A's Station data goes to NewStation when
         //   A is moved into NewStation), if that folder is outside the moved folder, has no data at that level, and has no files of its own.
@@ -1292,6 +1297,7 @@ namespace Timelapse.Controls
                 .Any(data => data.Level == level && string.Equals(data.Path, path, StringComparison.OrdinalIgnoreCase));
         }
 
+        // A folder's level: level 1 is the root folder, so it's one more than the number of parts in its relative path
         private static int LevelOf(string path)
         {
             return string.IsNullOrEmpty(path) ? 1 : path.Split('\\').Length + 1;
@@ -1856,6 +1862,26 @@ namespace Timelapse.Controls
             contextMenu.Items.Add(new Separator());
             contextMenu.Items.Add(menuItemMoveImagesToNewFolder);
 
+            // Put a folder that doesn't fit the folder levels at the lowest level. Shown only where it applies (set when the menu opens)
+            MenuItem menuItemMoveUpToLevel = new()
+            {
+                Name = "MoveUpToLevelMenuItem",
+                Tag = tvi,
+                Visibility = Visibility.Collapsed,
+                ToolTip = "Move this folder, with its sub-folders, into the folder above it at the level just above the lowest level, so it's at the lowest level"
+            };
+            menuItemMoveUpToLevel.Click += MenuItemMoveUpToLevel_Click;
+            contextMenu.Items.Add(menuItemMoveUpToLevel);
+            MenuItem menuItemMoveDownToLevel = new()
+            {
+                Name = "MoveDownToLevelMenuItem",
+                Tag = tvi,
+                Visibility = Visibility.Collapsed,
+                ToolTip = "Create new folders named after the levels, and move this folder into them, so it's at the lowest level"
+            };
+            menuItemMoveDownToLevel.Click += MenuItemMoveDownToLevel_Click;
+            contextMenu.Items.Add(menuItemMoveDownToLevel);
+
             tvi.ContextMenuOpening += ContextMenu_ContextMenuOpening;
             return contextMenu;
         }
@@ -1884,6 +1910,19 @@ namespace Timelapse.Controls
                     // Enabled for any folder on disk. If it can't be deleted (it isn't empty, or Timelapse still has files in it),
                     // DeleteFolder says why, rather than the item just being disabled
                     deleteMenuItem.IsEnabled = node.FolderExists && Directory.Exists(newFolderPath);
+                }
+
+                // Move up/down to the lowest level: shown only for folders that don't fit the folder levels in a way the command can fix
+                int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+                if (LogicalTreeHelper.FindLogicalNode(cm, "MoveUpToLevelMenuItem") is MenuItem moveUpMenuItem)
+                {
+                    moveUpMenuItem.Header = $"Move up to the {LevelName(lowestLevel)} level...";
+                    moveUpMenuItem.Visibility = CanMoveUpToLowestLevel(node) ? Visibility.Visible : Visibility.Collapsed;
+                }
+                if (LogicalTreeHelper.FindLogicalNode(cm, "MoveDownToLevelMenuItem") is MenuItem moveDownMenuItem)
+                {
+                    moveDownMenuItem.Header = $"Move down to the {LevelName(lowestLevel)} level...";
+                    moveDownMenuItem.Visibility = CanMoveDownToLowestLevel(node) ? Visibility.Visible : Visibility.Collapsed;
                 }
             }
         }
@@ -1947,6 +1986,160 @@ namespace Timelapse.Controls
                     // Recorded before the new folder's name is edited, which (if changed) is a rename step of its own
                     string newFolderPath = newFolderNode.Path;
                     AddUndoStep($"create the folder {newFolderNode.Name}", null, pathListBefore, () => UndoCreateFolder(newFolderPath));
+                }
+            }
+        }
+
+        // Move up to the lowest level: for a folder below the lowest level, when there is a level above the lowest one to move it into
+        // (with only one level, every sub-folder is below it, and there is nowhere to move it).
+        private bool CanMoveUpToLowestLevel(Node node)
+        {
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            return lowestLevel >= 2 && LevelOf(node.Path) > lowestLevel;
+        }
+
+        // Move down to the lowest level: for a folder on disk above the lowest level (not the root), with files of its own and no sub-folders.
+        // (One with sub-folders would take them below the lowest level; an empty one fits, e.g., a Station without Deployments yet)
+        private bool CanMoveDownToLowestLevel(Node node)
+        {
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            return lowestLevel >= 2 && false == string.IsNullOrEmpty(node.Path) && LevelOf(node.Path) < lowestLevel
+                   && node.ContainsImages && node.Children.Count == 0 && node.FolderExists;
+        }
+
+        // Move a folder below the lowest level up to it: into its ancestor at the level just above the lowest one, as if dragged there
+        // (same confirmation, and the same folder data rules: it gets a copy of its old ancestor's data at its new level, see PlanFolderDataTransfers)
+        private void MenuItemMoveUpToLevel_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node || false == CanMoveUpToLowestLevel(node))
+            {
+                return;
+            }
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            string destinationPath = lowestLevel == 2 ? string.Empty : AncestorAtLevel(node.Path, lowestLevel - 1);
+            TreeViewItem destinationTvi = destinationPath == null ? null : TreeViewFindMatchingPath(destinationPath);
+            if (destinationTvi == null)
+            {
+                Flash(tvi);
+                return;
+            }
+            MoveDraggedItem(tvi, destinationTvi);
+        }
+
+        // Move a folder above the lowest level down to it, by putting new folders above it named after the levels they are at
+        // (e.g., with levels Root › Station › Deployment, Root\A becomes Root\Station\A; if that name is taken, Station_1...).
+        // The new folders are created first, then the folder is moved into the deepest one as if dragged there (same confirmation, and the
+        // same folder data rules: its data goes to the new folder at its old level). If the move is cancelled or fails, the new folders are removed.
+        // Undo reverses the move and the new folders as one step.
+        private void MenuItemMoveDownToLevel_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node || false == CanMoveDownToLowestLevel(node))
+            {
+                return;
+            }
+            int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+            int level = LevelOf(node.Path);
+            string parentPath = GetParent(node.Path);
+            if (false == Directory.Exists(Path.Combine(RootPathToImages, parentPath)) || false == Directory.Exists(Path.Combine(RootPathToImages, node.Path)))
+            {
+                Flash(tvi);
+                DisplayFeedback("The folder was not moved", $"[i]{node.Path}[/i] or the folder it is in is missing on disk.");
+                return;
+            }
+
+            // The new folders' paths, one per level from the folder's level to the one above the lowest. A name is taken if a folder or file has it,
+            // or if Timelapse still has folder data for a folder of that name (which the new folder would otherwise pick up)
+            List<string> newFolderPaths = [];
+            string folderPath = parentPath;
+            for (int newLevel = level; newLevel < lowestLevel; newLevel++)
+            {
+                string baseName = FolderNameForLevel(newLevel);
+                string name = baseName;
+                for (int suffix = 1; IsNameTakenInFolder(folderPath, name)
+                                     || FileDatabase.GetFolderDataInOrUnderFolder(string.IsNullOrEmpty(folderPath) ? name : folderPath + charSeparator + name).Count > 0; suffix++)
+                {
+                    name = $"{baseName}_{suffix}";
+                }
+                folderPath = string.IsNullOrEmpty(folderPath) ? name : folderPath + charSeparator + name;
+                newFolderPaths.Add(folderPath);
+            }
+
+            // Create the new folders on disk, and show them in the tree just before the folder
+            PathList pathListBefore = MyPathList.DeepClone();
+            List<string> createdFolderPaths = [];
+            foreach (string newFolderPath in newFolderPaths)
+            {
+                CreateSubfolderResultEnum result = DoCreateNewFolder(GetParent(newFolderPath), Path.GetFileName(newFolderPath));
+                if (result != CreateSubfolderResultEnum.Success)
+                {
+                    RemoveEmptyCreatedFolders(createdFolderPaths);
+                    Dialogs.RenameRelativePathError(ParentDialogWindow, result, GetParent(newFolderPath), Path.GetFileName(newFolderPath));
+                    return;
+                }
+                createdFolderPaths.Add(newFolderPath);
+            }
+            int index = MyPathList.Items.FindIndex(item => string.Equals(item.Path, node.Path, StringComparison.OrdinalIgnoreCase));
+            MyPathList.Items.InsertRange(index < 0 ? MyPathList.Items.Count : index, newFolderPaths.Select(path => new PathItem(path, false)));
+            RebuildTreeAndNodes();
+
+            // Move the folder into the deepest new folder, saying in the confirmation that the new folders were made for this
+            string newFoldersNote = newFolderPaths.Count == 1
+                ? $"[li][i]{Path.GetFileName(newFolderPaths[0])}[/i] is a new {LevelName(level)} folder made for this ([b]Cancel[/b] removes it)."
+                : $"[li]The new folders {string.Join(" › ", newFolderPaths.Select(path => $"[i]{Path.GetFileName(path)}[/i]"))} were made for this ([b]Cancel[/b] removes them).";
+            TreeViewItem sourceTvi = TreeViewFindMatchingPath(node.Path);
+            TreeViewItem destinationTvi = TreeViewFindMatchingPath(newFolderPaths[^1]);
+            int undoStepCount = undoSteps.Count;
+            if (sourceTvi == null || destinationTvi == null || false == MoveDraggedItem(sourceTvi, destinationTvi, newFoldersNote))
+            {
+                RemoveEmptyCreatedFolders(createdFolderPaths);
+                RebuildTreeAndNodes();
+                return;
+            }
+
+            // Make the move and the new folders one undo step: undo the move, then remove the new folders
+            if (undoSteps.Count == undoStepCount + 1)
+            {
+                UndoStep moveStep = undoSteps.Pop();
+                AddUndoStep($"move {node.Name} down to the {LevelName(lowestLevel)} level", moveStep.Note, pathListBefore, () =>
+                {
+                    (bool done, string flashPath) = moveStep.Undo();
+                    if (done)
+                    {
+                        RemoveEmptyCreatedFolders(createdFolderPaths);
+                    }
+                    return (done, flashPath);
+                });
+            }
+        }
+
+        // A folder name for a level: its name, with any characters a folder name can't have replaced by _
+        private string FolderNameForLevel(int level)
+        {
+            string name = new([.. LevelName(level).Select(c => invalidChars.Contains(c) ? '_' : c)]);
+            name = name.Trim().TrimEnd('.');
+            return string.IsNullOrEmpty(name) ? $"Level{level}" : name;
+        }
+
+        // Remove folders the editor just made (deepest first), from disk and the folder list, if they are still empty
+        private void RemoveEmptyCreatedFolders(List<string> folderPaths)
+        {
+            foreach (string folderPath in Enumerable.Reverse(folderPaths))
+            {
+                string fullPath = Path.Combine(RootPathToImages, folderPath);
+                try
+                {
+                    if (Directory.Exists(fullPath) && false == Directory.EnumerateFileSystemEntries(fullPath).Any() && FileDatabase.CountFilesInOrUnderFolder(folderPath) == 0)
+                    {
+                        Directory.Delete(fullPath);
+                    }
+                }
+                catch (Exception e)
+                {
+                    TracePrint.CatchException(e.Message);
+                }
+                if (false == Directory.Exists(fullPath))
+                {
+                    MyPathList.Items.RemoveAll(item => string.Equals(item.Path, folderPath, StringComparison.OrdinalIgnoreCase));
                 }
             }
         }
