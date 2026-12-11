@@ -170,9 +170,9 @@ namespace Timelapse.Dialog
         private DataGridRow GetDataGridRow(int rowIndex)
         {
             DataGridRow dataGridRow = (DataGridRow)DataGrid.ItemContainerGenerator.ContainerFromIndex(rowIndex);
-            if (dataGridRow == null && rowIndex < DataGrid.Items.Count)
+            if (dataGridRow == null && rowIndex < DataGrid.Items.Count && DataGrid.Items[rowIndex] is { } item)
             {
-                DataGrid.ScrollIntoView(DataGrid.Items[rowIndex]);
+                DataGrid.ScrollIntoView(item);
                 DataGrid.UpdateLayout();
                 dataGridRow = (DataGridRow)DataGrid.ItemContainerGenerator.ContainerFromIndex(rowIndex);
             }
