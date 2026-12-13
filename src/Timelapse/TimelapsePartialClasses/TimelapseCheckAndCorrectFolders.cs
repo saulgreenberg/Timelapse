@@ -130,10 +130,12 @@ namespace Timelapse
         }
 
         // After files were relocated from the folder oldPathPart to newPathPart (their paths' parts for this level), make their folder data at
-        // this level follow them, without giving any folder two sets of data or taking data from files that weren't relocated:
+        // this level follow them, without giving any folder two sets of data or taking data from files that weren't relocated.
+        // Folder data is never copied: each set belongs to one folder.
         // - if the new folder already has its own data, keep it: the files now get that data, as they are in that folder now
-        // - otherwise, if the old folder has data: move it, or copy it if other files are still in the old folder (e.g., only some of
-        //   its sub-folders were relocated), so they keep it
+        // - otherwise, if the old folder has data and no files are left in it: move it to the new folder
+        // - if other files are still in the old folder (e.g., only some of its sub-folders were relocated), it keeps its data, and the new
+        //   folder has none at this level (its files show it as blank, to be filled in)
         private static void UpdateFolderDataForRelocatedFolder(FileDatabase fileDatabase, int level, string oldPathPart, string newPathPart)
         {
             if (string.Equals(oldPathPart, newPathPart, StringComparison.Ordinal)
@@ -150,12 +152,9 @@ namespace Timelapse
             }
             if (false == isCapitalizationOnly && fileDatabase.CountFilesInOrUnderFolder(oldPathPart) > 0)
             {
-                fileDatabase.MetadataCopyFolderData(level, oldPathPart, newPathPart);
+                return;
             }
-            else
-            {
-                fileDatabase.MetadataUpdateFolderDataPath(level, oldPathPart, newPathPart);
-            }
+            fileDatabase.MetadataUpdateFolderDataPath(level, oldPathPart, newPathPart);
             fileDatabase.MetadataTableLoadRowsFromDatabase(level);
         }
 

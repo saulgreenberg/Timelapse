@@ -8,6 +8,7 @@ using Timelapse.Database;
 using Timelapse.DataStructures;
 using Timelapse.DebuggingSupport;
 using Timelapse.Util;
+using TimelapseWpf.Toolkit;
 
 namespace Timelapse.Dialog
 {
@@ -32,16 +33,40 @@ namespace Timelapse.Dialog
         private const string UndoLine = "[li] Use [i]Undo[/i]";
         private const string RepairLine = "[li] click [i]Preview and repair...[/i] to see and then fix folders that don't fit your folder levels.";
 
+        // The title as written in the XAML, and what is appended to it while folders diverge from the folder levels
+        private string baseDialogTitle;
+        private const string DivergeTitleSuffix = " - folders diverge from the expected folder structure";
+
+        // CanRepair is true exactly when some folders don't fit the folder levels. Then the message shows the warning icon,
+        // says so in its title, and explains the problem (a concise merge of the Problem and Reason in Edit | Analyze folder structure)
         private void RelativePathControl_CanRepairChanged(object sender, EventArgs e)
         {
             baseSolution ??= this.Message.Solution;
+            baseDialogTitle ??= this.Message.DialogTitle;
+            bool diverges = RelativePathControl.CanRepair;
             int undoIndex = baseSolution.IndexOf(UndoLine, StringComparison.Ordinal);
-            this.Message.Solution = false == RelativePathControl.CanRepair
+            this.Message.Solution = false == diverges
                 ? baseSolution
                 : undoIndex >= 0
                     ? baseSolution.Insert(undoIndex, RepairLine + " ")
                     : baseSolution + RepairLine;
+            this.Message.Icon = diverges ? DialogIconType.Warning : DialogIconType.Information;
+            this.Message.DialogTitle = diverges ? baseDialogTitle + DivergeTitleSuffix : baseDialogTitle;
+            this.Message.Problem = diverges ? DivergenceProblem() : string.Empty;
             this.Message.BuildContentFromProperties();
+        }
+
+        private string DivergenceProblem()
+        {
+            string lowestLevelName = "lowest-level";
+            if (FileDatabase?.MetadataInfo is { RowCount: > 0 } metadataInfo)
+            {
+                int lowestLevel = metadataInfo.RowCount;
+                lowestLevelName = MetadataUI.CreateTemporaryAliasIfNeeded(lowestLevel, metadataInfo.FirstOrDefault(row => row.Level == lowestLevel)?.Alias);
+            }
+            return "Some folders (shown in red) diverge from the expected folder structure defined in your template: " +
+                   $"they don't sit at the right folder levels, and/or they hold images or videos outside {lowestLevelName} folders." +
+                   "[br]Divergence, while allowed, can result in inconsistent folder-level data.";
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)

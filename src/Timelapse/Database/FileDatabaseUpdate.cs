@@ -755,7 +755,7 @@ namespace Timelapse.Database
                     }
                 }
             }
-            // Folder data that keeps its meaning as the folder changes level: moved to a new parent, or copied from an old ancestor.
+            // Folder data that keeps its meaning as the folder changes level is moved to a new parent (never copied).
             // Done before the moved folders' remaining data is deleted below
             foreach (FolderDataTransfer transfer in folderDataTransfers ?? [])
             {
@@ -764,21 +764,8 @@ namespace Timelapse.Database
                 {
                     continue;
                 }
-                if (transfer.IsCopy)
-                {
-                    if (MetadataTablesByLevel != null && MetadataTablesByLevel.TryGetValue(transfer.Level, out DataTableBackedList<MetadataRow> rows) && rows != null)
-                    {
-                        List<string> dataColumns = [.. rows.ColumnNames.Where(column => column != DatabaseColumn.ID && column != DatabaseColumn.FolderDataPath)];
-                        queries.Add($"INSERT INTO {tableName} ({string.Join(", ", dataColumns.Prepend(DatabaseColumn.FolderDataPath))}) " +
-                                    $"SELECT {string.Join(", ", dataColumns.Prepend(Sql.Quote(transfer.ToPath)))} FROM {tableName} " +
-                                    $"WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(transfer.FromPath)} COLLATE NOCASE LIMIT 1");
-                    }
-                }
-                else
-                {
-                    queries.Add($"UPDATE {tableName} SET {DatabaseColumn.FolderDataPath} = {Sql.Quote(transfer.ToPath)} " +
-                                $"WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(transfer.FromPath)} COLLATE NOCASE");
-                }
+                queries.Add($"UPDATE {tableName} SET {DatabaseColumn.FolderDataPath} = {Sql.Quote(transfer.ToPath)} " +
+                            $"WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(transfer.FromPath)} COLLATE NOCASE");
             }
             queries.Add(CreateRenameFolderPathQuery(DBTables.FileData, DatabaseColumn.RelativePath, oldPath, newPath));
             if (MetadataInfo != null)
@@ -805,9 +792,10 @@ namespace Timelapse.Database
         public sealed record FolderDataRowCopy(int Level, Dictionary<string, string> Values);
 
         /// <summary>
-        /// Folder data at a level, moved (IsCopy false) or copied from one folder's path to another's, as a moved folder changes level (Folder editor)
+        /// Folder data at a level, moved from one folder's path to another's, as a moved folder changes level (Folder editor).
+        /// Folder data is never copied by a folder edit: each set of folder data belongs to one folder.
         /// </summary>
-        public sealed record FolderDataTransfer(int Level, string FromPath, string ToPath, bool IsCopy);
+        public sealed record FolderDataTransfer(int Level, string FromPath, string ToPath);
 
         /// <summary>
         /// Copies of the folder data rows in or under any of the folders, at every level below the root's, regardless of capitalization
@@ -910,7 +898,7 @@ namespace Timelapse.Database
 
         /// <summary>
         /// Undo finding missing folders (Folder editor | Undo), in one transaction: give the files their old relative paths back (by ID),
-        /// and replace all the folder data with the rows copied before (as finding them can move or copy folder data).
+        /// and replace all the folder data with the rows copied before (as finding them can move folder data).
         /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
         /// </summary>
         public bool UndoFindMissingFolders(List<(long Id, string RelativePath)> oldFilePaths, List<FolderDataRowCopy> savedRows)
@@ -969,6 +957,44 @@ namespace Timelapse.Database
             return queries.Count == 0 || ExecuteFolderPathQueries(queries, null, null, "put back the folder data in the data file");
         }
 
+        /// <summary>
+        /// Give a folder these folder data values at a level (data label, value), replacing any data it has there, in one transaction
+        /// (Folder editor | Paste folder data). The row gets a new ID.
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool SetFolderDataRow(int level, string path, Dictionary<string, string> values)
+        {
+            string tableName = MetadataComposeTableNameFromLevel(level);
+            if (level <= 1 || false == Database.TableExists(tableName) || values == null)
+            {
+                return false;
+            }
+            List<string> queries =
+            [
+                $"DELETE FROM {tableName} WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(path)} COLLATE NOCASE",
+                $"INSERT INTO {tableName} ({string.Join(", ", values.Keys.Prepend(DatabaseColumn.FolderDataPath))}) " +
+                $"VALUES ({string.Join(", ", values.Values.Select(value => value == null ? "NULL" : Sql.Quote(value)).Prepend(Sql.Quote(path)))})"
+            ];
+            return ExecuteFolderPathQueries(queries, null, null, "paste the folder data in the data file", "Folder data was pasted");
+        }
+
+        /// <summary>
+        /// Undo SetFolderDataRow (Folder editor | Undo): remove the folder's data at that level, then put back the row it had before
+        /// (savedRow, with its old ID), or none if savedRow is null, in one transaction.
+        /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
+        /// </summary>
+        public bool PutBackFolderDataRow(int level, string path, FolderDataRowCopy savedRow)
+        {
+            string tableName = MetadataComposeTableNameFromLevel(level);
+            if (level <= 1 || false == Database.TableExists(tableName))
+            {
+                return false;
+            }
+            List<string> queries = [$"DELETE FROM {tableName} WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(path)} COLLATE NOCASE"];
+            AddInsertFolderDataRowQueries(queries, savedRow == null ? [] : [savedRow]);
+            return ExecuteFolderPathQueries(queries, null, null, "put back the folder data in the data file", "Folder data was changed");
+        }
+
         // Queries that put copied folder data rows back, each with its old ID
         private void AddInsertFolderDataRowQueries(List<string> queries, List<FolderDataRowCopy> savedRows)
         {
@@ -991,7 +1017,8 @@ namespace Timelapse.Database
         // Run the queries that change folder paths in one transaction, offering to retry if that fails, then refresh what depends on the paths:
         // the undo history is cleared, the folder lists and folder data are reloaded, and a folder selection in or under oldPath follows it to newPath.
         // Returns false if the database couldn't be updated, in which case nothing was changed.
-        private bool ExecuteFolderPathQueries(List<string> queries, string oldPath, string newPath, string operationDescription)
+        // undoClearReason: why the undo history was cleared, if it was
+        private bool ExecuteFolderPathQueries(List<string> queries, string oldPath, string newPath, string operationDescription, string undoClearReason = "Folders were renamed or moved")
         {
             SqlOperationResult updateResult = Database.ExecuteNonQueryWithRollback(queries);
             while (!updateResult.Success)
@@ -1009,7 +1036,7 @@ namespace Timelapse.Database
             }
 
             // Field edits recorded by file ID stay undoable; steps that depend on files' folders or names are cleared
-            UndoHistory.ClearIfAnyStepDependsOnFilePaths("Folders were renamed or moved");
+            UndoHistory.ClearIfAnyStepDependsOnFilePaths(undoClearReason);
             ResetAfterPossibleRelativePathChanges();
             InvalidateAllFoldersCache();
             MetadataTableLoadRowsFromDatabase();
@@ -1306,7 +1333,7 @@ namespace Timelapse.Database
 
         /// <summary>
         /// Give a folder the same folder data at a level as another one has: copy the other folder's row in that level's table,
-        /// with the folder's path. Used when only some of a folder's files were relocated (see CorrectForMissingFolders).
+        /// with the folder's path. Only for a deliberate copy chosen by the user (folder edits never copy folder data).
         /// Returns false if there was nothing to copy or the copy failed.
         /// </summary>
         public bool MetadataCopyFolderData(int level, string fromPath, string toPath)

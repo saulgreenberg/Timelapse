@@ -3,7 +3,7 @@
                                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                                xmlns:controls="clr-namespace:Timelapse.Controls"
                                xmlns:toolkit="clr-namespace:TimelapseWpf.Toolkit;assembly=TimelapseWpf.Toolkit"
-                               Title="Relative Path Editor" 
+                               Title="Folder Editor"
                                MinHeight="200" MinWidth="768"
                                Height="850" Width="768"
                                ResizeMode="CanResizeWithGrip"
@@ -30,7 +30,7 @@
                                         [li][img:/Icons/FolderPhotos_Missing.png] a folder missing from disk (right-click it and select [i]Find this missing folder...[/i] to locate it).
                                           [br] Other factors to consider:
                                         [li][i]Merge[/i] and [i]Import Recognitions[/i] operations may fail if folder paths or file names are changed.
-                                        [li] You may want to read the [e]Folder Editor[/e] section in the [link:{x:Static constant:ExternalLinks.TimelapseGuideReference}|Timelapse Reference Guide]."
+                                        [li] You may want to read the [e]Folder Editor[/e] sections in the [link:{x:Static constant:ExternalLinks.TimelapseGuideReference}|Timelapse Reference Guide] and [link:{x:Static constant:ExternalLinks.TimelapseGuideMetadata}|Metadata Guide]."
                                       />
         <DockPanel>
             <DockPanel DockPanel.Dock="Bottom">

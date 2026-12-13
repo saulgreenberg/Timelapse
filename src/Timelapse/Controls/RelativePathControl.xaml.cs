@@ -13,6 +13,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Colours = Timelapse.Constant.Colours;
+using DatabaseColumn = Timelapse.Constant.DatabaseColumn;
 using Timelapse.ControlsMetadata;
 using Timelapse.Database;
 using Timelapse.DataStructures;
@@ -967,20 +968,20 @@ namespace Timelapse.Controls
                     notes.Add($"[li]If that [i]{sourceName}[/i] is this missing folder, cancel and use [i]Find this missing folder...[/i] instead.");
                 }
             }
-            // As the folder changes level, folder data that can keep its meaning is moved to a new parent, or copied from an old ancestor (see PlanFolderDataTransfers).
-            // The rest of the moved folders' data no longer fits their levels, so it is deleted
+            // As the folder changes level, folder data that can keep its meaning is moved to a new parent (see PlanFolderDataTransfers).
+            // The rest of the moved folders' data no longer fits their levels, so it is deleted. Folder data is never copied
             List<FileDatabase.FolderDataTransfer> transfers = shift == 0 || false == levelsUsed
                 ? []
-                : PlanFolderDataTransfers(movedData, movedNodes, sourcePath, newPath, shift);
+                : PlanFolderDataTransfers(movedData, sourcePath, newPath, shift);
             List<(int Level, string Path)> deletedMovedData = shift == 0
                 ? []
-                : [.. movedData.Where(data => false == transfers.Any(transfer => false == transfer.IsCopy && transfer.Level == data.Level
+                : [.. movedData.Where(data => false == transfers.Any(transfer => transfer.Level == data.Level
                                                                                  && string.Equals(transfer.FromPath, data.Path, StringComparison.OrdinalIgnoreCase)))];
             bool movedDataDeleted = deletedMovedData.Count > 0;
             if (transfers.Count > maximumNamed)
             {
-                details.Add(DetailsList("Folder data moved or copied so the files keep showing it", [.. transfers.Select(TransferDescription)]));
-                notes.Add($"[li]The folder data of {transfers.Count} folders moves or is copied, so their files keep showing it (listed in Details).");
+                details.Add(DetailsList("Folder data moved so the files keep showing it", [.. transfers.Select(TransferDescription)]));
+                notes.Add($"[li]The folder data of {transfers.Count} folders moves, so their files keep showing it (listed in Details).");
             }
             else
             {
@@ -994,6 +995,14 @@ namespace Timelapse.Controls
                     : sourceHasData
                         ? "[li]Its folder data, and that of its sub-folders, moves with them."
                         : "[li]Its sub-folders' folder data moves with them.");
+            }
+            // Moving up: nothing is copied to the moved folder, so (if it has files and is now at a level) its data at that level starts blank.
+            // Not said if old data at the destination could give it data (asked about below)
+            int newSourceLevel = LevelOf(newPath);
+            if (levelsUsed && shift < 0 && newSourceLevel >= 2 && newSourceLevel <= lowestLevel
+                && movedFileCount > 0 && false == HasFolderData(newSourceLevel, newPath))
+            {
+                notes.Add($"[li][i]{newName}[/i] will have no {LevelName(newSourceLevel)} data yet: fill it in afterwards, or paste data copied from another folder.");
             }
 
             // Problems: folders that won't fit the folder levels
@@ -1237,8 +1246,8 @@ namespace Timelapse.Controls
             Flash(TreeViewFindMatchingPath(newPath));
 
             bool folderDataChanged = movedDataDeleted || folderDataToDelete.Count > 0 || transfers.Count > 0;
-            // Data moved to a new parent is outside the moved folder, so Undo removes it there explicitly (copies are inside it, so they go with it)
-            List<(int Level, string Path)> movedToParents = [.. transfers.Where(transfer => false == transfer.IsCopy).Select(transfer => (transfer.Level, transfer.ToPath))];
+            // Data moved to a new parent is outside the moved folder, so Undo removes it there explicitly
+            List<(int Level, string Path)> movedToParents = [.. transfers.Select(transfer => (transfer.Level, transfer.ToPath))];
             AddUndoStep($"move {sourceName} into {(string.IsNullOrEmpty(destinationPath) ? "the root folder" : targetNode.Name)}",
                 folderDataChanged ? "The folder data the move changed will be put back as it was." : null, pathListBefore,
                 () => UndoMoveFolder(sourcePath, newPath, sourceExists, savedFolderData, movedToParents));
@@ -1298,50 +1307,31 @@ namespace Timelapse.Controls
                    || MyPathList.Items.Any(item => FileDatabase.IsSameOrUnderFolder(item.Path, path));
         }
 
-        // When a moved folder changes level, the folder data that can keep its meaning, so its files keep showing the same data at each level:
-        // - Moving down: each moved folder data row goes to the folder now at its level above it (e.g., Root\A's Station data goes to NewStation when
-        //   A is moved into NewStation), if that folder is outside the moved folder, has no data at that level, and has no files of its own.
-        // - Moving up: each moved folder with files gets a copy of its old ancestor's data at its new level, if that ancestor is above the moved
-        //   folder (e.g., Station1\Deployment1a\Card1 moved into Station1 gets a copy of Deployment1a's Deployment data), and it has none there.
+        // When a moved folder changes level, the folder data that can keep its meaning. Folder data is never copied: each set belongs to one folder,
+        // and copying it (e.g., a station's data onto a folder in another branch) would duplicate data meant to identify one folder.
+        // - Moving down: each moved folder data row moves to the folder now at its level above it (e.g., Root\A's Station data goes to NewStation when
+        //   A is moved into NewStation), if that folder is outside the moved folder, has no data at that level, and has no files in or under it.
+        // - Moving up: nothing moves. The moved folder has no data at its new level, so its files show that level's data as blank,
+        //   and its old ancestors keep their data.
         // Anything else of the moved folders' data no longer fits their levels, and is deleted.
-        private List<FileDatabase.FolderDataTransfer> PlanFolderDataTransfers(List<(int Level, string Path)> movedData, List<Node> movedNodes, string sourcePath, string newPath, int shift)
+        private List<FileDatabase.FolderDataTransfer> PlanFolderDataTransfers(List<(int Level, string Path)> movedData, string sourcePath, string newPath, int shift)
         {
             List<FileDatabase.FolderDataTransfer> transfers = [];
-            if (shift > 0)
+            if (shift <= 0)
             {
-                HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
-                foreach ((int level, string path) in movedData)
-                {
-                    string target = AncestorAtLevel(NewPathOf(path, sourcePath, newPath), level);
-                    if (target == null || FileDatabase.IsSameOrUnderFolder(target, newPath)
-                        || HasFolderData(level, target) || FileDatabase.CountFilesInOrUnderFolder(target) > 0
-                        || false == taken.Add($"{level}|{target}"))
-                    {
-                        continue;
-                    }
-                    transfers.Add(new(level, path, target, false));
-                }
+                return transfers;
             }
-            else if (shift < 0)
+            HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
+            foreach ((int level, string path) in movedData)
             {
-                int sourceLevel = LevelOf(sourcePath);
-                foreach (Node node in movedNodes)
+                string target = AncestorAtLevel(NewPathOf(path, sourcePath, newPath), level);
+                if (target == null || FileDatabase.IsSameOrUnderFolder(target, newPath)
+                    || HasFolderData(level, target) || FileDatabase.CountFilesInOrUnderFolder(target) > 0
+                    || false == taken.Add($"{level}|{target}"))
                 {
-                    int newLevel = LevelOf(node.Path) + shift;
-                    if (newLevel < 2 || newLevel >= sourceLevel)
-                    {
-                        // Only ancestors above the moved folder: those in it are moved folders themselves
-                        continue;
-                    }
-                    string ancestor = AncestorAtLevel(node.Path, newLevel);
-                    string movedTo = NewPathOf(node.Path, sourcePath, newPath);
-                    if (ancestor == null || false == HasFolderData(newLevel, ancestor) || HasFolderData(newLevel, movedTo)
-                        || FileDatabase.CountFilesInOrUnderFolder(node.Path) == 0)
-                    {
-                        continue;
-                    }
-                    transfers.Add(new(newLevel, ancestor, movedTo, true));
+                    continue;
                 }
+                transfers.Add(new(level, path, target));
             }
             return transfers;
         }
@@ -1349,10 +1339,7 @@ namespace Timelapse.Controls
         // How a folder data transfer is described in the move dialog
         private string TransferDescription(FileDatabase.FolderDataTransfer transfer)
         {
-            string toName = $"[i]{Path.GetFileName(transfer.ToPath)}[/i]";
-            return transfer.IsCopy
-                ? $"{toName} gets a copy of the {FolderDataItem((transfer.Level, transfer.FromPath), true)}, so its files keep showing it."
-                : $"The {FolderDataItem((transfer.Level, transfer.FromPath), true)} moves to {toName}, so the files keep showing it.";
+            return $"The {FolderDataItem((transfer.Level, transfer.FromPath), true)} moves to [i]{Path.GetFileName(transfer.ToPath)}[/i], so the files keep showing it.";
         }
 
         // The folder at a level that a path is in or under (level 2 is the path's first folder), or null if the path isn't that deep
@@ -1470,8 +1457,8 @@ namespace Timelapse.Controls
 
         #region Section: DeleteFolder
 
-        // Delete an empty folder from disk and the path list. If it (or a path under it) has folder data that no file of Timelapse's uses,
-        // ask whether to delete that data too, as it would otherwise be left with no folder (orphaned). Both can be undone.
+        // Delete an empty folder from disk and the path list. Any folder data it (or a path under it) has is deleted with it, after an OK/Cancel
+        // confirmation, as it would otherwise be left with no folder (orphaned). Undo puts both back.
         private void DeleteFolder(TreeViewItem tvi)
         {
             // Get the node corresponding to that TreeViewItem. But noop the node is null
@@ -1975,6 +1962,40 @@ namespace Timelapse.Controls
             menuItemMoveDownToLevel.Click += MenuItemMoveDownToLevel_Click;
             contextMenu.Items.Add(menuItemMoveDownToLevel);
 
+            // Folder data: copy a folder's data, paste it into another folder at the same level, and show it.
+            // Shown only if the template defines folder levels; enabled and described when the menu opens
+            contextMenu.Items.Add(new Separator { Name = "FolderDataSeparator", Visibility = Visibility.Collapsed });
+            MenuItem menuItemCopyFolderData = new()
+            {
+                Name = "CopyFolderDataMenuItem",
+                Header = "Copy folder data",
+                Tag = tvi,
+                Visibility = Visibility.Collapsed
+            };
+            ToolTipService.SetShowOnDisabled(menuItemCopyFolderData, true);
+            menuItemCopyFolderData.Click += MenuItemCopyFolderData_Click;
+            contextMenu.Items.Add(menuItemCopyFolderData);
+            MenuItem menuItemPasteFolderData = new()
+            {
+                Name = "PasteFolderDataMenuItem",
+                Header = "Paste folder data",
+                Tag = tvi,
+                Visibility = Visibility.Collapsed
+            };
+            ToolTipService.SetShowOnDisabled(menuItemPasteFolderData, true);
+            menuItemPasteFolderData.Click += MenuItemPasteFolderData_Click;
+            contextMenu.Items.Add(menuItemPasteFolderData);
+            MenuItem menuItemShowFolderData = new()
+            {
+                Name = "ShowFolderDataMenuItem",
+                Header = "Show folder data...",
+                Tag = tvi,
+                Visibility = Visibility.Collapsed
+            };
+            ToolTipService.SetShowOnDisabled(menuItemShowFolderData, true);
+            menuItemShowFolderData.Click += MenuItemShowFolderData_Click;
+            contextMenu.Items.Add(menuItemShowFolderData);
+
             tvi.ContextMenuOpening += ContextMenu_ContextMenuOpening;
             return contextMenu;
         }
@@ -2017,8 +2038,222 @@ namespace Timelapse.Controls
                     moveDownMenuItem.Header = $"Move down to the {LevelName(lowestLevel)} level...";
                     moveDownMenuItem.Visibility = CanMoveDownToLowestLevel(node) ? Visibility.Visible : Visibility.Collapsed;
                 }
+
+                UpdateFolderDataMenuItems(cm, node, lowestLevel);
             }
         }
+
+        #region Folder data: copy, paste and show
+        // Folder data copied with Copy folder data: its level, the folder it came from, and its values (data label, value) as they were when copied.
+        // Folder edits never copy folder data; this is the deliberate way to give a folder the same data as another, then edit it.
+        private sealed record CopiedFolderData(int Level, string FromPath, Dictionary<string, string> Values);
+        private CopiedFolderData copiedFolderData;
+
+        // Show the folder data items only if the template defines folder levels, and enable each where it applies, with a tooltip saying why not
+        private void UpdateFolderDataMenuItems(ContextMenu cm, Node node, int lowestLevel)
+        {
+            Visibility visibility = lowestLevel > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (LogicalTreeHelper.FindLogicalNode(cm, "FolderDataSeparator") is Separator separator)
+            {
+                separator.Visibility = visibility;
+            }
+            MenuItem copyItem = LogicalTreeHelper.FindLogicalNode(cm, "CopyFolderDataMenuItem") as MenuItem;
+            MenuItem pasteItem = LogicalTreeHelper.FindLogicalNode(cm, "PasteFolderDataMenuItem") as MenuItem;
+            MenuItem showItem = LogicalTreeHelper.FindLogicalNode(cm, "ShowFolderDataMenuItem") as MenuItem;
+            foreach (MenuItem item in new[] { copyItem, pasteItem, showItem }.Where(item => item != null))
+            {
+                item.Visibility = visibility;
+            }
+            if (lowestLevel <= 0)
+            {
+                return;
+            }
+
+            string path = node.Path ?? string.Empty;
+            int level = LevelOf(path);
+            bool isAtALevel = level <= lowestLevel;
+            bool hasData = isAtALevel && GetFolderDataValues(level, path) != null;
+            string belowLowest = $"This folder is below the lowest ({LevelName(lowestLevel)}) level, so it can't have folder data";
+            if (copyItem != null)
+            {
+                copyItem.IsEnabled = hasData && level > 1;
+                copyItem.ToolTip = false == isAtALevel ? belowLowest
+                    : level <= 1 ? "The root folder is the only folder at its level, so its data can't be pasted anywhere else"
+                    : hasData ? $"Copy this folder's {LevelName(level)} data, to paste it into another folder at the {LevelName(level)} level"
+                    : $"This folder has no {LevelName(level)} data to copy";
+            }
+            if (pasteItem != null)
+            {
+                // Pasting into the folder it was copied from is allowed: its data may have changed or been deleted since (if it hasn't, Paste says so)
+                string copiedFrom = copiedFolderData == null ? string.Empty
+                    : $"the {LevelName(copiedFolderData.Level)} data copied from {Path.GetFileName(copiedFolderData.FromPath)}";
+                pasteItem.IsEnabled = copiedFolderData != null && copiedFolderData.Level == level;
+                pasteItem.ToolTip = copiedFolderData == null ? "First copy a folder's data (Copy folder data)"
+                    : false == isAtALevel ? belowLowest
+                    : copiedFolderData.Level != level ? $"You copied {copiedFrom}, which can only be pasted into a folder at the {LevelName(copiedFolderData.Level)} level"
+                    : hasData ? $"Replace this folder's {LevelName(level)} data with {copiedFrom} (you'll be warned first)"
+                    : $"Give this folder {copiedFrom}";
+            }
+            if (showItem != null)
+            {
+                showItem.IsEnabled = isAtALevel;
+                showItem.ToolTip = isAtALevel ? $"Show this folder's {LevelName(level)} data" : belowLowest;
+            }
+        }
+
+        // A folder's data at a level as (data label, value), or null if it has none. Paths match regardless of capitalization
+        private Dictionary<string, string> GetFolderDataValues(int level, string path)
+        {
+            if (FileDatabase.MetadataTablesByLevel == null || false == FileDatabase.MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows) || rows == null)
+            {
+                return null;
+            }
+            MetadataRow row = rows.FirstOrDefault(r => string.Equals(r[DatabaseColumn.FolderDataPath] ?? string.Empty, path ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+            return row == null
+                ? null
+                : rows.ColumnNames.Where(column => column != DatabaseColumn.ID && column != DatabaseColumn.FolderDataPath).ToDictionary(column => column, column => row[column]);
+        }
+
+        // A level's fields as (data label, label), in the order they are shown when entering data
+        private List<(string DataLabel, string Label)> FolderDataFields(int level)
+        {
+            if (FileDatabase.MetadataControlsByLevel == null || false == FileDatabase.MetadataControlsByLevel.TryGetValue(level, out var controls) || controls == null)
+            {
+                return [];
+            }
+            return [.. controls.OrderBy(control => control.ControlOrder)
+                .Where(control => false == string.IsNullOrEmpty(control.DataLabel) && control.DataLabel != DatabaseColumn.ID)
+                .Select(control => (control.DataLabel, string.IsNullOrWhiteSpace(control.Label) ? control.DataLabel : control.Label))];
+        }
+
+        // A value as shown in a dialog's formatted text: on one line, shortened if long, brackets made safe, and (blank) if empty
+        private static string FormattedValue(string value)
+        {
+            const int maximumLength = 40;
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return "(blank)";
+            }
+            value = value.Trim().Replace("\r", " ").Replace("\n", " ").Replace('[', '(').Replace(']', ')');
+            return value.Length > maximumLength ? value[..(maximumLength - 1)] + "…" : value;
+        }
+
+        // Copy folder data: remember the folder's data at its level as it is now, to paste into another folder at that level
+        private void MenuItemCopyFolderData_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node)
+            {
+                return;
+            }
+            string path = node.Path ?? string.Empty;
+            int level = LevelOf(path);
+            Dictionary<string, string> values = GetFolderDataValues(level, path);
+            if (values == null || level <= 1)
+            {
+                return;
+            }
+            copiedFolderData = new(level, path, values);
+            Flash(tvi);
+        }
+
+        // Paste folder data: give the folder the copied data at its level, replacing any data it has there (after a warning if that loses values).
+        // Undo puts back its old data, or removes the pasted data if it had none.
+        private void MenuItemPasteFolderData_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node || copiedFolderData == null)
+            {
+                return;
+            }
+            string path = node.Path ?? string.Empty;
+            int level = LevelOf(path);
+            if (level != copiedFolderData.Level || level <= 1)
+            {
+                return;
+            }
+            string levelName = LevelName(level);
+            string fromName = $"[i]{Path.GetFileName(copiedFolderData.FromPath)}[/i]";
+            Dictionary<string, string> existing = GetFolderDataValues(level, path);
+
+            // Warn if any filled-in value would be overwritten, listing the fields that change
+            if (existing != null && existing.Values.Any(value => false == string.IsNullOrWhiteSpace(value)))
+            {
+                List<string> changes = [.. FolderDataFields(level)
+                    .Where(field => false == string.Equals(existing.GetValueOrDefault(field.DataLabel) ?? string.Empty,
+                                                           copiedFolderData.Values.GetValueOrDefault(field.DataLabel) ?? string.Empty, StringComparison.Ordinal))
+                    .Select(field => $"[li 2][e]{field.Label}:[/e] {FormattedValue(existing.GetValueOrDefault(field.DataLabel))} → {FormattedValue(copiedFolderData.Values.GetValueOrDefault(field.DataLabel))}")];
+                if (changes.Count == 0)
+                {
+                    DisplayFeedback("Nothing was pasted", $"[i]{node.Name}[/i] already has the same {levelName} data as {fromName}.");
+                    return;
+                }
+                const int maximumNamed = 10;
+                string changeList = string.Concat(changes.Take(maximumNamed)) + (changes.Count > maximumNamed ? $"[li 2]...and {changes.Count - maximumNamed} more" : string.Empty);
+                if (false == Dialogs.FolderEditorConfirmDialog(ParentDialogWindow, $"Pasting {levelName} data into {node.Name}",
+                        $"Paste the {levelName} data copied from {fromName} into [i]{node.Name}[/i]?" +
+                        $"[li]{Dialogs.AlertSign}Its own {levelName} data will be overwritten:" + changeList,
+                        null, null,
+                        "[li][b]OK[/b] replaces its data with the copied data. [i]Undo[/i] puts its old data back." +
+                        "[li][b]Cancel[/b] leaves its data as it is.",
+                        null, null, null, out _))
+                {
+                    return;
+                }
+            }
+
+            // Keep the folder's current row (with its ID) so Undo can put it back
+            FileDatabase.FolderDataRowCopy savedRow = FileDatabase.CopyFolderDataRowsInOrUnderFolders([path])
+                .FirstOrDefault(row => row.Level == level && string.Equals(row.Values.GetValueOrDefault(DatabaseColumn.FolderDataPath), path, StringComparison.OrdinalIgnoreCase));
+            if (false == FileDatabase.SetFolderDataRow(level, path, copiedFolderData.Values))
+            {
+                DisplayFeedback("Nothing was pasted", "Timelapse couldn't update its data file with the folder data.");
+                return;
+            }
+            WereEditsMade = true;
+            PathList pathListBefore = MyPathList.DeepClone();
+            RebuildTreeAndNodes();
+            Flash(TreeViewFindMatchingPath(path));
+            AddUndoStep($"paste {levelName} data into {node.Name}",
+                savedRow == null ? "The pasted folder data will be removed." : "Its old folder data will be put back.", pathListBefore,
+                () => UndoPasteFolderData(level, path, savedRow));
+        }
+
+        // Undo pasting folder data: put back the folder's old data at that level (savedRow), or remove the pasted data if it had none (null)
+        private (bool Done, string FlashPath) UndoPasteFolderData(int level, string path, FileDatabase.FolderDataRowCopy savedRow)
+        {
+            if (false == FileDatabase.PutBackFolderDataRow(level, path, savedRow))
+            {
+                DisplayFeedback("Nothing was undone", "Timelapse couldn't update its data file to put the folder data back.");
+                return (false, null);
+            }
+            return (true, path);
+        }
+
+        // Show folder data: the folder's data at its level, as a table of field labels and values
+        private void MenuItemShowFolderData_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node)
+            {
+                return;
+            }
+            string path = node.Path ?? string.Empty;
+            int level = LevelOf(path);
+            string levelName = LevelName(level);
+            bool isRoot = string.IsNullOrEmpty(path);
+            string folderName = isRoot ? "the root folder" : $"[i]{node.Name}[/i]";
+            Dictionary<string, string> values = GetFolderDataValues(level, path);
+            List<(string DataLabel, string Label)> fields = FolderDataFields(level);
+            string what = values == null
+                ? $"{(isRoot ? "The root folder" : folderName)} has no {levelName} data yet, so all its fields are blank."
+                : $"The {levelName} data of {folderName}" + (isRoot ? "." : $" ({path}).");
+            if (fields.Count == 0)
+            {
+                what += $"[br]Your template defines no fields for the {levelName} level.";
+            }
+            FolderDataViewer viewer = new(ParentDialogWindow, $"{levelName} data of {(string.IsNullOrEmpty(path) ? "the root folder" : node.Name)}", what,
+                fields.Select(field => (field.Label, values?.GetValueOrDefault(field.DataLabel) ?? string.Empty)));
+            viewer.ShowDialog();
+        }
+        #endregion
 
         // Find this missing folder: the Edit | Try to find missing folders dialog, but for the files in this folder and its sub-folders
         // that are missing. If any are found, the tree is reloaded to show the folders where they now are.
@@ -2033,7 +2268,7 @@ namespace Timelapse.Controls
                 List<string> missingRelativePaths = TimelapseWindow.GetMissingFolders(FileDatabase, node.Path);
                 if (missingRelativePaths.Count > 0)
                 {
-                    // What Undo needs to put back: the folder list, the files' paths, and the folder data (which finding them can move or copy)
+                    // What Undo needs to put back: the folder list, the files' paths, and the folder data (which finding them can move)
                     PathList pathListBefore = MyPathList.DeepClone();
                     List<(long Id, string RelativePath)> oldFilePaths = FileDatabase.GetFileIdsAndPathsInFolders(missingRelativePaths);
                     var savedFolderData = FileDatabase.CopyAllFolderDataRows();
@@ -2101,7 +2336,7 @@ namespace Timelapse.Controls
         }
 
         // Move a folder below the lowest level up to it: into its ancestor at the level just above the lowest one, as if dragged there
-        // (same confirmation, and the same folder data rules: it gets a copy of its old ancestor's data at its new level, see PlanFolderDataTransfers)
+        // (same confirmation, and the same folder data rules: it has no data at its new level, so its files show that level as blank, see PlanFolderDataTransfers)
         private void MenuItemMoveUpToLevel_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node || false == CanMoveUpToLowestLevel(node))
@@ -2673,8 +2908,8 @@ namespace Timelapse.Controls
         }
 
         // Apply the plan to a copy of the folder list (with which folders have folder data, and which are missing), then show it as a tree.
-        // Folder data follows the drag-move rules (see PlanFolderDataTransfers): a folder moved up gets a copy of its old ancestor's data at the
-        // lowest level; a folder moved down passes its data to the new folder at its old level; other data in a moved folder no longer fits, and goes
+        // Folder data follows the drag-move rules (see PlanFolderDataTransfers), and is never copied: a folder moved up has no data at the lowest
+        // level (to be filled in); a folder moved down passes its data to the new folder at its old level; other data in a moved folder no longer fits, and goes
         private void BuildRepairPreview()
         {
             RepairPlan plan = PlanRepair();
@@ -2708,15 +2943,9 @@ namespace Timelapse.Controls
             }
             foreach ((Node node, string newPath) in plan.MovesUp)
             {
-                string ancestor = AncestorAtLevel(node.Path, lowestLevel);
-                bool getsCopy = ancestor != null && withData.Contains(ancestor);
                 MovePreviewPaths(items, [withData, missing], node.Path, newPath);
                 withData.RemoveWhere(path => FileDatabase.IsSameOrUnderFolder(path, newPath));
-                if (getsCopy)
-                {
-                    withData.Add(newPath);
-                }
-                changes[newPath] = $"Moved up from {node.Path}" + (getsCopy ? $", with a copy of {Path.GetFileName(ancestor)}'s {LevelName(lowestLevel)} data" : string.Empty);
+                changes[newPath] = $"Moved up from {node.Path}. It has no {LevelName(lowestLevel)} data yet: fill it in after the repair, or paste data copied from another folder.";
             }
             foreach ((Node node, List<string> newFolders, string newPath) in plan.MovesDown)
             {
