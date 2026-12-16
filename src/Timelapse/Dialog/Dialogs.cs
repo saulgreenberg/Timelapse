@@ -4757,6 +4757,22 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
+        // An unexpected problem while importing definitions into the taxon list (the expected ones have their own dialogs)
+        public static void EditorTaxonListImportFailedDialog(Window owner, string reason)
+        {
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = "Could not import the definitions",
+                Problem = "Something went wrong while importing the definitions, so your list is unchanged.",
+                Reason = reason,
+                Solution = "Try again, or select a different source. If it keeps happening, please let us know, including the reason above.",
+                Icon = DialogIconType.Error
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
+
         public static void EditorTaxonListGbifNotAvailableDialog(Window owner, string reason)
         {
             var dialog = new FormattedDialog(MessageBoxButtonType.OK)

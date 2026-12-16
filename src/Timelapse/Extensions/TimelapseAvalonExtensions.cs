@@ -270,7 +270,7 @@ namespace Timelapse.Extensions
                 double wleft = Double.IsNaN(windowRect.Left) ? 0 : windowRect.Left;
                 double wtop = Double.IsNaN(windowRect.Top) ? 0 : windowRect.Top;
                 double wheight = Double.IsNaN(windowRect.Height) ? 740 : windowRect.Height;
-                double wwidth = Double.IsNaN(windowRect.Height) ? 1024 : windowRect.Width;
+                double wwidth = Double.IsNaN(windowRect.Width) ? 1024 : windowRect.Width;
 
                 // If the window's height is larger than the screen's available height, 
                 // reposition it to the screen's top and and adjust its height to fill the available height 
@@ -295,8 +295,8 @@ namespace Timelapse.Extensions
                     double pixelsToMoveUp = wbottom - screenBottomRight.Y;
                     if (pixelsToMoveUp > screen_height)
                     {
-                        // window is too tall and has to shorten to fit screen
-                        wtop = 0;
+                        // window is too tall and has to shorten to fit screen (at the top of this screen, which needn't be at 0)
+                        wtop = screenTopLeft.Y;
                         wheight = screen_height;
                     }
                     else if (pixelsToMoveUp > 0)
@@ -312,8 +312,8 @@ namespace Timelapse.Extensions
                     double pixelsToMoveDown = Math.Abs(screenTopLeft.Y - wtop);
                     if (pixelsToMoveDown > screen_height)
                     {
-                        // window is too tall and has to shorten to fit screen
-                        wtop = 0;
+                        // window is too tall and has to shorten to fit screen (at the top of this screen, which needn't be at 0)
+                        wtop = screenTopLeft.Y;
                         wheight = screen_height;
                     }
                     else if (pixelsToMoveDown > 0)
@@ -349,10 +349,10 @@ namespace Timelapse.Extensions
                         // move window left
                         wleft += pixelsToMoveRight;
                     }
-                    if (wleft + wwidth > screen_width)
+                    if (wleft + wwidth > screenBottomRight.X)
                     {
-                        // window is too wide and has to narrow to fit screen
-                        wwidth = screenBottomRight.Y - wright;
+                        // window is too wide and has to narrow to fit screen (to this screen's right edge)
+                        wwidth = screenBottomRight.X - wleft;
                     }
                 }
                 return new(wleft, wtop, wwidth, wheight);

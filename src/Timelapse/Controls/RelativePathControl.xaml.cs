@@ -147,25 +147,25 @@ namespace Timelapse.Controls
             // If they are not present in the path list, then we know that these are folders that Timelapse does not associate with photos.
             // For example, if a/b/c is in the database, we know that a/b/c has images. However, unless they are also represented
             // by a RelativePath, we also need to  add a and a/b in the path list. 
-            PathList pathListKnownToTimelapse = new();
+            // The paths seen so far are kept in a set, as checking a list for each folder and parent took time growing with the square
+            // of the number of folders (minutes with tens of thousands). The result is the same: the database's paths as they are,
+            // then each parent folder not already seen (regardless of capitalization).
+            HashSet<string> knownPaths = new(StringComparer.OrdinalIgnoreCase);
+            List<PathItem> parentItems = [];
             foreach (PathItem item in MyPathList.Items)
             {
-                pathListKnownToTimelapse.Items.Add(item);
+                knownPaths.Add(item.Path);
                 string parent = GetParent(item.Path);
                 while (parent != string.Empty)
                 {
-                    if (false == pathListKnownToTimelapse.Items.Any(s =>
-                            s.Path.Equals(parent, StringComparison.OrdinalIgnoreCase)))
+                    if (knownPaths.Add(parent))
                     {
-                        pathListKnownToTimelapse.Items.Add(new(parent, false));
+                        parentItems.Add(new(parent, false));
                     }
                     parent = GetParent(parent);
                 }
             }
-            MyPathList.Items.AddRange(pathListKnownToTimelapse.Items);
-
-            // The above could create duplicate entries. So remove duplicate entries by path
-            MyPathList.Items = [.. MyPathList.Items.GroupBy(x => x).Select(d => d.First())];
+            MyPathList.Items.AddRange(parentItems);
 
             // At this point, we should have a pathlist that distinguishes :
             // - all relative paths and their component paths that are somehow covered in the Timelapse Database 
@@ -177,14 +177,14 @@ namespace Timelapse.Controls
             // Note that we set containsImages to false. While the physical folders may actually contain images, they are not known to Timelapse.
             foreach (string folder in physicalFolders)
             {
-                if (MyPathList.Items.Any(s => s.Path.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+                // knownPaths holds every path now in the list
+                if (knownPaths.Add(folder))
                 {
-                    continue;
+                    MyPathList.Items.Add(new(folder, false));
                 }
-                MyPathList.Items.Add(new(folder, false));
             }
 
-            // Finally, sort and rebuild the tree and node structure from these paths. 
+            // Finally, sort and rebuild the tree and node structure from these paths.
             RebuildTreeAndNodes(true);
             return true;
         }
@@ -252,7 +252,7 @@ namespace Timelapse.Controls
 
             // Create a special context menu for the Root folder that doesn't include the Rename item,
             // as we don't allow the root folder to be renamed
-            tvi.ContextMenu = TreeViewItemCreateContextMenu(tvi, rootNode.FolderExists, rootNode.ContainsImages, false, true);
+            TreeViewItemSetContextMenuPlaceholder(tvi, true);
 
             // Add children to the root TreeViewItem to match the node structure hierarchy
             TraverseNodeAndAddToTreeViewItem(tvi, rootNode, dictIsExpandedState);
@@ -317,7 +317,7 @@ namespace Timelapse.Controls
                     Header = sp,
                     Tag = node
                 };
-                tvi.ContextMenu = TreeViewItemCreateContextMenu(tvi, node.FolderExists, node.ContainsImages, true, false);
+                TreeViewItemSetContextMenuPlaceholder(tvi, false);
 
                 // Restore whether or not a node is expanded, as recorded in the isExpandedDict dictionary.
                 // If its not there, just set it to isExpanded.
@@ -1322,15 +1322,27 @@ namespace Timelapse.Controls
                 return transfers;
             }
             HashSet<string> taken = new(StringComparer.OrdinalIgnoreCase);
+            // Whether each target folder has files in or under it, counted once per folder: counting reads the whole file table,
+            // and many moved rows can share a target
+            Dictionary<string, bool> targetHasFiles = new(StringComparer.OrdinalIgnoreCase);
             foreach ((int level, string path) in movedData)
             {
                 string target = AncestorAtLevel(NewPathOf(path, sourcePath, newPath), level);
-                if (target == null || FileDatabase.IsSameOrUnderFolder(target, newPath)
-                    || HasFolderData(level, target) || FileDatabase.CountFilesInOrUnderFolder(target) > 0
-                    || false == taken.Add($"{level}|{target}"))
+                // The cheap checks come first; a target already taken is skipped before the database is asked about it
+                if (target == null || FileDatabase.IsSameOrUnderFolder(target, newPath) || taken.Contains($"{level}|{target}"))
                 {
                     continue;
                 }
+                if (false == targetHasFiles.TryGetValue(target, out bool hasFiles))
+                {
+                    hasFiles = FileDatabase.CountFilesInOrUnderFolder(target) > 0;
+                    targetHasFiles[target] = hasFiles;
+                }
+                if (hasFiles || HasFolderData(level, target))
+                {
+                    continue;
+                }
+                taken.Add($"{level}|{target}");
                 transfers.Add(new(level, path, target));
             }
             return transfers;
@@ -1997,12 +2009,23 @@ namespace Timelapse.Controls
             menuItemEditFolderData.Click += MenuItemEditFolderData_Click;
             contextMenu.Items.Add(menuItemEditFolderData);
 
-            tvi.ContextMenuOpening += ContextMenu_ContextMenuOpening;
             return contextMenu;
         }
 
+        // Each folder's context menu is made the first time it is opened, rather than for every folder whenever the tree is rebuilt
+        // (after every folder edit), which with thousands of folders made each rebuild take seconds. Until then the folder has an
+        // empty placeholder menu, whose Tag says whether it is the root folder's.
+        private void TreeViewItemSetContextMenuPlaceholder(TreeViewItem tvi, bool isRootFolder)
+        {
+            tvi.ContextMenu = new() { Tag = new ContextMenuPlaceholder(isRootFolder) };
+            tvi.ContextMenuOpening += ContextMenu_ContextMenuOpening;
+        }
+
+        private sealed record ContextMenuPlaceholder(bool IsRootFolder);
+
         // When the context menu when it is opened,
-        // - enable or disable the Delete menu item as needed.  
+        // - make it, if it is still the placeholder
+        // - enable or disable the Delete menu item as needed.
         private void ContextMenu_ContextMenuOpening(object sender, ContextMenuEventArgs e)
         {
             if (sender is TreeViewItem tvi)
@@ -2010,9 +2033,15 @@ namespace Timelapse.Controls
                 tvi.IsSelected = true;
                 e.Handled = true; // So it doesn't propagate up the hierarchy
                 ContextMenu cm = tvi.ContextMenu;
-                if (null == cm)
+                if (null == cm || tvi.Tag is not Node)
                 {
                     return;
+                }
+                if (cm.Tag is ContextMenuPlaceholder placeholder)
+                {
+                    Node folderNode = (Node)tvi.Tag;
+                    cm = TreeViewItemCreateContextMenu(tvi, folderNode.FolderExists, folderNode.ContainsImages, false == placeholder.IsRootFolder, placeholder.IsRootFolder);
+                    tvi.ContextMenu = cm;
                 }
 
                 cm.IsOpen = true;

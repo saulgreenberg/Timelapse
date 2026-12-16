@@ -48,20 +48,28 @@ namespace Timelapse
         private async Task<bool> FilesSelectAndShowAsync(long imageID, FileSelectionEnum selection)
         {
             // One selection at a time: input is ignored while files are selected (see IgnoreInputWhileSelectingFiles),
-            // but just in case another selection is started meanwhile (e.g., from a menu opened with the keyboard), it is ignored too
+            // but just in case another selection is asked for meanwhile (e.g., from a menu opened with the keyboard, or by code
+            // after it changed the data), the latest such request is run once this one is done, rather than dropped, which could
+            // leave the files shown out of date
             if (IsSelectingFiles)
             {
+                if (false == isRunningPendingSelection)
+                {
+                    pendingSelection = (imageID, selection);
+                }
                 return false;
             }
             IsSelectingFiles = true;
             selectingFileID = imageID;
+            bool result;
             try
             {
-                return await FilesSelectAndShowCoreAsync(imageID, selection).ConfigureAwait(true);
+                result = await FilesSelectAndShowCoreAsync(imageID, selection).ConfigureAwait(true);
             }
             catch
             {
                 // Don't leave Timelapse looking busy, and ignoring the mouse, if the selection failed
+                pendingSelection = null;
                 BusyCancelIndicator.Reset(false);
                 Mouse.OverrideCursor = null;
                 throw;
@@ -70,7 +78,28 @@ namespace Timelapse
             {
                 IsSelectingFiles = false;
             }
+
+            // Run a selection asked for meanwhile. Only once: a request made while it runs is dropped, so selections can never repeat endlessly
+            if (pendingSelection is { } pending && false == isRunningPendingSelection)
+            {
+                pendingSelection = null;
+                isRunningPendingSelection = true;
+                try
+                {
+                    result = await FilesSelectAndShowAsync(pending.ImageID, pending.Selection).ConfigureAwait(true);
+                }
+                finally
+                {
+                    isRunningPendingSelection = false;
+                    pendingSelection = null;
+                }
+            }
+            return result;
         }
+
+        // A selection asked for while another was being made, run once that one is done (see FilesSelectAndShowAsync)
+        private (long ImageID, FileSelectionEnum Selection)? pendingSelection;
+        private bool isRunningPendingSelection;
 
         private async Task<bool> FilesSelectAndShowCoreAsync(long imageID, FileSelectionEnum selection)
         {

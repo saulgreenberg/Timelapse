@@ -345,14 +345,24 @@ namespace TimelapseTemplateEditor.Dialog
         // ReSharper disable once AsyncVoidEventHandlerMethod
         private async void ImportFromSource_OnClick(object sender, RoutedEventArgs e)
         {
-            RecognitionFileTaxonomy taxonomy = databaseTaxonomy;
-            if (SourceRecognitions.IsChecked == true)
+            // Everything is caught, as an exception in an async void method would otherwise end Timelapse.
+            // ImportDefinitionsAsync handles the expected ones (e.g., GBIF can't be reached); this catches anything else.
+            try
             {
-                await ImportDefinitionsAsync(() => DefinitionsFromRecognitionsAsync(taxonomy));
+                RecognitionFileTaxonomy taxonomy = databaseTaxonomy;
+                if (SourceRecognitions.IsChecked == true)
+                {
+                    await ImportDefinitionsAsync(() => DefinitionsFromRecognitionsAsync(taxonomy));
+                }
+                else if (SelectedChoiceField() is { } field)
+                {
+                    await ImportDefinitionsAsync(() => DefinitionsFromCommonNamesAsync(field.Entries));
+                }
             }
-            else if (SelectedChoiceField() is { } field)
+            catch (Exception ex)
             {
-                await ImportDefinitionsAsync(() => DefinitionsFromCommonNamesAsync(field.Entries));
+                Timelapse.DebuggingSupport.TracePrint.CatchException(ex.Message);
+                Dialogs.EditorTaxonListImportFailedDialog(this, ex.Message);
             }
         }
         #endregion
@@ -381,8 +391,10 @@ namespace TimelapseTemplateEditor.Dialog
                 {
                     return null;
                 }
-                catch (Exception ex) when (ex is SQLiteException or JsonException or IOException or UnauthorizedAccessException)
+                catch (Exception ex)
                 {
+                    // Expected: SQLiteException, JsonException, IOException, UnauthorizedAccessException. Anything else (e.g., a file whose
+                    // contents aren't laid out as expected) is reported the same way, rather than leaving the busy indicator up
                     failureReason = ex.Message;
                     return null;
                 }

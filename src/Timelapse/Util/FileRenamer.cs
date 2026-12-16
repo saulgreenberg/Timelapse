@@ -42,6 +42,9 @@ namespace Timelapse.Util
         public const string JournalFileName = "TimelapseRenameFiles.journal.json";
         public const string DefaultPattern = "{Folder}_{Date}_{Time}_{Counter}";
         private const string TempMarker = ".tlrename-";
+        private const int TempTokenLength = 8;
+        // How much longer a file's temporary name is than its old name: the marker and the token (see Rename)
+        private static readonly int TempSuffixLength = TempMarker.Length + TempTokenLength;
 
         // How the journal is written (made once, as recommended, rather than for every save)
         private static readonly JsonSerializerOptions JournalJsonOptions = new() { WriteIndented = true };
@@ -249,6 +252,13 @@ namespace Timelapse.Util
                 }
                 planned.NewName = baseName + Path.GetExtension(file.OldName);
                 string nameError = CheckFileName(baseName, Path.Combine(folderPath, planned.NewName));
+                // Renaming first moves the file to a temporary name (its old name plus a short suffix), so that path must fit too
+                int tempPathLength = Path.Combine(folderPath, file.OldName).Length + TempSuffixLength;
+                if (nameError == null && planned.WillRename && tempPathLength > Constant.File.MaxPathLength)
+                {
+                    nameError = $"The file's current path is too long to rename safely ({tempPathLength - TempSuffixLength} characters; " +
+                                $"renaming needs {TempSuffixLength} more, and the limit is {Constant.File.MaxPathLength})";
+                }
                 if (nameError != null)
                 {
                     planned.IsProblem = true;
@@ -562,7 +572,7 @@ namespace Timelapse.Util
 
             // Each file gets a unique temporary name for the first step
             string folderPath = Path.Combine(fileDatabase.RootPathToImages, relativePath ?? string.Empty);
-            string token = Guid.NewGuid().ToString("N")[..8];
+            string token = Guid.NewGuid().ToString("N")[..TempTokenLength];
             Journal journal = new()
             {
                 DatabasePath = fileDatabase.FilePath,

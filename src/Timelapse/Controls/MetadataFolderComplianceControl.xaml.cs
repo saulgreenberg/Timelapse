@@ -111,25 +111,25 @@ namespace Timelapse.Controls
             // If they are not present in the path list, then we know that these are folders that Timelapse does not associate with photos.
             // For example, if a/b/c is in the database, we know that a/b/c has images. However, unless they are also represented
             // by a RelativePath, we also need to  add a and a/b in the path list. 
-            PathList pathListKnownToTimelapse = new();
+            // The paths seen so far are kept in a set, as checking a list for each folder and parent took time growing with the square
+            // of the number of folders (minutes with tens of thousands). The result is the same: the database's paths as they are,
+            // then each parent folder not already seen (regardless of capitalization).
+            HashSet<string> knownPaths = new(StringComparer.OrdinalIgnoreCase);
+            List<PathItem> parentItems = [];
             foreach (PathItem item in MyPathList.Items)
             {
-                pathListKnownToTimelapse.Items.Add(item);
+                knownPaths.Add(item.Path);
                 string parent = GetParent(item.Path);
                 while (parent != string.Empty)
                 {
-                    if (false == pathListKnownToTimelapse.Items.Any(s =>
-                            s.Path.Equals(parent, StringComparison.OrdinalIgnoreCase)))
+                    if (knownPaths.Add(parent))
                     {
-                        pathListKnownToTimelapse.Items.Add(new(parent, false));
+                        parentItems.Add(new(parent, false));
                     }
                     parent = GetParent(parent);
                 }
             }
-            MyPathList.Items.AddRange(pathListKnownToTimelapse.Items);
-
-            // The above could create duplicate entries. So remove duplicate entries by path
-            MyPathList.Items = [.. MyPathList.Items.GroupBy(x => x).Select(d => d.First())];
+            MyPathList.Items.AddRange(parentItems);
 
             // At this point, we should have a pathlist that distinguishes :
             // - all relative paths and their component paths that are somehow covered in the Timelapse Database 
@@ -141,11 +141,11 @@ namespace Timelapse.Controls
             // Note that we set containsImages to false. While the physical folders may actually contain images, they are not known to Timelapse.
             foreach (string folder in physicalFolders)
             {
-                if (MyPathList.Items.Any(s => s.Path.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+                // knownPaths holds every path now in the list
+                if (knownPaths.Add(folder))
                 {
-                    continue;
+                    MyPathList.Items.Add(new(folder, false));
                 }
-                MyPathList.Items.Add(new(folder, false));
             }
 
             // Finally, sort and rebuild the tree and node structure from these paths. 
