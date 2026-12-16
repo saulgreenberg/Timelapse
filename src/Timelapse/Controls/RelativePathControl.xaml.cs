@@ -2033,20 +2033,17 @@ namespace Timelapse.Controls
                 tvi.IsSelected = true;
                 e.Handled = true; // So it doesn't propagate up the hierarchy
                 ContextMenu cm = tvi.ContextMenu;
-                if (null == cm || tvi.Tag is not Node)
+                if (null == cm || tvi.Tag is not Node node)
                 {
                     return;
                 }
                 if (cm.Tag is ContextMenuPlaceholder placeholder)
                 {
-                    Node folderNode = (Node)tvi.Tag;
-                    cm = TreeViewItemCreateContextMenu(tvi, folderNode.FolderExists, folderNode.ContainsImages, false == placeholder.IsRootFolder, placeholder.IsRootFolder);
+                    cm = TreeViewItemCreateContextMenu(tvi, node.FolderExists, node.ContainsImages, false == placeholder.IsRootFolder, placeholder.IsRootFolder);
                     tvi.ContextMenu = cm;
                 }
 
                 cm.IsOpen = true;
-
-                Node node = (Node)tvi.Tag;
 
                 string newFolderPath = Path.Combine(this.RootPathToImages, node.Path);
                 if (LogicalTreeHelper.FindLogicalNode(cm, "DeleteMenuItem") is MenuItem deleteMenuItem)

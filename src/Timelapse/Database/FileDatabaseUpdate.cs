@@ -1332,32 +1332,6 @@ namespace Timelapse.Database
             return Database.TableExists(tableName) && Database.ScalarGetScalarFromSelectAsInt(
                 $"SELECT COUNT(*) FROM {tableName} WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(folder ?? string.Empty)}") > 0;
         }
-
-        /// <summary>
-        /// Give a folder the same folder data at a level as another one has: copy the other folder's row in that level's table,
-        /// with the folder's path. Only for a deliberate copy chosen by the user (folder edits never copy folder data).
-        /// Returns false if there was nothing to copy or the copy failed.
-        /// </summary>
-        public bool MetadataCopyFolderData(int level, string fromPath, string toPath)
-        {
-            string tableName = MetadataComposeTableNameFromLevel(level);
-            if (false == Database.TableExists(tableName) || null == MetadataTablesByLevel || false == MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows))
-            {
-                return false;
-            }
-            List<string> dataColumns = [.. rows.ColumnNames.Where(column => column != DatabaseColumn.ID && column != DatabaseColumn.FolderDataPath)];
-            string columns = string.Join(", ", dataColumns.Prepend(DatabaseColumn.FolderDataPath));
-            string values = string.Join(", ", dataColumns.Prepend(Sql.Quote(toPath)));
-            string query = $"INSERT INTO {tableName} ({columns}) SELECT {values} FROM {tableName} " +
-                           $"WHERE {DatabaseColumn.FolderDataPath} = {Sql.Quote(fromPath)} COLLATE NOCASE LIMIT 1";
-            SqlOperationResult result = Database.ExecuteNonQueryWithRollback(query);
-            if (false == result.Success)
-            {
-                TracePrint.PrintMessage($"MetadataCopyFolderData: could not copy {tableName} '{fromPath}' to '{toPath}': {result}");
-                return false;
-            }
-            return true;
-        }
         #endregion
     }
 }

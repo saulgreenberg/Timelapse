@@ -253,7 +253,7 @@ namespace Timelapse.Util
                 planned.NewName = baseName + Path.GetExtension(file.OldName);
                 string nameError = CheckFileName(baseName, Path.Combine(folderPath, planned.NewName));
                 // Renaming first moves the file to a temporary name (its old name plus a short suffix), so that path must fit too
-                int tempPathLength = Path.Combine(folderPath, file.OldName).Length + TempSuffixLength;
+                int tempPathLength = Path.Combine(folderPath, file.OldName ?? string.Empty).Length + TempSuffixLength;
                 if (nameError == null && planned.WillRename && tempPathLength > Constant.File.MaxPathLength)
                 {
                     nameError = $"The file's current path is too long to rename safely ({tempPathLength - TempSuffixLength} characters; " +

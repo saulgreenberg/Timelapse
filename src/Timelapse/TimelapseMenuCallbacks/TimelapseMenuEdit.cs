@@ -88,7 +88,7 @@ namespace Timelapse
         // the rest are set elsewhere (above, and in EnableOrDisableMenusAndControls).
         private void EditMenuSetEnableStateForEmptyImageSet()
         {
-            bool filesSelected = DataHandler?.FileDatabase != null && DataHandler.FileDatabase.CountAllCurrentlySelectedFiles > 0;
+            bool filesSelected = DataHandler?.FileDatabase is { CountAllCurrentlySelectedFiles: > 0 };
             if (filesSelected)
             {
                 MenuItemFindImage.IsEnabled = true;

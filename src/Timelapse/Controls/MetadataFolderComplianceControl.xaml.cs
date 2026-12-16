@@ -605,7 +605,7 @@ namespace Timelapse.Controls
 
         private class PathList
         {
-            public List<PathItem> Items { get; set; } = [];
+            public List<PathItem> Items { get; private set; } = [];
 
             public void OrderInPlace()
             {
