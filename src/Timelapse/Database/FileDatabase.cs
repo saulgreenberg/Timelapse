@@ -1559,6 +1559,9 @@ namespace Timelapse.Database
         #endregion
 
         #region Deletions
+        // How many IDs each DELETE statement lists (well under SQLite's limits on a statement's length)
+        private const int DeleteIdsPerStatement = 500;
+
         // Delete the data (including markers associated with the images identified by the list of IDs.
         // Returns false if the deletion couldn't be saved (the user gave up retrying).
         // If the caller records the deletion for undo itself (isRecordedForUndo, e.g., Delete data), the undo history is kept.
@@ -1573,26 +1576,20 @@ namespace Timelapse.Database
                 return true;
             }
 
-            List<string> idClauses = [];
-            foreach (long fileID in fileIDs)
-            {
-                idClauses.Add(DatabaseColumn.ID + Sql.Equal + fileID);
-            }
             // Deleting isn't undoable (unless recorded by the caller), so earlier edits can no longer be undone either
             if (!isRecordedForUndo)
             {
                 UndoHistory.Clear("Files were deleted");
             }
-            // Delete FileData and Markers rows in one transaction so both succeed or both fail
+            // Delete FileData and Markers rows in one transaction so both succeed or both fail.
+            // The rows are deleted in batches (WHERE ID IN (...)) rather than one statement per row, which is much faster for many files.
             CreateBackupIfNeeded();
             List<string> deleteStatements = [];
-            foreach (string whereClause in idClauses)
+            foreach (long[] chunk in fileIDs.Chunk(DeleteIdsPerStatement))
             {
-                if (!string.IsNullOrEmpty(whereClause.Trim()))
-                {
-                    deleteStatements.Add(Sql.DeleteFrom + DBTables.FileData + Sql.Where + whereClause + "; ");
-                    deleteStatements.Add(Sql.DeleteFrom + DBTables.Markers + Sql.Where + whereClause + "; ");
-                }
+                string whereClause = $"{DatabaseColumn.ID} IN ({string.Join(",", chunk)})";
+                deleteStatements.Add(Sql.DeleteFrom + DBTables.FileData + Sql.Where + whereClause + "; ");
+                deleteStatements.Add(Sql.DeleteFrom + DBTables.Markers + Sql.Where + whereClause + "; ");
             }
             if (deleteStatements.Count > 0)
             {

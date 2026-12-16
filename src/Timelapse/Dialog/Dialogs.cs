@@ -824,10 +824,22 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
-        public static bool FilePathDeletedFileTooLongDialog(Window owner)
+        // tooLongCount of the totalCount files to delete have paths too long to back up: those are deleted outright, and the rest are backed up
+        public static bool FilePathDeletedFileTooLongDialog(Window owner, int tooLongCount, int totalCount)
         {
-            AppLog.Warning("FilePathDeletedFileTooLongDialog: Deleted file paths too long — files will not be backed up to the Deleted folder.");
-            const string title = "The files you want to delete won't be backed up";
+            AppLog.Warning($"FilePathDeletedFileTooLongDialog: {tooLongCount} of {totalCount} deleted file paths too long — those files will not be backed up to the Deleted folder.");
+            bool isAll = tooLongCount == totalCount;
+            bool isOne = totalCount == 1;
+            string title = isAll
+                ? $"The {(isOne ? "file" : "files")} you want to delete won't be backed up"
+                : $"{tooLongCount:N0} of the {totalCount:N0} files you want to delete won't be backed up";
+            string which = isAll
+                ? (isOne ? "this file's path in that folder is" : "these files' paths in that folder are")
+                : $"the paths of {tooLongCount:N0} of these files in that folder are";
+            string solution = isAll
+                ? $"[li] [b]Okay[/b] deletes {(isOne ? "this file without backing it" : "these files without backing them")} up. Undo can't put {(isOne ? "it" : "them")} back, or"
+                : $"[li] [b]Okay[/b] deletes those {tooLongCount:N0} files without backing them up, and backs up the others as usual. " +
+                  "Undo can then put back only the backed-up files, or";
             var dialog = new FormattedDialog()
             {
                 Owner = owner,
@@ -835,9 +847,9 @@ namespace Timelapse.Dialog
                 Icon = DialogIconType.Warning,
                 // Height = 380,
                 Problem = $"As a precaution, Timelapse normally backs up deleted files by moving them into the [e]{File.DeletedFilesFolder}[/e] folder. " +
-                          $"However, the new file paths are too long for Windows to do this.",
+                          $"However, {which} too long for Windows to do this.",
                 Reason = $"Windows cannot perform file operations if the file path is more than {File.MaxPathLength + 8} characters.",
-                Solution = $"[li] [b]Okay[/b] deletes these files without backing them up, or" +
+                Solution = solution +
                            $"[li] [b]Cancel[/b] aborts this operation.",
                 Hint = $"Alternately, shorten the path to your files. Here are two strategies:[br 2]" +
                            $"[ni] Move your image folder higher up the folder hierarchy, or" +

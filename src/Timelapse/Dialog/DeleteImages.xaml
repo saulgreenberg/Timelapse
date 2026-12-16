@@ -52,7 +52,7 @@
             <Label Name="DoneMessagePanel" Grid.Row="2" Margin="0,30,0,0" VerticalAlignment="Top" HorizontalAlignment="Center" Visibility="Collapsed" FontSize="18" FontWeight="Bold" Content="File Deleted." DockPanel.Dock="Top"/>
 
             <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-                <CheckBox Name="chkboxConfirm" IsChecked="False" Margin="0,5,5,0" Height="40" 
+                <CheckBox Name="chkboxConfirm" IsChecked="False" Margin="0,5,5,0" MinHeight="40"
                 Checked="ConfirmBox_Checked" Unchecked="ConfirmBox_Checked">
                     <TextBlock>
                         <Run Name="ConfirmCheckBoxText" FontWeight="Bold" Text="Click to confirm deletion of selected files and data " />

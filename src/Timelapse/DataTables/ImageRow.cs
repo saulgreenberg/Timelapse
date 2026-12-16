@@ -378,7 +378,9 @@ namespace Timelapse.DataTables
         // TODO File deletion backups is problematic as files in different relative paths could have the same file name (overwritting possible, ambiguity). Perhaps mirror the file structure as otherwise a previously deleted file could be overwritten
         // CODECLEANUP Should this method really be part of an image row?
         // Also gives where the file was moved to in the Deleted folder (null if it wasn't moved there), so that it can be moved back (undo)
-        public bool TryMoveFileToDeletedFilesFolder(string folderPath, bool backupDeletedFile, out string movedToPath)
+        // knownFolders (optional): the backup folders already known to exist, which aren't checked again; folders found or created are added to it.
+        // Deleting many files passes the same set for each, as checking each file's folder is slow on a network drive.
+        public bool TryMoveFileToDeletedFilesFolder(string folderPath, bool backupDeletedFile, out string movedToPath, HashSet<string> knownFolders = null)
         {
             movedToPath = null;
             string sourceFilePath = GetFilePath(folderPath);
@@ -389,25 +391,19 @@ namespace Timelapse.DataTables
 
             if (false == backupDeletedFile)
             {
-                // just delete the file, as we aren't backing it up.
-                try
-                {
-                    // delete the Destination file if it already exists.
-                    FilesFolders.TryDeleteFileIfExists(sourceFilePath);
-                    return true;
-                }
-                catch (UnauthorizedAccessException exception)
-                {
-                    TracePrint.PrintMessage("Could not delete " + sourceFilePath + Environment.NewLine + exception.Message + ": " + exception);
-                    return false;
-                }
+                // just delete the file, as we aren't backing it up. (False if it couldn't be deleted)
+                return FilesFolders.TryDeleteFileIfExists(sourceFilePath);
             }
 
             // Create a new target folder, if necessary.
             string deletedFilesFolderPath = Path.Combine(folderPath, Constant.File.DeletedFilesFolder);
-            if (!Directory.Exists(deletedFilesFolderPath))
+            if (knownFolders?.Contains(deletedFilesFolderPath) != true)
             {
-                Directory.CreateDirectory(deletedFilesFolderPath);
+                if (!Directory.Exists(deletedFilesFolderPath))
+                {
+                    Directory.CreateDirectory(deletedFilesFolderPath);
+                }
+                knownFolders?.Add(deletedFilesFolderPath);
             }
 
             // Get the sub-folder path from the root folder to the image, so we can reconstruct its path
@@ -415,13 +411,21 @@ namespace Timelapse.DataTables
 
             // If we can't create the destinaton folder sub-folder, we use the root delete folder
             string destinationFilePath = Path.Combine(deletedFilesFolderPath, destinationFolderPath, File);
-            if (!Directory.Exists(destinationFolderPath))
+            if (knownFolders?.Contains(destinationFolderPath) == true)
+            {
+                // Already known to exist
+            }
+            else if (Directory.Exists(destinationFolderPath))
+            {
+                knownFolders?.Add(destinationFolderPath);
+            }
+            else
             {
                 try
                 {
                     // If we can create the destinaton folder / sub-folder, the path is to that subfolder
                     Directory.CreateDirectory(destinationFolderPath);
-
+                    knownFolders?.Add(destinationFolderPath);
                 }
                 catch (Exception exception)
                 {

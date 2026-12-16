@@ -33,9 +33,14 @@ namespace Timelapse.Dialog
         private readonly bool deleteData;
         private readonly bool deleteCurrentImageOnly;
         private readonly bool backupDeletedFiles;
+        private readonly IReadOnlySet<long> filesTooLongToBackUp;
+        private readonly bool isBackupPreventedByLongPaths;
 
         private bool IsAnyDataUpdated;
         private int maxPathLength = 60;
+
+        // Deleting the data of at least this many files vacuums the database afterwards, to reclaim the space
+        private const int MinimumDeletedRowsToVacuum = 500;
         #endregion
 
         #region Constructor, Loaded
@@ -45,8 +50,13 @@ namespace Timelapse.Dialog
         /// -deleteData is true when the data associated with that image should be deleted.
         /// -useDeleteFlags is true when the user is trying to delete images with the deletion flag set, otherwise its the current image being deleted
         /// </summary>
-        public DeleteImages(Window owner, FileDatabase fileDatabase, ImageCache imageCache, List<ImageRow> filesToDelete, bool deleteImage, bool deleteData, bool deleteCurrentImageOnly, bool backupDeletedFiles) : base(owner)
+        /// -filesTooLongToBackUp: the IDs of files whose path in the DeletedFiles folder would be too long, which are deleted outright even when the others are backed up
+        /// -isBackupPreventedByLongPaths: no file is backed up because every file's path would be too long (rather than because of the user's preference)
+        public DeleteImages(Window owner, FileDatabase fileDatabase, ImageCache imageCache, List<ImageRow> filesToDelete, bool deleteImage, bool deleteData, bool deleteCurrentImageOnly, bool backupDeletedFiles,
+            IReadOnlySet<long> filesTooLongToBackUp = null, bool isBackupPreventedByLongPaths = false) : base(owner)
         {
+            this.filesTooLongToBackUp = filesTooLongToBackUp ?? new HashSet<long>();
+            this.isBackupPreventedByLongPaths = isBackupPreventedByLongPaths;
             // Check the arguments for null 
             ThrowIf.IsNullArgument(fileDatabase, nameof(fileDatabase));
             ThrowIf.IsNullArgument(imageCache, nameof(imageCache));
@@ -135,21 +145,7 @@ namespace Timelapse.Dialog
                            $"[li 2] if backed up, when the [i]{File.DeletedFilesFolder}[/i] is emptied." +
                             "[li 2] alternately, whether files are immediately and permanently deleted.";
 
-            if (deleteData && !deleteImage)
-            {
-                ConfirmCheckBoxText.Text = "Click to confirm permanent deletion of data for the selected file";
-                ConfirmCheckBoxTextHint.Text = "(Deleted data is not recoverable)";
-            }
-            else if (deleteData & deleteImage && !backupDeletedFiles)
-            {
-                ConfirmCheckBoxText.Text = "Click to confirm permanent deletion of the selected file and its data";
-                ConfirmCheckBoxTextHint.Text = "(Deleted data and permanently deleted files are not recoverable)";
-            }
-            else if (!deleteData & deleteImage && !backupDeletedFiles)
-            {
-                ConfirmCheckBoxText.Text = "Click to confirm permanent deletion of the selected file";
-                ConfirmCheckBoxTextHint.Text = "(Permanently deleted files are not recoverable)";
-            }
+            SetConfirmCheckBoxText(false);
 
             if (deleteImage)
             {
@@ -184,10 +180,12 @@ namespace Timelapse.Dialog
                 {
                     // Case 2: Delete the current image and its data
                     Message.DialogTitle += " and its data";
-                    Message.What +=
-                        $"[br]Permanently delete the data associated with this {imageOrVideo}.";
-                    Message.Result +=
-                        $"[li] The [b]data[/b] associated with this {imageOrVideo} is [b]permanently deleted[/b].";
+                    Message.What += IsUndoable
+                        ? $"[br]Delete the data associated with this {imageOrVideo}."
+                        : $"[br]Permanently delete the data associated with this {imageOrVideo}.";
+                    Message.Result += IsUndoable
+                        ? $"[li] The [b]data[/b] associated with this {imageOrVideo} is deleted. You can undo this with [e]Edit|Undo[/e]."
+                        : $"[li] The [b]data[/b] associated with this {imageOrVideo} is [b]permanently deleted[/b].";
                 }
             }
             else
@@ -197,11 +195,50 @@ namespace Timelapse.Dialog
 
                 Message.DialogTitle = $"Delete only the current {imageOrVideo}'s data";
                 Message.What = $"Delete the data associated with the current {imageOrVideo}.[br]Don't delete the {imageOrVideo}.";
-                Message.Result = $"[li] This data record will be removed.";
+                Message.Result = $"[li] This data record will be removed. You can undo this with [e]Edit|Undo[/e].";
                 Message.Result +=
                     $"[li] The {imageOrVideo} is still in its original location, but Timelapse will not display it unless a duplicate record exists..";
                 Message.Hint += $"[li] Deleting only the data is useful for removing an unwanted duplicate record of a file.";
             }
+        }
+
+        // Whether Edit | Undo can undo this deletion: deleting data is undoable unless the files are deleted outright (not backed up),
+        // as then they can't be put back. Deleting only files is undoable if they are backed up. (A very large deletion may still be
+        // too large to undo, which the status bar then says.)
+        private bool IsUndoable => !deleteImage || backupDeletedFiles;
+
+        // The confirmation checkbox's text (shown when data is deleted, or files are deleted outright), saying whether the deletion can be undone
+        private void SetConfirmCheckBoxText(bool isMultiple)
+        {
+            string files = isMultiple ? "selected files" : "selected file";
+            string data = isMultiple ? "their data" : "its data";
+            if (deleteData && !deleteImage)
+            {
+                ConfirmCheckBoxText.Text = $"Click to confirm deletion of data for the {files}";
+            }
+            else if (deleteData)
+            {
+                ConfirmCheckBoxText.Text = backupDeletedFiles
+                    ? $"Click to confirm deletion of the {files} and {data}"
+                    : $"Click to confirm permanent deletion of the {files} and {data}";
+            }
+            else
+            {
+                ConfirmCheckBoxText.Text = backupDeletedFiles
+                    ? $"Click to confirm deletion of the {files}"
+                    : $"Click to confirm permanent deletion of the {files}";
+            }
+            // When not undoable, the files are deleted outright because of the user's preference (or a path too long to back up),
+            // so say where to change it. Each line is kept short, as the checkbox shares its row with the buttons.
+            ConfirmCheckBoxTextHint.Text = IsUndoable
+                ? filesTooLongToBackUp.Count > 0
+                    ? $"(Edit | Undo can put back all but the {filesTooLongToBackUp.Count:N0} files" + Environment.NewLine +
+                      "whose paths are too long to back up)"
+                    : "(You can undo this with Edit | Undo)"
+                : isBackupPreventedByLongPaths
+                    ? "(Not recoverable, as the file paths are too long to back up)"
+                    : "(Not recoverable, as files are deleted immediately rather than backed up." + Environment.NewLine +
+                      "To back them up, see 'How deleted files are managed' in Options | Preferences)";
         }
 
         // Deleting multiple images - set up the UI
@@ -251,21 +288,7 @@ namespace Timelapse.Dialog
                 DeletedFilesListBox.Items.Add(lbi);
             }
 
-            if (deleteData && !deleteImage)
-            {
-                ConfirmCheckBoxText.Text = "Click to confirm permanent deletion of data for the selected file";
-                ConfirmCheckBoxTextHint.Text = "(Deleted data is not recoverable)";
-            }
-            else if (deleteData & deleteImage && !backupDeletedFiles)
-            {
-                ConfirmCheckBoxText.Text = "Click to confirm permanent deletion of the selected file and its data";
-                ConfirmCheckBoxTextHint.Text = "(Deleted data and permanently deleted files are not recoverable)";
-            }
-            else if (!deleteData & deleteImage && !backupDeletedFiles)
-            {
-                ConfirmCheckBoxText.Text = "Click to confirm permanent deletion of the selected file";
-                ConfirmCheckBoxTextHint.Text = "(Permanently deleted files are not recoverable)";
-            }
+            SetConfirmCheckBoxText(true);
 
             Message.Hint = $"[li] Select [e]Options|Preferences[/e] to manage deletion behavior, including:" +
                            $"[li 2] whether deleted files are actually backed up to this image set's [i]{File.DeletedFilesFolder}[/i] folder," +
@@ -303,8 +326,12 @@ namespace Timelapse.Dialog
                 {
                     // Case : Delete the images that have the delete flag set, and their data
                     Message.DialogTitle += "and their data";
-                    Message.What += $"[br]Permanently delete the data associated with these files.";
-                    Message.Result += $"[li] [Data is permanently deleted.";
+                    Message.What += IsUndoable
+                        ? $"[br]Delete the data associated with these files."
+                        : $"[br]Permanently delete the data associated with these files.";
+                    Message.Result += IsUndoable
+                        ? "[li] Their data is deleted. You can undo this with [e]Edit|Undo[/e]."
+                        : "[li] Their data is [b]permanently deleted[/b].";
 
 
                 }
@@ -324,7 +351,7 @@ namespace Timelapse.Dialog
                 Message.What =
                     $"Delete the data associated with {numberOfImagesToDelete} file(s)[br]Don't delete the files.";
                 Message.Result =
-                    $"[li]  {numberOfImagesToDelete} data records will be permanently deleted.";
+                    $"[li] {numberOfImagesToDelete} data records will be deleted. You can undo this with [e]Edit|Undo[/e].";
                 Message.Result +=
                     $"[li] The {numberOfImagesToDelete} file(s) are still in their original location, but Timelapse will not display them unless a duplicate record exists.";
                 Message.Hint += $"[li] Deleting only the data  is useful for removing unwanted duplicate records of a file.";
@@ -349,6 +376,20 @@ namespace Timelapse.Dialog
             await Task.Run(() =>
             {
                 int count = imagesToDelete.Count;
+                // The backup sub-folders already known to exist, so each file doesn't check (or create) its folder again
+                HashSet<string> knownBackupFolders = new(StringComparer.OrdinalIgnoreCase);
+                if (deleteFiles)
+                {
+                    // Release the image cache's hold on the files, so they can be moved or deleted. A garbage collection then frees
+                    // any file handles still held by released images. This is done once for all files: doing it for each file
+                    // (as was done before) took several minutes for thousands of files.
+                    foreach (ImageRow image in imagesToDelete)
+                    {
+                        imageCache.TryInvalidate(image.ID);
+                    }
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                }
                 foreach (ImageRow image in imagesToDelete)
                 {
                     if (Token.IsCancellationRequested)
@@ -362,14 +403,22 @@ namespace Timelapse.Dialog
 
                     if (deleteFiles)
                     {
-                        // We need to release the file handle to various images as otherwise we won't be able to move them
-                        // Release the image cache for this ID, if its actually in the cache  
-                        imageCache.TryInvalidate(image.ID);
-                        GC.Collect(); // See if this actually gets rid of the pointer to the image, as otherwise we get occassional exceptions
-                                      // SAULXXX Note that we should likely pop up a dialog box that displays non-missing files that we can't (for whatever reason) delete
-                                      // SAULXXX If we can't delete it, we may want to abort changing the various DeleteFlag 
-                                      // SAULXXX A good way is to put an 'image.ImageFileExists' field in, and then do various tests on that.
-                        if (image.TryMoveFileToDeletedFilesFolder(fileDatabase.RootPathToImages, backupDeletedFiles, out string movedToPath))
+                        // SAULXXX Note that we should likely pop up a dialog box that displays non-missing files that we can't (for whatever reason) delete
+                        // SAULXXX If we can't delete it, we may want to abort changing the various DeleteFlag
+                        // SAULXXX A good way is to put an 'image.ImageFileExists' field in, and then do various tests on that.
+                        // A file whose path in the DeletedFiles folder would be too long is deleted outright (the user was told)
+                        bool backupThisFile = backupDeletedFiles && !filesTooLongToBackUp.Contains(image.ID);
+                        bool isDeleted = image.TryMoveFileToDeletedFilesFolder(fileDatabase.RootPathToImages, backupThisFile, out string movedToPath, knownBackupFolders);
+                        if (!isDeleted && System.IO.File.Exists(image.GetFilePath(fileDatabase.RootPathToImages)))
+                        {
+                            // The file is there but couldn't be moved or deleted, perhaps as a released image still holds it open.
+                            // Free any such handles, and try once more.
+                            imageCache.TryInvalidate(image.ID);
+                            GC.Collect();
+                            GC.WaitForPendingFinalizers();
+                            isDeleted = image.TryMoveFileToDeletedFilesFolder(fileDatabase.RootPathToImages, backupThisFile, out movedToPath, knownBackupFolders);
+                        }
+                        if (isDeleted)
                         {
                             // keep track of the number of files actually delted
                             filesDeleted++;
@@ -421,8 +470,13 @@ namespace Timelapse.Dialog
                         fileDatabase.UndoHistory.Clear("A deletion could not be saved");
                     }
 
-                    // Vacuum the database to reclaim the space used by the deleted rows; failure is survivable (space not reclaimed)
-                    _ = fileDatabase.Database.Vacuum();
+                    // Vacuum the database to reclaim the space used by the deleted rows; failure is survivable (space not reclaimed).
+                    // Vacuuming rewrites the whole database, so it is only worth doing when many rows were deleted;
+                    // SQLite reuses the space freed by a few deleted rows anyway.
+                    if (imageIDsToDropFromDatabase.Count >= MinimumDeletedRowsToVacuum)
+                    {
+                        _ = fileDatabase.Database.Vacuum();
+                    }
                 }
                 else
                 {

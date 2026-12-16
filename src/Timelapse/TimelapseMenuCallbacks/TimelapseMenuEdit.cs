@@ -78,6 +78,35 @@ namespace Timelapse
                 DataHandler.ImageCache.Current.IsVideo &&
                 null != this.MarkableCanvas?.VideoPlayer?.MediaElement &&
                 this.MarkableCanvas.VideoPlayer.PlayOrPause.IsChecked == false;
+
+            EditMenuSetEnableStateForEmptyImageSet();
+        }
+
+        // The Edit menu is enabled for an empty image set, so that an edit that removed every file (e.g., deleting all files and their data)
+        // can be undone. Then only Undo, Redo, the Undo/Redo window and the image set's notes are enabled, as the other items act on files.
+        // Once there are files again, the items that are otherwise always enabled are enabled again;
+        // the rest are set elsewhere (above, and in EnableOrDisableMenusAndControls).
+        private void EditMenuSetEnableStateForEmptyImageSet()
+        {
+            bool filesSelected = DataHandler?.FileDatabase != null && DataHandler.FileDatabase.CountAllCurrentlySelectedFiles > 0;
+            if (filesSelected)
+            {
+                MenuItemFindImage.IsEnabled = true;
+                MenuItemShowQuickPasteWindow.IsEnabled = true;
+                MenuItemImportQuickPasteFromDB.IsEnabled = true;
+                MenuItemPopulateWithDarkImages.IsEnabled = true;
+                MenuItemDelete.IsEnabled = true;
+                MenuItemDateCorrection.IsEnabled = true;
+                MenuItemFindMissingFolder.IsEnabled = true;
+                return;
+            }
+            foreach (MenuItem item in MenuItemEdit.Items.OfType<MenuItem>())
+            {
+                if (item != MenuItemUndo && item != MenuItemRedo && item != MenuItemShowUndoStack && item != MenuItemLog)
+                {
+                    item.IsEnabled = false;
+                }
+            }
         }
         #endregion
 
@@ -727,35 +756,37 @@ namespace Timelapse
                 }
             }
 
-            // Delete the files
-            ImageRow longestFile = null;
-            int longestFilePathLength = 0;
-            if (deleteFiles)
+            // Files whose path in the DeletedFiles folder would be too long for Windows can't be backed up there. They are deleted outright,
+            // while the other files are still backed up. Finding them only checks the paths' lengths (no disk access), so it is quick even for many files.
+            HashSet<long> filesTooLongToBackUp = [];
+            bool isBackupPreventedByLongPaths = false;
+            if (deleteFiles && backupDeletedFiles)
             {
+                string deletedFilesFolderPath = Path.Combine(DataHandler.FileDatabase.RootPathToImages, Constant.File.DeletedFilesFolder);
                 foreach (ImageRow fileToDelete in filesToDelete)
                 {
-                    int thisFileLength = fileToDelete.File.Length + fileToDelete.RelativePath.Length;
-                    if (thisFileLength > longestFilePathLength)
+                    if (IsCondition.IsPathLengthTooLong(Path.Combine(deletedFilesFolderPath, fileToDelete.RelativePath, fileToDelete.File), FilePathTypeEnum.Deleted))
                     {
-                        longestFile = fileToDelete;
-                        longestFilePathLength = thisFileLength;
+                        filesTooLongToBackUp.Add(fileToDelete.ID);
                     }
                 }
-            }
-            if (longestFile != null && IsCondition.IsPathLengthTooLong(Path.Combine(DataHandler.FileDatabase.RootPathToImages, longestFile.RelativePath, Constant.File.DeletedFilesFolder, longestFile.File), FilePathTypeEnum.Deleted))
-            {
-                // Path is too long to back up
-                if (Dialogs.FilePathDeletedFileTooLongDialog(this) == false)
+                if (filesTooLongToBackUp.Count > 0 && Dialogs.FilePathDeletedFileTooLongDialog(this, filesTooLongToBackUp.Count, filesToDelete.Count) == false)
                 {
                     // User cancelled
                     return;
                 }
-                // User said delete anyways, so don't back up deleted files
-                backupDeletedFiles = false;
+                if (filesTooLongToBackUp.Count == filesToDelete.Count)
+                {
+                    // None can be backed up, so the deletion is the same as deleting files outright
+                    backupDeletedFiles = false;
+                    isBackupPreventedByLongPaths = true;
+                    filesTooLongToBackUp.Clear();
+                }
             }
-            // Delete the files
 
-            DeleteImages deleteImagesDialog = new(this, DataHandler.FileDatabase, DataHandler.ImageCache, filesToDelete, deleteFiles, deleteData, deleteCurrentImageOnly, backupDeletedFiles);
+            // Delete the files
+            DeleteImages deleteImagesDialog = new(this, DataHandler.FileDatabase, DataHandler.ImageCache, filesToDelete, deleteFiles, deleteData, deleteCurrentImageOnly, backupDeletedFiles,
+                filesTooLongToBackUp, isBackupPreventedByLongPaths);
             bool? result = deleteImagesDialog.ShowDialog();
             if (result == true)
             {

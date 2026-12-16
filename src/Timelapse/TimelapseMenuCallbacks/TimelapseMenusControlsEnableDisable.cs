@@ -45,7 +45,9 @@ namespace Timelapse
             MenuItemAnalyzeFolderStructure.IsEnabled = imageSetAvailable && metadataLevelsExists;
 
             // Edit menu
-            MenuItemEdit.IsEnabled = filesSelected;
+            // Enabled for an empty image set too, so that an edit that removed every file (e.g., deleting all files and their data) can be undone.
+            // In an empty image set, only Undo, Redo and a few other items in it are enabled (see Edit_SubmenuOpening).
+            MenuItemEdit.IsEnabled = imageSetAvailable;
             MenuItemDeleteCurrentFile.IsEnabled = filesSelected;
             MenuItemRestoreDefaults.IsEnabled = filesSelected;
             MenuItemPopulateFieldFromMetadata.IsEnabled = filesSelected;

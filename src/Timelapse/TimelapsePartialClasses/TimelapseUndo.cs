@@ -195,6 +195,9 @@ namespace Timelapse
                     BusyCancelIndicator.CancelButtonText = "Please wait...";
                 }
                 string doing = isUndo ? "Undoing" : "Redoing";
+                // An undo can bring back files to an empty image set (e.g., undoing deleting all files and their data), and a redo can remove them all.
+                // Either way, the menus and controls (disabled while the image set is empty) are then enabled or disabled to match.
+                bool wasEmpty = fileDatabase.CountAllCurrentlySelectedFiles == 0;
                 UndoApplyResult result = await fileDatabase.UndoApplyAsync(step, isUndo, showBusy
                     ? stage => BusyCancelIndicator.Message = stage switch
                     {
@@ -243,6 +246,10 @@ namespace Timelapse
                         if (step.RowChanges.Any(change => change.Table == DBTables.Markers))
                         {
                             UndoRefreshMarkersOfShownFile();
+                        }
+                        if (wasEmpty != (DataHandler.FileDatabase.CountAllCurrentlySelectedFiles == 0))
+                        {
+                            EnableOrDisableMenusAndControls();
                         }
                         UndoRefreshFolderData(step);
                         UndoFlashChangedFields(step);

@@ -28,6 +28,20 @@ namespace Timelapse
                 DataHandler.FileDatabase == null ||
                 DataHandler.FileDatabase.CountAllCurrentlySelectedFiles == 0)
             {
+                // An empty image set can still undo or redo, e.g., undo an edit that removed every file (such as deleting all files and their data)
+                if (DataHandler?.FileDatabase != null && IsCondition.IsKeyControlDown() && currentKey.Key is Key.Z or Key.Y)
+                {
+                    bool isRedo = currentKey.Key == Key.Y || IsCondition.IsKeyShiftDown();
+                    // As in Handle_PreviewKeyDown, a text box (e.g., the Find box) with typing of its own to undo or redo keeps the key
+                    if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase textBox && (isRedo ? textBox.CanRedo : textBox.CanUndo))
+                    {
+                        return;
+                    }
+                    currentKey.Handled = true;
+                    UndoOrRedoAsync(!isRedo).ContinueWith(t => System.Diagnostics.Trace.WriteLine(t.Exception), System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                    return;
+                }
+
                 // PERHAPS BUG - this only works when the datagrid pane is in a tab, and when files are loaded.
                 // Maybe we need to change the enable state?
                 // TODO: Not really sure what these keys do.
