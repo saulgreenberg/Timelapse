@@ -36,13 +36,13 @@ namespace Timelapse.Dialog
             this.MessageDivergence.Solution += showOptionToLoadImages
                 ? "[li][b]Cancel[/b]: to abort loading images. You can then reorganize your folders and images to match your metadata structure." +
                   "[li][b]Okay[/b]   to continue loading images anyways." +
-                  "[li][b]Fix using Folder editor (after loading)[/b]: to continue loading images, then fix the folders in the folder editor. Its [i]Preview and repair...[/i] button moves them for you, and [i]Undo[/i] reverses it."
-                : "[li]To fix them, click [b]Open folder editor[/b]. Its [i]Preview and repair...[/i] button moves them for you, and [i]Undo[/i] reverses it.";
+                  "[li][b]Fix using Folder Editor (after loading)[/b]: to continue loading images, then fix the folders in the Folder Editor. Its [i]Preview and repair...[/i] button moves them for you, and [i]Undo[/i] reverses it."
+                : "[li]To fix them, click [b]Open Folder Editor[/b]. Its [i]Preview and repair...[/i] button moves them for you, and [i]Undo[/i] reverses it.";
             // The Open folder editor button is shown only if some folders don't fit (see MetadataFolderComplianceControl)
             if (showOptionToLoadImages)
             {
                 // Opened while loading images: the folder editor can only fix the folders once the files are loaded
-                this.OpenFolderEditorButton.Content = "Fix using _Folder editor (after loading)";
+                this.OpenFolderEditorButton.Content = "Fix using _Folder Editor (after loading)";
             }
             else
             {

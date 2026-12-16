@@ -180,6 +180,18 @@ namespace Timelapse.ControlsMetadata
             }
         }
 
+        // Show every level's folder data as it now is (e.g., after the folder editor changed it), for the current image's folders
+        public void RefreshAllPanels()
+        {
+            foreach (TabItem tabItem in TabControl.Items)
+            {
+                if (tabItem.Content is MetadataDataEntryPanel panel)
+                {
+                    panel.RefreshAfterUndo();
+                }
+            }
+        }
+
         // Show the metadata table's current value for this control in the panel at this level
         public void RefreshContent(int level, string dataLabel)
         {

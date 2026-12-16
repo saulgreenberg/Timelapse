@@ -1899,7 +1899,7 @@ namespace Timelapse.Controls
                 MenuItem menuItemDeleteFolder = new()
                 {
                     Name = "DeleteMenuItem",
-                    Header = "Delete folder (but only if its empty)",
+                    Header = "Delete folder (but only if it's empty)",
                     Tag = tvi,
                     IsEnabled = folderExists
                 };
@@ -1942,27 +1942,28 @@ namespace Timelapse.Controls
             contextMenu.Items.Add(new Separator());
             contextMenu.Items.Add(menuItemMoveImagesToNewFolder);
 
-            // Put a folder that doesn't fit the folder levels at the lowest level. Shown only where it applies (set when the menu opens)
+            // Put a folder that doesn't fit the folder levels at the lowest level. Shown only if the template defines folder levels,
+            // and enabled where it applies, with a tooltip saying why not (set when the menu opens)
             MenuItem menuItemMoveUpToLevel = new()
             {
                 Name = "MoveUpToLevelMenuItem",
                 Tag = tvi,
-                Visibility = Visibility.Collapsed,
-                ToolTip = "Move this folder, with its sub-folders, into the folder above it at the level just above the lowest level, so it's at the lowest level"
+                Visibility = Visibility.Collapsed
             };
+            ToolTipService.SetShowOnDisabled(menuItemMoveUpToLevel, true);
             menuItemMoveUpToLevel.Click += MenuItemMoveUpToLevel_Click;
             contextMenu.Items.Add(menuItemMoveUpToLevel);
             MenuItem menuItemMoveDownToLevel = new()
             {
                 Name = "MoveDownToLevelMenuItem",
                 Tag = tvi,
-                Visibility = Visibility.Collapsed,
-                ToolTip = "Create new folders named after the levels, and move this folder into them, so it's at the lowest level"
+                Visibility = Visibility.Collapsed
             };
+            ToolTipService.SetShowOnDisabled(menuItemMoveDownToLevel, true);
             menuItemMoveDownToLevel.Click += MenuItemMoveDownToLevel_Click;
             contextMenu.Items.Add(menuItemMoveDownToLevel);
 
-            // Folder data: copy a folder's data, paste it into another folder at the same level, and show it.
+            // Folder data: copy a folder's data, paste it into another folder at the same level, and edit it (creating it if needed).
             // Shown only if the template defines folder levels; enabled and described when the menu opens
             contextMenu.Items.Add(new Separator { Name = "FolderDataSeparator", Visibility = Visibility.Collapsed });
             MenuItem menuItemCopyFolderData = new()
@@ -1985,16 +1986,16 @@ namespace Timelapse.Controls
             ToolTipService.SetShowOnDisabled(menuItemPasteFolderData, true);
             menuItemPasteFolderData.Click += MenuItemPasteFolderData_Click;
             contextMenu.Items.Add(menuItemPasteFolderData);
-            MenuItem menuItemShowFolderData = new()
+            MenuItem menuItemEditFolderData = new()
             {
-                Name = "ShowFolderDataMenuItem",
-                Header = "Show folder data...",
+                Name = "EditFolderDataMenuItem",
+                Header = "Edit folder data...",
                 Tag = tvi,
                 Visibility = Visibility.Collapsed
             };
-            ToolTipService.SetShowOnDisabled(menuItemShowFolderData, true);
-            menuItemShowFolderData.Click += MenuItemShowFolderData_Click;
-            contextMenu.Items.Add(menuItemShowFolderData);
+            ToolTipService.SetShowOnDisabled(menuItemEditFolderData, true);
+            menuItemEditFolderData.Click += MenuItemEditFolderData_Click;
+            contextMenu.Items.Add(menuItemEditFolderData);
 
             tvi.ContextMenuOpening += ContextMenu_ContextMenuOpening;
             return contextMenu;
@@ -2026,17 +2027,23 @@ namespace Timelapse.Controls
                     deleteMenuItem.IsEnabled = node.FolderExists && Directory.Exists(newFolderPath);
                 }
 
-                // Move up/down to the lowest level: shown only for folders that don't fit the folder levels in a way the command can fix
+                // Move up/down to the lowest level: shown whenever the template defines folder levels, and enabled only for folders that don't fit
+                // them in a way the command can fix (the tooltip says why not)
                 int lowestLevel = FileDatabase.MetadataInfo?.RowCount ?? 0;
+                Visibility levelsVisibility = lowestLevel > 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (LogicalTreeHelper.FindLogicalNode(cm, "MoveUpToLevelMenuItem") is MenuItem moveUpMenuItem)
                 {
                     moveUpMenuItem.Header = $"Move up to the {LevelName(lowestLevel)} level...";
-                    moveUpMenuItem.Visibility = CanMoveUpToLowestLevel(node) ? Visibility.Visible : Visibility.Collapsed;
+                    moveUpMenuItem.Visibility = levelsVisibility;
+                    moveUpMenuItem.IsEnabled = CanMoveUpToLowestLevel(node);
+                    moveUpMenuItem.ToolTip = MoveUpToLowestLevelToolTip(node, lowestLevel);
                 }
                 if (LogicalTreeHelper.FindLogicalNode(cm, "MoveDownToLevelMenuItem") is MenuItem moveDownMenuItem)
                 {
                     moveDownMenuItem.Header = $"Move down to the {LevelName(lowestLevel)} level...";
-                    moveDownMenuItem.Visibility = CanMoveDownToLowestLevel(node) ? Visibility.Visible : Visibility.Collapsed;
+                    moveDownMenuItem.Visibility = levelsVisibility;
+                    moveDownMenuItem.IsEnabled = CanMoveDownToLowestLevel(node);
+                    moveDownMenuItem.ToolTip = MoveDownToLowestLevelToolTip(node, lowestLevel);
                 }
 
                 UpdateFolderDataMenuItems(cm, node, lowestLevel);
@@ -2059,8 +2066,8 @@ namespace Timelapse.Controls
             }
             MenuItem copyItem = LogicalTreeHelper.FindLogicalNode(cm, "CopyFolderDataMenuItem") as MenuItem;
             MenuItem pasteItem = LogicalTreeHelper.FindLogicalNode(cm, "PasteFolderDataMenuItem") as MenuItem;
-            MenuItem showItem = LogicalTreeHelper.FindLogicalNode(cm, "ShowFolderDataMenuItem") as MenuItem;
-            foreach (MenuItem item in new[] { copyItem, pasteItem, showItem }.Where(item => item != null))
+            MenuItem editItem = LogicalTreeHelper.FindLogicalNode(cm, "EditFolderDataMenuItem") as MenuItem;
+            foreach (MenuItem item in new[] { copyItem, pasteItem, editItem }.Where(item => item != null))
             {
                 item.Visibility = visibility;
             }
@@ -2094,10 +2101,12 @@ namespace Timelapse.Controls
                     : hasData ? $"Replace this folder's {LevelName(level)} data with {copiedFrom} (you'll be warned first)"
                     : $"Give this folder {copiedFrom}";
             }
-            if (showItem != null)
+            if (editItem != null)
             {
-                showItem.IsEnabled = isAtALevel;
-                showItem.ToolTip = isAtALevel ? $"Show this folder's {LevelName(level)} data" : belowLowest;
+                editItem.IsEnabled = isAtALevel;
+                editItem.ToolTip = false == isAtALevel ? belowLowest
+                    : hasData ? $"Show and edit this folder's {LevelName(level)} data"
+                    : $"This folder has no {LevelName(level)} data yet: create it, and fill it in";
             }
         }
 
@@ -2201,8 +2210,7 @@ namespace Timelapse.Controls
             }
 
             // Keep the folder's current row (with its ID) so Undo can put it back
-            FileDatabase.FolderDataRowCopy savedRow = FileDatabase.CopyFolderDataRowsInOrUnderFolders([path])
-                .FirstOrDefault(row => row.Level == level && string.Equals(row.Values.GetValueOrDefault(DatabaseColumn.FolderDataPath), path, StringComparison.OrdinalIgnoreCase));
+            FileDatabase.FolderDataRowCopy savedRow = CopyFolderDataRow(level, path);
             if (false == FileDatabase.SetFolderDataRow(level, path, copiedFolderData.Values))
             {
                 DisplayFeedback("Nothing was pasted", "Timelapse couldn't update its data file with the folder data.");
@@ -2214,11 +2222,12 @@ namespace Timelapse.Controls
             Flash(TreeViewFindMatchingPath(path));
             AddUndoStep($"paste {levelName} data into {node.Name}",
                 savedRow == null ? "The pasted folder data will be removed." : "Its old folder data will be put back.", pathListBefore,
-                () => UndoPasteFolderData(level, path, savedRow));
+                () => UndoFolderDataChange(level, path, savedRow));
         }
 
-        // Undo pasting folder data: put back the folder's old data at that level (savedRow), or remove the pasted data if it had none (null)
-        private (bool Done, string FlashPath) UndoPasteFolderData(int level, string path, FileDatabase.FolderDataRowCopy savedRow)
+        // Undo a change to one folder's data (Paste folder data, Edit folder data): put back the folder's old data at that level (savedRow),
+        // or remove its data if it had none before (null)
+        private (bool Done, string FlashPath) UndoFolderDataChange(int level, string path, FileDatabase.FolderDataRowCopy savedRow)
         {
             if (false == FileDatabase.PutBackFolderDataRow(level, path, savedRow))
             {
@@ -2228,8 +2237,33 @@ namespace Timelapse.Controls
             return (true, path);
         }
 
-        // Show folder data: the folder's data at its level, as a table of field labels and values
-        private void MenuItemShowFolderData_Click(object sender, RoutedEventArgs e)
+        // A copy of a folder's data row at a level (every column, including its ID and its path as stored), or null if it has none.
+        // Paths match regardless of capitalization. Also for the root folder (level 1)
+        private FileDatabase.FolderDataRowCopy CopyFolderDataRow(int level, string path)
+        {
+            if (FileDatabase.MetadataTablesByLevel == null || false == FileDatabase.MetadataTablesByLevel.TryGetValue(level, out DataTableBackedList<MetadataRow> rows) || rows == null)
+            {
+                return null;
+            }
+            MetadataRow row = rows.FirstOrDefault(r => string.Equals(r[DatabaseColumn.FolderDataPath] ?? string.Empty, path ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+            return row == null ? null : new(level, rows.ColumnNames.ToDictionary(column => column, column => row[column]));
+        }
+
+        // Whether two copies of a folder's data row hold the same values (both null: the folder had no data either time)
+        private static bool IsSameFolderData(FileDatabase.FolderDataRowCopy first, FileDatabase.FolderDataRowCopy second)
+        {
+            if (first == null || second == null)
+            {
+                return first == null && second == null;
+            }
+            return first.Values.Count == second.Values.Count
+                   && first.Values.All(pair => second.Values.TryGetValue(pair.Key, out string value) && string.Equals(pair.Value ?? string.Empty, value ?? string.Empty, StringComparison.Ordinal));
+        }
+
+        // Edit folder data: the folder's data at its level in a dialog with the same panel as the main window's folder data tab (without its
+        // folder navigation), where its data can be created and edited. Changes are saved as they are made; if any were, they become one
+        // Undo step here, which puts the folder's data back as it was (or removes it, if it was created).
+        private void MenuItemEditFolderData_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not MenuItem { Tag: TreeViewItem tvi } || tvi.Tag is not Node node)
             {
@@ -2237,21 +2271,36 @@ namespace Timelapse.Controls
             }
             string path = node.Path ?? string.Empty;
             int level = LevelOf(path);
+            if (level > (FileDatabase.MetadataInfo?.RowCount ?? 0))
+            {
+                return;
+            }
             string levelName = LevelName(level);
             bool isRoot = string.IsNullOrEmpty(path);
             string folderName = isRoot ? "the root folder" : $"[i]{node.Name}[/i]";
-            Dictionary<string, string> values = GetFolderDataValues(level, path);
-            List<(string DataLabel, string Label)> fields = FolderDataFields(level);
-            string what = values == null
-                ? $"{(isRoot ? "The root folder" : folderName)} has no {levelName} data yet, so all its fields are blank."
-                : $"The {levelName} data of {folderName}" + (isRoot ? "." : $" ({path}).");
-            if (fields.Count == 0)
+
+            // The folder's data before, and its path as stored (the data is found by that exact path when saving, so it's used for the panel)
+            FileDatabase.FolderDataRowCopy before = CopyFolderDataRow(level, path);
+            string folderDataPath = before?.Values.GetValueOrDefault(DatabaseColumn.FolderDataPath) ?? path;
+
+            string what = $"The {levelName} data of {folderName}" + (isRoot ? "." : $" ({path}).") +
+                          (before == null ? " It has none yet: create it with the button below, then fill it in." : string.Empty) +
+                          "[br]Changes are saved as you make them. The Folder Editor's [i]Undo[/i] reverses them all at once.";
+            FolderDataEditor editor = new(ParentDialogWindow, level, folderDataPath, $"{levelName} data of {(isRoot ? "the root folder" : node.Name)}", what);
+            editor.ShowDialog();
+
+            FileDatabase.FolderDataRowCopy after = CopyFolderDataRow(level, folderDataPath);
+            if (IsSameFolderData(before, after))
             {
-                what += $"[br]Your template defines no fields for the {levelName} level.";
+                return;
             }
-            FolderDataViewer viewer = new(ParentDialogWindow, $"{levelName} data of {(string.IsNullOrEmpty(path) ? "the root folder" : node.Name)}", what,
-                fields.Select(field => (field.Label, values?.GetValueOrDefault(field.DataLabel) ?? string.Empty)));
-            viewer.ShowDialog();
+            WereEditsMade = true;
+            PathList pathListBefore = MyPathList.DeepClone();
+            RebuildTreeAndNodes();
+            Flash(TreeViewFindMatchingPath(path));
+            AddUndoStep($"edit the {levelName} data of {(isRoot ? "the root folder" : node.Name)}",
+                before == null ? "The folder data created will be removed." : "Its folder data will be put back as it was.", pathListBefore,
+                () => UndoFolderDataChange(level, folderDataPath, before));
         }
         #endregion
 
@@ -2316,6 +2365,30 @@ namespace Timelapse.Controls
                     AddUndoStep($"create the folder {newFolderNode.Name}", null, pathListBefore, () => UndoCreateFolder(newFolderPath));
                 }
             }
+        }
+
+        // The tooltips of Move up / Move down to the lowest level: what it does if it applies to the folder, otherwise why not
+        // (in the same order as the checks in CanMoveUpToLowestLevel and CanMoveDownToLowestLevel)
+        private string MoveUpToLowestLevelToolTip(Node node, int lowestLevel)
+        {
+            string lowestName = LevelName(lowestLevel);
+            return lowestLevel < 2 ? "Your template has only one folder level, so there is no level to move a folder into"
+                : LevelOf(node.Path) <= lowestLevel ? $"Only for a folder below the {lowestName} level"
+                : "Move this folder, with its sub-folders, into the folder above it at the level just above the lowest level, so it's at the lowest level";
+        }
+
+        private string MoveDownToLowestLevelToolTip(Node node, int lowestLevel)
+        {
+            string lowestName = LevelName(lowestLevel);
+            int level = LevelOf(node.Path);
+            return lowestLevel < 2 ? "Your template has only one folder level, so there are no levels to create above a folder"
+                : string.IsNullOrEmpty(node.Path) ? "The root folder can't be moved"
+                : level == lowestLevel ? $"This folder is already at the {lowestName} level"
+                : level > lowestLevel ? $"Only for a folder above the {lowestName} level (this one is below it: use Move up)"
+                : false == node.ContainsImages ? $"Only for a folder with image or video files of its own (a folder without them fits above the {lowestName} level)"
+                : node.Children.Count > 0 ? $"Only for a folder without sub-folders, as they would end up below the {lowestName} level (Preview and repair... can fix this folder)"
+                : false == node.FolderExists ? "This folder is missing on disk (use Find this missing folder... first)"
+                : "Create new folders named after the levels, and move this folder into them, so it's at the lowest level";
         }
 
         // Move up to the lowest level: for a folder below the lowest level, when there is a level above the lowest one to move it into
@@ -2586,7 +2659,7 @@ namespace Timelapse.Controls
         private bool TryBeginJournal(FolderEditJournal.Journal journal, bool quiet)
         {
             string problem = FolderEditJournal.Exists(FileDatabase)
-                ? "An earlier change in the folder editor couldn't be finished. Close and reopen the image set, so Timelapse can finish it or put it back, then try again."
+                ? "An earlier change in the Folder Editor couldn't be finished. Close and reopen the image set, so Timelapse can finish it or put it back, then try again."
                 : FolderEditJournal.TryBegin(FileDatabase, journal, out string saveProblem) ? null : saveProblem;
             if (problem == null)
             {

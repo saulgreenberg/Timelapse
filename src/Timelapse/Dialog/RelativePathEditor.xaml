@@ -16,12 +16,12 @@
                                       DialogTitle="Timelapse Folder Editor"
                                       ShowExplanationVisibility="True"
                                       What="Rename, move, and delete sub-folders already loaded into Timelapse, and create new sub-folders as desired.
-                                        [li] You can also rename the image and video files in a folder, using a name pattern ([i]Rename files...[/i]).
+                                        [li] You can also rename the image and video files in your folder, and edit its folder data.
                                         [li] Changes are made both to your folders on disk and to Timelapse's data."
                                        
                                       Solution="Edit folders much as you would in Windows Explorer:
                                         [li] drag and drop a folder to move it into another folder;
-                                        [li] right-click a folder for all other operations.
+                                        [li] right-click a folder for other operations, e.g., creating/moving/renaming/deleting folders, copying/editing folder data, and more.
                                         [li] Use [i]Undo[/i] to reverse your changes, one at a time, until you click [i]Done[/i]."
                                       
                                       Hint="Folder icons show:

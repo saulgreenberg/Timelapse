@@ -3730,7 +3730,7 @@ namespace Timelapse.Dialog
                 // Height = 255,
                 Reason = (RecognizerImportResultEnum.JsonFileCouldNotBeRead == importError)
                     ? "The Json recognition file could not be read."
-                    : "There were problems trying to import the recogntion data. We are not sure why this happened.",
+                    : "There were problems trying to import the recognition data. We are not sure why this happened.",
                 Result = "Recognition data was not imported"
             };
             dialog.BuildAndShowDialog();
@@ -3760,7 +3760,7 @@ namespace Timelapse.Dialog
                            $"[li] [b]Okay[/b] to import the recognitions anyways (if you know how to resolve this)",
                 Hint = string.IsNullOrWhiteSpace(samplePath)
                     ? $"The problem is that the recognition file contains no files! You probably want to Cancel."
-                    : $"An example file path found in the recogntion file is:[br 2]" +
+                    : $"An example file path found in the recognition file is:[br 2]" +
                       $"[li] #DarkSlateGray[[e]{samplePath}[/e]] " +
                       $"[li] Examine that path to see if this file path matches an actual image file's location."
             };

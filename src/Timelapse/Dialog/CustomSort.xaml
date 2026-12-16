@@ -51,8 +51,8 @@
             <ComboBox Name="SecondaryComboBox" Padding ="10,0,5,0" MinWidth="150" Height="25" VerticalAlignment="Center" VerticalContentAlignment="Center" Grid.Row="0" Grid.Column="3"/>
             <RadioButton Name="PrimaryAscending" Content="Ascending &#8593;" GroupName="RB1" MinWidth="150"  Margin="0,10,0,0" Grid.Row="1" Grid.Column="1" IsChecked="True"/>
             <RadioButton Name="SecondaryAscending" Content="Ascending &#8593;" GroupName="RB2" MinWidth="150"  Margin="0,10,0,0" Grid.Row="1" Grid.Column="3" IsChecked="True"/>
-            <RadioButton Name="PrimaryDescending" Content="Decending &#8595;" GroupName="RB1" MinWidth="150" Margin="0,5,0,0" Grid.Row="2" Grid.Column="1"/>
-            <RadioButton Name="SecondaryDescending" Content="Decending &#8595;" GroupName="RB2" MinWidth="150" Margin="0,5,0,0"  Grid.Row="2" Grid.Column="3"/>
+            <RadioButton Name="PrimaryDescending" Content="Descending &#8595;" GroupName="RB1" MinWidth="150" Margin="0,5,0,0" Grid.Row="2" Grid.Column="1"/>
+            <RadioButton Name="SecondaryDescending" Content="Descending &#8595;" GroupName="RB2" MinWidth="150" Margin="0,5,0,0"  Grid.Row="2" Grid.Column="3"/>
         </Grid>
     </DockPanel>
 </Window>

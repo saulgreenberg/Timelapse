@@ -979,14 +979,15 @@ namespace Timelapse.Database
         }
 
         /// <summary>
-        /// Undo SetFolderDataRow (Folder editor | Undo): remove the folder's data at that level, then put back the row it had before
-        /// (savedRow, with its old ID), or none if savedRow is null, in one transaction.
+        /// Undo a change to one folder's data (Folder editor | Undo of Paste folder data or Edit folder data): remove the folder's data at that
+        /// level, then put back the row it had before (savedRow, with its old ID), or none if savedRow is null, in one transaction.
+        /// Also for the root folder (level 1, whose path is empty).
         /// Returns false if the database couldn't be updated (after offering to retry), in which case nothing was changed.
         /// </summary>
         public bool PutBackFolderDataRow(int level, string path, FolderDataRowCopy savedRow)
         {
             string tableName = MetadataComposeTableNameFromLevel(level);
-            if (level <= 1 || false == Database.TableExists(tableName))
+            if (level < 1 || false == Database.TableExists(tableName))
             {
                 return false;
             }
@@ -995,13 +996,14 @@ namespace Timelapse.Database
             return ExecuteFolderPathQueries(queries, null, null, "put back the folder data in the data file", "Folder data was changed");
         }
 
-        // Queries that put copied folder data rows back, each with its old ID
+        // Queries that put copied folder data rows back, each with its old ID. (Copies of the root folder's row, at level 1, come only from
+        // PutBackFolderDataRow: CopyFolderDataRowsInOrUnderFolders and CopyAllFolderDataRows leave it out, as folder moves never change it)
         private void AddInsertFolderDataRowQueries(List<string> queries, List<FolderDataRowCopy> savedRows)
         {
             foreach (FolderDataRowCopy savedRow in savedRows ?? [])
             {
                 string tableName = MetadataComposeTableNameFromLevel(savedRow.Level);
-                if (savedRow.Level <= 1 || false == Database.TableExists(tableName))
+                if (savedRow.Level < 1 || false == Database.TableExists(tableName))
                 {
                     continue;
                 }

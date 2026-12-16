@@ -40,7 +40,7 @@
 
                 <!-- New based on as standard-->
                 <MenuItem Name="MenuFileNewTemplateFromStandard" Header="_New template based on a standard&#x2026;" ToolTip="Create a new data template file based on a particular standard">
-                    <MenuItem Name="MenuFileNewAlbertaMetadataStandard" Header="_Alberta Metadata Standard.&#x2026;" 
+                    <MenuItem Name="MenuFileNewAlbertaMetadataStandard" Header="_Alberta Metadata Standard&#x2026;" 
                               Click="MenuFileNewFromStandardResourceFile_Click" 
                               Tag ="AlbertaMetadataStandards"
                               ToolTip="Create a new data template file based on the Alberta Metadata Standard. You can edit it afterwards if desired.">
@@ -49,7 +49,7 @@
                         </MenuItem.Icon>
                     </MenuItem>
 
-                    <MenuItem Name="MenuFileNewAlbertaMetadataStandardProgramatically" Header="_Alberta Metadata Standard (programatically)&#x2026;" 
+                    <MenuItem Name="MenuFileNewAlbertaMetadataStandardProgramatically" Header="_Alberta Metadata Standard (programmatically)&#x2026;" 
                               Visibility ="Collapsed"
                               Click="MenuFileNewAlbertaMetadataStandardProgramatically_Click" 
                               ToolTip="Create a new data template file based on the Alberta Metadata Standard. You can edit it afterwards if desired.">
@@ -68,7 +68,7 @@
                         </MenuItem.Icon>
                     </MenuItem>
 
-                    <MenuItem Name="MenuFileNewCameratrapDPProgrammaticaly" Header="_CamtrapDP (programatically)&#x2026;" 
+                    <MenuItem Name="MenuFileNewCameratrapDPProgrammaticaly" Header="_CamtrapDP (programmatically)&#x2026;" 
                               Visibility ="Collapsed"
                               Click="MenuFileNewCameratrapDPProgramatically_Click" 
                               ToolTip="Create a new data template file based on the CamtrapDP standard. You can edit it afterwards if desired.">

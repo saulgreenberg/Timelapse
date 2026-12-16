@@ -66,6 +66,24 @@ namespace Timelapse.ControlsMetadata
             this.ButtonPreviousFolder.ToolTip = $"Go to the previous {tabHeader} folder{Environment.NewLine}• the displayed image will change to an image in that folder";
             this.ButtonNextFolder.ToolTip = $"Go to the next {tabHeader} folder{Environment.NewLine}• the displayed image will change to an image in that folder";
         }
+
+        // In a dialog (Folder editor | Edit folder data): the panel for one folder at this level, given by its folder data path (as stored, if it has data).
+        // There is no tab to style, no folder navigation, and no warning about where the current image is, as the panel isn't about an image.
+        public MetadataDataEntryPanel(int level, string folderDataPath)
+        {
+            InitializeComponent();
+            Level = level;
+            ParentTab = null;
+            IsInDialog = true;
+            DataTableBackedList<MetadataInfoRow> metadataInfo = FileDatabase.MetadataInfo;
+            ExpectedImageLevel = metadataInfo == null ? 1 : metadataInfo[metadataInfo.RowCount - 1].Level;
+            ButtonPreviousFolder.Visibility = Visibility.Collapsed;
+            ButtonNextFolder.Visibility = Visibility.Collapsed;
+            RelativePathToCurrentFolder = folderDataPath ?? string.Empty;
+        }
+
+        // Whether the panel is in a dialog for one folder rather than in a tab following the current image (see the constructor above)
+        private bool IsInDialog { get; }
         #endregion
 
 
@@ -381,7 +399,11 @@ namespace Timelapse.ControlsMetadata
                 ? 0 : string.Empty == imageFolderPath
                 ? 1 : imageFolderPath.Split(Path.DirectorySeparatorChar).Length + 1;
             ImageLevelLocationStatusEnum imageLevelLocationStatus = ImageLevelLocationStatusEnum.Okay;
-            if (levelsInPath == ExpectedImageLevel)
+            if (IsInDialog)
+            {
+                // The path is the folder's own, at this level, not an image's
+            }
+            else if (levelsInPath == ExpectedImageLevel)
             {
                 imageLevelLocationStatus = ImageLevelLocationStatusEnum.Okay;
             }
@@ -651,11 +673,14 @@ namespace Timelapse.ControlsMetadata
                 ButtonAddMetadata.IsEnabled = false;
             }
 
-            // Color the rest of the panel accordingly
-            ParentTab.Background = brushToUse;
+            // Color the rest of the panel accordingly (and its tab, if it's in one)
+            if (ParentTab != null)
+            {
+                ParentTab.Background = brushToUse;
+            }
             Background = brushToUse;
             FirstContainer.Background = brushToUse;
-            if (ParentTab.Header is TextBlock tb)
+            if (ParentTab?.Header is TextBlock tb)
             {
                 tb.Background = brushToUse;
 
@@ -872,6 +897,11 @@ namespace Timelapse.ControlsMetadata
 
         public void NavigationButtonsShowHide()
         {
+            if (IsInDialog)
+            {
+                // No navigation in a dialog (the buttons are hidden)
+                return;
+            }
             if (string.IsNullOrWhiteSpace(this.SubPath))
             {
                 // We are viewing the top level folder, so there are no previous/next folders at this level

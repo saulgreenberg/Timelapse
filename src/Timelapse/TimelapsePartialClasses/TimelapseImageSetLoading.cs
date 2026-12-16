@@ -522,7 +522,7 @@ namespace Timelapse
                     .Any(path => (string.IsNullOrEmpty(path) ? 1 : path.Split(Path.DirectorySeparatorChar).Length + 1) != levels);
                 if (anyFolderDoesntFit)
                 {
-                    ToastNotifier.ShowWarning($"Your folder structure doesn't conform to your folder levels.{Environment.NewLine}To fix it, use Edit | Folder editor.",
+                    ToastNotifier.ShowWarning($"Your folder structure doesn't conform to your folder levels.{Environment.NewLine}To fix it, use Edit | Folder Editor.",
                         new NotificationOptions { ShowCloseButton = true, CloseAfter = 10000 });
                 }
             }

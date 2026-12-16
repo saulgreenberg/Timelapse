@@ -130,7 +130,7 @@
 
                         <!-- Import data from a .csv file...-->
                         <MenuItem Name="MenuItemImportFromCsv" IsEnabled="false" 
-                                  Header="I_mport image/video data from a .csv file &#x2026;" 
+                                  Header="I_mport image/video data from a .csv file&#x2026;" 
                                   Click="MenuItemImportFromCsv_Click" 
                                   ToolTip="Import data in this image set from a CSV (comma separated value) file">
                             <MenuItem.Icon>
@@ -142,7 +142,7 @@
 
                         <!-- Export folder data to a .csv file...-->
                         <MenuItem Name="MenuItemExportAllDataAsCSV" IsEnabled="false" 
-                                  Header="Export all data (folder data, image/video data) to .csv files &#x2026;" 
+                                  Header="Export all data (folder data, image/video data) to .csv files&#x2026;" 
                                   Click="MenuItem_ExportAllDataToCSV_Click" 
                                   ToolTip="Exports all data in this image set to CSV (comma separated value) files as:
                                   &#10; image/video data in a file you can name,
@@ -246,7 +246,7 @@
                     <MenuItem Name="MenuItemRedo" Header="Re_do" Click="MenuItemRedo_Click" InputGestureText="Ctrl+Y"
                               ToolTip="Redo the data edit you last undid"/>
                     <!-- Undo/Redo operations window: checked while the window is open -->
-                    <MenuItem Name="MenuItemShowUndoStack" Header="Show Undo/Redo window..." IsCheckable="True" IsChecked="False" Click="MenuItemShowUndoStack_Click"
+                    <MenuItem Name="MenuItemShowUndoStack" Header="Show Undo/Redo window&#x2026;" IsCheckable="True" IsChecked="False" Click="MenuItemShowUndoStack_Click"
                               ToolTip="Show a window listing your data edits that can be undone or redone, and the files each one changed, with Undo and Redo buttons"/>
                     <Separator Name="MenuSUndo"/>
 
@@ -311,7 +311,7 @@
                     <Separator Name="MenuS5"/>
                     <!-- Folder editor, missing folders, missingfiles -->
                     <!-- Test some code here - should only be enabled when developing code -->
-                    <MenuItem Name="MenuItemFolderEditor" Header="_Folder editor (move, rename etc)&#x2026;" IsEnabled="True" Click="MenuItemFolderEditor_Click" ToolTip="Used internally to test some could. Should not be visible." />
+                    <MenuItem Name="MenuItemFolderEditor" Header="_Folder Editor (move, rename etc)&#x2026;" IsEnabled="True" Click="MenuItemFolderEditor_Click" ToolTip="Used internally to test some could. Should not be visible." />
                     <!-- Test some code here - should only be enabled when developing code -->
                     <MenuItem Name="MenuItemAnalyzeFolderStructure" Header="Analyze folder structure" Visibility="Visible" Click="MenuItemAnalyzeFolderStructure_Click" 
                               ToolTip="Analyze and compare your image set folder structure to the expected folder structure as defined in your template" />
@@ -696,17 +696,17 @@
                 <MenuItem Name="MenuItemWindow" Header="_Window" IsTabStop="false" ToolTip="Save or Apply various window layouts" IsEnabled="True">
 
                     <!--Standard configurations-->
-                    <MenuItem Name="MenuItemWindowDataEntryOnTop" Header="Fit all into a single window (default)" Click="MenuItemWindowRestore_Click" ToolTip="Data entry panel appears at the window's top (Default layout)" Tag="AvalonLayout_DataEntryOnTop">
+                    <MenuItem Name="MenuItemWindowDataEntryOnTop" Header="Fit all into a single window (default)" Click="MenuItemWindowRestore_Click" ToolTip="Image data panel appears at the window's top (Default layout)" Tag="AvalonLayout_DataEntryOnTop">
                         <MenuItem.Icon>
                             <Image Source="Icons/LayoutDataEntryOnTop_32x.png" />
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem Name="MenuItemWindowDataEntryOnSide" Header="_Data Entry Panel in its own vertical window" Click="MenuItemWindowRestore_Click" ToolTip="Data entry panel appears at the window's side" Tag="AvalonLayout_DataEntryOnSide">
+                    <MenuItem Name="MenuItemWindowDataEntryOnSide" Header="_Image Data Panel in its own vertical window" Click="MenuItemWindowRestore_Click" ToolTip="Image data panel appears at the window's side" Tag="AvalonLayout_DataEntryOnSide">
                         <MenuItem.Icon>
                             <Image Source="Icons/LayoutDataEntryOnSide_32x.png" />
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem Name="MenuItemWindowDataEntryFloating" Header="_Data Entry Panel in its own horizontal window" Click="MenuItemWindowRestore_Click" ToolTip="Data entry panel appears as a floating window" Tag="AvalonLayout_DataEntryFloating">
+                    <MenuItem Name="MenuItemWindowDataEntryFloating" Header="_Image Data Panel in its own horizontal window" Click="MenuItemWindowRestore_Click" ToolTip="Image data panel appears as a floating window" Tag="AvalonLayout_DataEntryFloating">
                         <MenuItem.Icon>
                             <Image Source="Icons/LayoutDataEntryFloating_32x.png" />
                         </MenuItem.Icon>
@@ -770,7 +770,7 @@
 
                         <Separator/>
 
-                        <MenuItem Name="MenuItemQuickStartGuide" Header="Part 1: Timelapse Quickstart Guide (pdf)" Click="MenuItemGuidesAndManuals_Click" ToolTip="The essential starter guide on how to download and use the most basic features of Timelapse. [PDF]">
+                        <MenuItem Name="MenuItemQuickStartGuide" Header="Part 1: Timelapse Quick Start Guide (pdf)" Click="MenuItemGuidesAndManuals_Click" ToolTip="The essential starter guide on how to download and use the most basic features of Timelapse. [PDF]">
                             <MenuItem.Icon>
                                 <Image Source="Icons/OpenFile_32x.png" />
                             </MenuItem.Icon>
@@ -804,7 +804,7 @@
 
                         <Separator/>
 
-                        <MenuItem Name="MenuItemImageRecognitionGuide" Header="Part 4: Timelapse Image Recognition Guide(pdf)" Click="MenuItemGuidesAndManuals_Click" ToolTip="How to incorporate and use image recognition in Timelapse. [PDF]">
+                        <MenuItem Name="MenuItemImageRecognitionGuide" Header="Part 4: Timelapse Image Recognition Guide (pdf)" Click="MenuItemGuidesAndManuals_Click" ToolTip="How to incorporate and use image recognition in Timelapse. [PDF]">
                             <MenuItem.Icon>
                                 <Image Source="Icons/OpenFile_32x.png" />
                             </MenuItem.Icon>
@@ -972,7 +972,7 @@
 
                         <Separator/>
                         <MenuItem Header="Webinars" IsEnabled="False"/>
-                        <MenuItem Name="MenuItemVideoImageRecnWebinar" Header="Image recogntion: Making it work for you" Click="MenuVideoPlay_Click" ToolTip="Webinar: prospects, workflows, and limitations of image recognition for camera traps">
+                        <MenuItem Name="MenuItemVideoImageRecnWebinar" Header="Image recognition: Making it work for you" Click="MenuVideoPlay_Click" ToolTip="Webinar: prospects, workflows, and limitations of image recognition for camera traps">
                             <MenuItem.Icon>
                                 <Image Source="Icons/MediaControl-PlayButton.png" />
                             </MenuItem.Icon>

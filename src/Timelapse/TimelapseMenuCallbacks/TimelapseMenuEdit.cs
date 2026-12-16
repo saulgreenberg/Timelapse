@@ -1011,6 +1011,9 @@ namespace Timelapse
                     MarkableCanvas.ThumbnailGridVirtualized.RestoreViewState(gridState);
                 }
                 this.MenuItemSelectByFolder_ResetFolderList();
+                // The folder data tabs show the current image's folders' data: the editor may have changed it (e.g., pasted or edited it)
+                // even if the image's folders are the same, in which case the tabs wouldn't otherwise refresh
+                MetadataUI.RefreshAllPanels();
             }
         }
         #endregion
