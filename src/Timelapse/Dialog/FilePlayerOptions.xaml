@@ -9,7 +9,8 @@
                             What="The FilePlayer, located at the upper right corner of the Timelapse window, includes [e]slide show[/e] controls.
                                   [br 10]Use the sliders below to adjust the display rate to your comfort level when playing images at slow and fast speeds."
                             Hint="[li]Slower speeds give you more time to review your images.
-                                  [li]Some computers have trouble displaying images quickly, resulting in erratic display speeds. If this happens, try slower display rates." />
+                                  [li]Fast rates are the most Timelapse will try. The actual rate depends on your computer and the size of your images: large (e.g., 4K) images may play more slowly.
+                                  [li]To play large images faster, turn on [e]Limit image resolution[/e] in Preferences (Performance)." />
 
         <!-- Slow speed adjustment -->
         <GroupBox Margin="90,0,15,0" BorderThickness="0" Padding="10,0,0,0" FontWeight="Bold" FontSize="12" Width="700" HorizontalAlignment="Left">
@@ -54,6 +55,8 @@
                         <Slider Name="FastSpeedSlider" Width="300" IsSnapToTickEnabled="True" TickFrequency=".02" SmallChange=".02" LargeChange=".02" VerticalAlignment="Top"/>
                         <TextBlock Name="FastSpeedText" Text="--" FontWeight="Normal"  Margin="5,0,0,0"/>
                     </StackPanel>
+                    <TextBlock Name="FastSpeedNote" FontWeight="Normal" FontStyle="Italic" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"
+                               Text="The actual rate depends on your computer and image size; large images may play more slowly." />
                 </StackPanel>
                 <Button Name="ResetFastSpeedSlider" Grid.Column="1" Content="Reset" FontWeight="Normal" Height="30" Width="130" Margin="0,0,0,0" VerticalAlignment="Bottom" Click="ResetFastSpeedSlider_Click" />
             </Grid>

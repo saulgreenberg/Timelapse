@@ -19,6 +19,11 @@ namespace Timelapse
         // Set to true when arrow-key navigation is in auto-repeat; cleared on KeyUp after running deferred side-effects.
         private bool _keyNavSkipSideEffects;
 
+        // When the last image shown by arrow-key navigation finished showing (in the clock key events use, i.e., Environment.TickCount).
+        // While a key is held, repeats made before then piled up while that image was being read, so they're ignored: navigation
+        // keeps pace with how fast images can be shown, and stops when the key is released rather than running on.
+        private int _keyNavLastShownTimestamp;
+
         #region Callbacks - PreviewKeyDown and PreviewKeyUp
         // If its an arrow key and the textbox doesn't have the focus,
         // navigate left/right image or up/down to look at differenced image
@@ -68,6 +73,7 @@ namespace Timelapse
         {
             // Force the end of a key repeat cycle
             State.ResetKeyRepeat();
+            PacingReset();
 
             // If arrow-key auto-repeat was in progress, run the side-effects that were deferred during repeat
             // and re-enable both prefetch directions now that navigation has stopped.
@@ -78,6 +84,7 @@ namespace Timelapse
                 {
                     DataHandler.ImageCache.PrefetchForwardEnabled = true;
                     DataHandler.ImageCache.PrefetchBackwardEnabled = true;
+                    DataHandler.ImageCache.PrefetchAheadCount = 1;
                 }
                 DataEntryControls.AutocompletionUpdateWithCurrentRowValues();
                 CopyPreviousValuesSetEnableStatePreviewsAndGlowsAsNeeded();
@@ -347,13 +354,18 @@ namespace Timelapse
                         }
                     }
 
-                    // Now show the file at the indicated increment / diretion
-                    // Bypass the throttle if the next bitmap is already cached — the display will be instant
-                    // and there is no I/O risk. Falls back to the normal throttle on a cache miss.
-                    // ReSharper disable once PossibleNullReferenceException
-                    int tentativeRow = DataHandler.ImageCache.CurrentRow + (direction == DirectionEnum.Next ? increment : -increment);
-                    bool nextBitmapCached = currentKey.IsRepeat && DataHandler?.ImageCache?.IsBitmapCached(tentativeRow) == true;
-                    if (currentKey.IsRepeat == false || nextBitmapCached || keyRepeatCount % State.Throttles.RepeatedKeyAcceptanceInterval == 0)
+                    // Now show the file at the indicated increment / direction.
+                    // A key press is always accepted. While a key is held, a repeat is accepted only if it was made after the last
+                    // image finished showing (see _keyNavLastShownTimestamp); older ones piled up while that image was read, so they're ignored.
+                    // (The timestamps are compared by their difference, which is correct when the millisecond clock wraps around.)
+                    // A repeat is also held back if images have recently been taking longer than this to show, so they come at an
+                    // even rhythm rather than in bursts (see TimelapseNavigationPacing).
+                    bool isStaleRepeat = keyRepeatCount > 0 && currentKey.Timestamp != 0 && unchecked(currentKey.Timestamp - _keyNavLastShownTimestamp) < 0;
+                    if (keyRepeatCount == 0)
+                    {
+                        PacingReset();
+                    }
+                    if (false == isStaleRepeat && (keyRepeatCount == 0 || false == PacingIsTooSoon()))
                     {
                         // Skip autocomplete and glow updates during auto-repeat; they are deferred to KeyUp.
                         _keyNavSkipSideEffects = keyRepeatCount > 0;
@@ -364,8 +376,12 @@ namespace Timelapse
                         {
                             DataHandler.ImageCache.PrefetchForwardEnabled = !_keyNavSkipSideEffects || direction == DirectionEnum.Next;
                             DataHandler.ImageCache.PrefetchBackwardEnabled = !_keyNavSkipSideEffects || direction == DirectionEnum.Previous;
+                            // While the key is held, read several images ahead (as the FilePlayer does when playing fast), so they decode
+                            // at once on separate cores. They go into the same cache, so it doesn't use more memory.
+                            DataHandler.ImageCache.PrefetchAheadCount = _keyNavSkipSideEffects ? Constant.ImageValues.FastPlaybackPrefetchCount : 1;
                         }
-                        TryFileShowWithoutSliderCallback(direction, increment);
+                        PacingShow(() => TryFileShowWithoutSliderCallback(direction, increment));
+                        _keyNavLastShownTimestamp = Environment.TickCount;
                     }
                     break;
 

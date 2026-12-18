@@ -33,10 +33,10 @@ namespace Timelapse
                     FilePlayerTimer_Tick(null, null);
                     break;
                 case FilePlayerSelectionEnum.PlayFast:
-                    FilePlayer_Play(TimeSpan.FromSeconds(State.FilePlayerFastValue));
+                    FilePlayer_Play(TimeSpan.FromSeconds(State.FilePlayerFastValue), true);
                     break;
                 case FilePlayerSelectionEnum.PlaySlow:
-                    FilePlayer_Play(TimeSpan.FromSeconds(State.FilePlayerSlowValue));
+                    FilePlayer_Play(TimeSpan.FromSeconds(State.FilePlayerSlowValue), false);
                     break;
                 case FilePlayerSelectionEnum.Stop:
                 default:
@@ -48,7 +48,12 @@ namespace Timelapse
         // TimerTick: On every tick, try to show the next/previous file as indicated by the direction
         private void FilePlayerTimer_Tick(object sender, EventArgs e)
         {
-            TryFileShowWithoutSliderCallback(FilePlayer.Direction);
+            // Keep images coming at an even rhythm when they're slow to read (see TimelapseNavigationPacing)
+            if (PacingIsTooSoon())
+            {
+                return;
+            }
+            PacingShow(() => TryFileShowWithoutSliderCallback(FilePlayer.Direction));
 
             // Stop at the boundary. For the virtual grid use IsAtScrollEnd/Start (scroll-position
             // facts immune to the currentFirstRow miscalculation caused by WPF scroll clamping).
@@ -70,17 +75,20 @@ namespace Timelapse
 
         #region Private methods to actually do FilePlayer actions
 
-        // Play. Stop the timer, reset the timer interval, and then restart the timer
-        private void FilePlayer_Play(TimeSpan timespan)
+        // Play. Stop the timer, reset the timer interval, and then restart the timer.
+        // When playing fast, several images ahead are read at once, so playback isn't limited to one image decoding at a time.
+        private void FilePlayer_Play(TimeSpan timespan, bool isFast)
         {
             FilePlayerTimer.Stop();
             FilePlayerTimer.Interval = timespan;
+            PacingReset();
             // During playback suppress the opposite-direction prefetch to avoid wasting background
             // I/O on images the player is moving away from.
             if (DataHandler?.ImageCache != null)
             {
                 DataHandler.ImageCache.PrefetchForwardEnabled = FilePlayer.Direction == DirectionEnum.Next;
                 DataHandler.ImageCache.PrefetchBackwardEnabled = FilePlayer.Direction == DirectionEnum.Previous;
+                DataHandler.ImageCache.PrefetchAheadCount = isFast ? Constant.ImageValues.FastPlaybackPrefetchCount : 1;
             }
             FilePlayerTimer.Start();
         }
@@ -90,12 +98,14 @@ namespace Timelapse
         {
             FilePlayerTimer.Stop();
             FilePlayer.Stop();
+            PacingReset();
             // Re-enable both prefetch directions now that playback has stopped —
             // we can't predict which way the user will navigate next.
             if (DataHandler?.ImageCache != null)
             {
                 DataHandler.ImageCache.PrefetchForwardEnabled = true;
                 DataHandler.ImageCache.PrefetchBackwardEnabled = true;
+                DataHandler.ImageCache.PrefetchAheadCount = 1;
             }
         }
 

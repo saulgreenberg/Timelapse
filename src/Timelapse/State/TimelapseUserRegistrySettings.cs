@@ -27,6 +27,11 @@ namespace Timelapse.State
         public bool CSVUseASCIIEncoding { get; set; }
         public int DarkPixelThreshold { get; set; }
         public double DarkPixelRatioThreshold { get; set; }
+        // Preferences > Performance > Limit image resolution (see Images.ImageResolutionLimit)
+        public bool LimitImageResolution { get; set; }
+        public int LimitImageResolutionReduction { get; set; }
+        public int LimitImageResolutionLargerThan { get; set; }
+        public bool LimitImageResolutionFullSizeDifferencing { get; set; }
         public TimeSpan EpisodeTimeThreshold { get; set; }
         public int EpisodeMaxRangeToSearch { get; set; }
         public DeleteFolderManagementEnum DeleteFolderManagement { get; set; }
@@ -115,6 +120,12 @@ namespace Timelapse.State
             CustomSelectionTermCombiningOperator = registryKey.GetEnum(WindowRegistryKeys.CustomSelectionTermCombiningOperator, CustomSelectionOperatorEnum.And);
             DarkPixelRatioThreshold = registryKey.GetDouble(WindowRegistryKeys.DarkPixelRatio, ImageValues.DarkPixelRatioThresholdDefault);
             DarkPixelThreshold = registryKey.GetInteger(WindowRegistryKeys.DarkPixelThreshold, ImageValues.DarkPixelThresholdDefault);
+            LimitImageResolution = registryKey.GetBoolean(WindowRegistryKeys.LimitImageResolution, false);
+            LimitImageResolutionReduction = Images.ImageResolutionLimit.ValidReduction(
+                registryKey.GetInteger(WindowRegistryKeys.LimitImageResolutionReduction, Images.ImageResolutionLimit.ReductionDefault));
+            LimitImageResolutionLargerThan = Images.ImageResolutionLimit.ValidLargerThan(
+                registryKey.GetInteger(WindowRegistryKeys.LimitImageResolutionLargerThan, Images.ImageResolutionLimit.LargerThanDefault));
+            LimitImageResolutionFullSizeDifferencing = registryKey.GetBoolean(WindowRegistryKeys.LimitImageResolutionFullSizeDifferencing, true);
             DeleteFolderManagement = (DeleteFolderManagementEnum)registryKey.GetInteger(WindowRegistryKeys.DeleteFolderManagementValue, (int)DeleteFolderManagementEnum.ManualDelete);
             EpisodeTimeThreshold = registryKey.GetTimeSpanAsSeconds(WindowRegistryKeys.EpisodeTimeThreshold, TimeSpan.FromSeconds(EpisodeDefaults.TimeThresholdDefault));
             EpisodeMaxRangeToSearch = registryKey.GetInteger(WindowRegistryKeys.EpisodeMaxRangeToSearch, EpisodeDefaults.DefaultRangeToSearch);
@@ -154,7 +165,6 @@ namespace Timelapse.State
             SuppressWarningToUpdateDBFilesToSQLPrompt = registryKey.GetBoolean(WindowRegistryKeys.SuppressWarningToUpdateDBFilesToSQLPrompt, false);
             TabOrderIncludeDateTime = registryKey.GetBoolean(WindowRegistryKeys.TabOrderIncludeDateTime, false);
             TabOrderIncludeDeleteFlag = registryKey.GetBoolean(WindowRegistryKeys.TabOrderIncludeDeleteFlag, false);
-            Throttles.SetDesiredImageRendersPerSecond(registryKey.GetDouble(WindowRegistryKeys.DesiredImageRendersPerSecond, ThrottleValues.DesiredMaximumImageRendersPerSecondDefault));
             TimelapseWindowPosition = registryKey.GetRect(WindowRegistryKeys.TimelapseWindowPosition, new(0.0, 0.0, 1350.0, 900.0));
             TemplateEditorWindowSize = registryKey.GetSize(WindowRegistryKeys.TemplateEditorWindowSize, new(1350.0, 900.0));
             AutoUpdateRecognitionCounts = registryKey.GetBoolean(WindowRegistryKeys.AutoUpdateRecognitionCounts, true);
@@ -227,12 +237,15 @@ namespace Timelapse.State
             registryKey.Write(WindowRegistryKeys.CustomSelectionTermCombiningOperator, CustomSelectionTermCombiningOperator.ToString());
             registryKey.Write(WindowRegistryKeys.DarkPixelRatio, DarkPixelRatioThreshold);
             registryKey.Write(WindowRegistryKeys.DarkPixelThreshold, DarkPixelThreshold);
+            registryKey.Write(WindowRegistryKeys.LimitImageResolution, LimitImageResolution);
+            registryKey.Write(WindowRegistryKeys.LimitImageResolutionReduction, LimitImageResolutionReduction);
+            registryKey.Write(WindowRegistryKeys.LimitImageResolutionLargerThan, LimitImageResolutionLargerThan);
+            registryKey.Write(WindowRegistryKeys.LimitImageResolutionFullSizeDifferencing, LimitImageResolutionFullSizeDifferencing);
             registryKey.Write(WindowRegistryKeys.DeleteFolderManagementValue, (int)DeleteFolderManagement);
             registryKey.Write(WindowRegistryKeys.EpisodeTimeThreshold, EpisodeTimeThreshold);
             registryKey.Write(WindowRegistryKeys.EpisodeMaxRangeToSearch, EpisodeMaxRangeToSearch);
             registryKey.Write(WindowRegistryKeys.FilePlayerSlowValue, FilePlayerSlowValue);
             registryKey.Write(WindowRegistryKeys.FilePlayerFastValue, FilePlayerFastValue);
-            registryKey.Write(WindowRegistryKeys.DesiredImageRendersPerSecond, Throttles.DesiredImageRendersPerSecond);
             registryKey.Write(WindowRegistryKeys.MagnifyingGlassOffsetLensEnabled, MagnifyingGlassOffsetLensEnabled);
             registryKey.Write(WindowRegistryKeys.MagnifyingGlassZoomFactor, MagnifyingGlassZoomFactor);
             registryKey.Write(WindowRegistryKeys.ImageMetadataAskOnLoad, ImageMetadataAskOnLoad);

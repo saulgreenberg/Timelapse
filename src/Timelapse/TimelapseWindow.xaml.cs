@@ -135,6 +135,9 @@ namespace Timelapse
             MarkableCanvas.SwitchedToThumbnailGridViewEventAction += SwitchedToThumbnailGrid;
             MarkableCanvas.SwitchedToSingleImageViewEventAction += SwitchedToSingleImagesView;
 
+            // Limit image resolution: reading the full-size image when it's needed for detail
+            FullResolutionInitialize();
+
             // Save/restore the focus whenever we leave / enter the control grid (which contains controls pluse the copy previous button, or the file navigator
             ControlGrid.MouseEnter += FocusRestoreOn_MouseEnter;
             ControlGrid.MouseLeave += FocusSaveOn_MouseLeave;

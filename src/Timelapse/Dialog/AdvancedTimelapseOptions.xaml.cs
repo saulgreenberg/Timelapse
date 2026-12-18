@@ -2,7 +2,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using Timelapse.Constant;
+using Timelapse.DataStructures;
 using Timelapse.Enums;
+using Timelapse.Images;
 using Timelapse.State;
 using Timelapse.Util;
 using MarkableCanvas = Timelapse.Images.MarkableCanvas;
@@ -61,13 +63,6 @@ namespace Timelapse.Dialog
             CheckBoxCSVIncludeFolderColumn.IsChecked = this.timelapseState.CSVIncludeFolderColumn;
             CheckBoxSaveCSVAsAscii.IsChecked = this.timelapseState.CSVUseASCIIEncoding;
 
-            // Throttles
-            ImageRendersPerSecond.Minimum = ThrottleValues.DesiredMaximumImageRendersPerSecondLowerBound;
-            ImageRendersPerSecond.Maximum = ThrottleValues.DesiredMaximumImageRendersPerSecondUpperBound;
-            ImageRendersPerSecond.Value = this.timelapseState.Throttles.DesiredImageRendersPerSecond;
-            ImageRendersPerSecond.ValueChanged += ImageRendersPerSecond_ValueChanged;
-            ImageRendersPerSecond.ToolTip = this.timelapseState.Throttles.DesiredImageRendersPerSecond;
-
             // The EpisodeMaxRangeToSearch Threshold values 
             SliderSetEpisodeMaxRange.Value = this.timelapseState.EpisodeMaxRangeToSearch;
             SetSliderSetEpisodeMaxRangeFeedack(this.timelapseState.EpisodeMaxRangeToSearch);
@@ -85,6 +80,25 @@ namespace Timelapse.Dialog
             DifferenceThreshold.ToolTip = this.timelapseState.DifferenceThreshold;
             DifferenceThreshold.Maximum = ImageValues.DifferenceThresholdMax;
             DifferenceThreshold.Minimum = ImageValues.DifferenceThresholdMin;
+
+            // Limit image resolution
+            foreach (int size in ImageResolutionLimit.LargerThanChoices)
+            {
+                ComboBoxLimitImageResolutionLargerThan.Items.Add(new ComboBoxItem { Content = LimitImageResolutionLargerThanLabel(size), Tag = size });
+            }
+            foreach (int reduction in ImageResolutionLimit.ReductionChoices)
+            {
+                ComboBoxLimitImageResolutionReduction.Items.Add(new ComboBoxItem { Content = LimitImageResolutionReductionLabel(reduction), Tag = reduction });
+            }
+            LimitImageResolutionShowSettings();
+            // Once closed, show the current image read the new way, if the setting changed
+            Closed += (_, _) =>
+            {
+                if (isLimitImageResolutionChanged)
+                {
+                    GlobalReferences.MainWindow?.FullResolutionSettingChanged();
+                }
+            };
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -226,18 +240,100 @@ namespace Timelapse.Dialog
         }
         #endregion
 
-        #region Callbacks - Throttles
-        private void ImageRendersPerSecond_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        #region Callbacks - Limit image resolution
+        // Whether the setting was changed while the dialog was open (the current image is then shown read the new way when it closes)
+        private bool isLimitImageResolutionChanged;
+        private bool isShowingLimitImageResolutionSettings;
+
+        // E.g., "1920 pixels (Full HD)"
+        private static string LimitImageResolutionLargerThanLabel(int size)
         {
-            timelapseState.Throttles.SetDesiredImageRendersPerSecond(ImageRendersPerSecond.Value);
-            ImageRendersPerSecond.ToolTip = timelapseState.Throttles.DesiredImageRendersPerSecond;
+            string name = size switch { 1280 => "HD", 1920 => "Full HD", 2560 => "QHD", 3840 => "4K", _ => string.Empty };
+            return $"{size} pixels" + (name.Length > 0 ? $" ({name})" : string.Empty);
         }
 
-        private void ResetThrottle_Click(object sender, RoutedEventArgs e)
+        // E.g., "Half size: a 3840-wide (4K) image is shown 1920 wide (recommended)"
+        private static string LimitImageResolutionReductionLabel(int reduction)
         {
-            timelapseState.Throttles.ResetToDefaults();
-            ImageRendersPerSecond.Value = timelapseState.Throttles.DesiredImageRendersPerSecond;
-            ImageRendersPerSecond.ToolTip = timelapseState.Throttles.DesiredImageRendersPerSecond;
+            string name = reduction switch { 2 => "Half size", 4 => "Quarter size", 8 => "Eighth size", _ => $"1/{reduction} size" };
+            string label = $"{name}: a 3840-wide (4K) image is shown {3840 / reduction} wide";
+            return reduction == ImageResolutionLimit.ReductionDefault ? label + " (recommended)" : label;
+        }
+
+        // Show the current settings: the checkbox, and the choices (which only matter when the limit is on)
+        private void LimitImageResolutionShowSettings()
+        {
+            isShowingLimitImageResolutionSettings = true;
+            CheckBoxLimitImageResolution.IsChecked = timelapseState.LimitImageResolution;
+            SelectComboBoxItemByTag(ComboBoxLimitImageResolutionLargerThan, ImageResolutionLimit.ValidLargerThan(timelapseState.LimitImageResolutionLargerThan));
+            SelectComboBoxItemByTag(ComboBoxLimitImageResolutionReduction, ImageResolutionLimit.ValidReduction(timelapseState.LimitImageResolutionReduction));
+            CheckBoxLimitImageResolutionFullSizeDifferencing.IsChecked = timelapseState.LimitImageResolutionFullSizeDifferencing;
+            LimitImageResolutionEnableControls();
+            isShowingLimitImageResolutionSettings = false;
+        }
+
+        private static void SelectComboBoxItemByTag(ComboBox comboBox, int tag)
+        {
+            foreach (ComboBoxItem item in comboBox.Items)
+            {
+                if ((int)item.Tag == tag)
+                {
+                    comboBox.SelectedItem = item;
+                }
+            }
+        }
+
+        private void LimitImageResolutionEnableControls()
+        {
+            ComboBoxLimitImageResolutionLargerThan.IsEnabled = timelapseState.LimitImageResolution;
+            ComboBoxLimitImageResolutionReduction.IsEnabled = timelapseState.LimitImageResolution;
+            CheckBoxLimitImageResolutionFullSizeDifferencing.IsEnabled = timelapseState.LimitImageResolution;
+        }
+
+        private void CheckBoxLimitImageResolution_Click(object sender, RoutedEventArgs e)
+        {
+            timelapseState.LimitImageResolution = CheckBoxLimitImageResolution.IsChecked == true;
+            LimitImageResolutionEnableControls();
+            isLimitImageResolutionChanged = true;
+        }
+
+        // Takes effect the next time a difference is calculated, so the current image needn't be shown again
+        private void CheckBoxLimitImageResolutionFullSizeDifferencing_Click(object sender, RoutedEventArgs e)
+        {
+            timelapseState.LimitImageResolutionFullSizeDifferencing = CheckBoxLimitImageResolutionFullSizeDifferencing.IsChecked == true;
+        }
+
+        private void ComboBoxLimitImageResolutionLargerThan_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (isShowingLimitImageResolutionSettings || ComboBoxLimitImageResolutionLargerThan.SelectedItem is not ComboBoxItem { Tag: int size })
+            {
+                return;
+            }
+            timelapseState.LimitImageResolutionLargerThan = size;
+            isLimitImageResolutionChanged = true;
+        }
+
+        private void ComboBoxLimitImageResolutionReduction_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (isShowingLimitImageResolutionSettings || ComboBoxLimitImageResolutionReduction.SelectedItem is not ComboBoxItem { Tag: int reduction })
+            {
+                return;
+            }
+            timelapseState.LimitImageResolutionReduction = reduction;
+            isLimitImageResolutionChanged = true;
+        }
+
+        private void ResetLimitImageResolution_Click(object sender, RoutedEventArgs e)
+        {
+            if (timelapseState.LimitImageResolution)
+            {
+                isLimitImageResolutionChanged = true;
+            }
+            timelapseState.LimitImageResolution = false;
+            timelapseState.LimitImageResolutionLargerThan = ImageResolutionLimit.LargerThanDefault;
+            timelapseState.LimitImageResolutionReduction = ImageResolutionLimit.ReductionDefault;
+            timelapseState.LimitImageResolutionFullSizeDifferencing = true;
+            LimitImageResolutionShowSettings();
         }
         #endregion
 

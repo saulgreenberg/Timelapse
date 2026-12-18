@@ -38,6 +38,7 @@ namespace Timelapse
             if (DataHandler.ImageCache.CurrentDifferenceState == ImageDifferenceEnum.Unaltered)
             {
                 MarkableCanvas.SetDisplayImage(DataHandler.ImageCache.GetCurrentImage);
+                FullResolutionShowAfterDifferencing();
 
                 // Check if its a corrupted image
                 if (!DataHandler.ImageCache.Current.IsDisplayable(RootPathToImages))
@@ -55,7 +56,7 @@ namespace Timelapse
             // Generate and cache difference image if needed
             if (DataHandler.ImageCache.GetCurrentImage == null)
             {
-                ImageDifferenceResultEnum result = DataHandler.ImageCache.TryCalculateDifference();
+                ImageDifferenceResultEnum result = FullResolutionCalculateDifference(() => DataHandler.ImageCache.TryCalculateDifference());
                 switch (result)
                 {
                     case ImageDifferenceResultEnum.CurrentImageNotAvailable:
@@ -107,6 +108,7 @@ namespace Timelapse
             if (DataHandler.ImageCache.CurrentDifferenceState == ImageDifferenceEnum.Unaltered)
             {
                 MarkableCanvas.SetDisplayImage(DataHandler.ImageCache.GetCurrentImage);
+                FullResolutionShowAfterDifferencing();
                 StatusBar.ClearMessage();
                 return;
             }
@@ -114,7 +116,7 @@ namespace Timelapse
             // Generate and cache difference image if needed
             if (DataHandler.ImageCache.GetCurrentImage == null)
             {
-                ImageDifferenceResultEnum result = DataHandler.ImageCache.TryCalculateCombinedDifference(State.DifferenceThreshold);
+                ImageDifferenceResultEnum result = FullResolutionCalculateDifference(() => DataHandler.ImageCache.TryCalculateCombinedDifference(State.DifferenceThreshold));
                 switch (result)
                 {
                     case ImageDifferenceResultEnum.CurrentImageNotAvailable:

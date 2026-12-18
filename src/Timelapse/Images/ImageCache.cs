@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Timelapse.Constant;
 using Timelapse.Database;
@@ -29,6 +31,20 @@ namespace Timelapse.Images
         public bool PrefetchForwardEnabled { get; set; } = true;
         public bool PrefetchBackwardEnabled { get; set; } = true;
 
+        // How many images ahead to prefetch in each enabled direction. Usually 1; raised while the FilePlayer plays fast
+        // (see ImageValues.FastPlaybackPrefetchCount) so several images decode at once on separate cores. The prefetched images go into
+        // the same cache (of ImageValues.BitmapCacheSize images), pushing out the oldest ones, so the cache doesn't use more memory.
+        public int PrefetchAheadCount { get; set; } = 1;
+
+        // Limit image resolution (see ImageResolutionLimit): how the current image was read, or null if it was read at full size as always
+        public ImageReadInfo CurrentReadInfo => Current != null && readInfoByID.TryGetValue(Current.ID, out ImageReadInfo info) ? info : null;
+
+        // Whether the current image was read at a reduced size, so the full-size image can be read when needed for detail
+        public bool IsCurrentReduced => CurrentReadInfo?.IsReduced == true;
+
+        // The current image at full size, once read (see GetCurrentFullResolutionAsync), or null.
+        // Kept apart from the reduced image, which stays the one used for differencing, so all differenced images are the same size.
+        public BitmapSource CurrentFullResolution { get; private set; }
         #endregion
 
         #region Private Variables
@@ -36,6 +52,21 @@ namespace Timelapse.Images
         private readonly RecencyOrderedList<long> mostRecentlyUsedIDs;
         private readonly ConcurrentDictionary<long, Task> prefetechesByID;
         private readonly ConcurrentDictionary<long, BitmapSource> unalteredBitmapsByID;
+
+        // How each cached image was read when Limit image resolution is on; absent for images read at full size as always
+        private readonly ConcurrentDictionary<long, ImageReadInfo> readInfoByID = new();
+
+        // Full-size reads: at most one runs at a time (each waits for the one before), and one is skipped if
+        // another image has been shown since it was asked for. Used on the UI thread only, apart from latestFullResolutionRequestID.
+        private Task fullResolutionReads = Task.CompletedTask;
+        private Task<BitmapSource> pendingFullResolution;
+        private long pendingFullResolutionID = -1;
+        private long currentFullResolutionID = -1;
+        private long latestFullResolutionRequestID = -1;
+
+        // Full-size images read for images shown just before the current one (oldest first), so flipping back and forth between
+        // nearby images shows them sharp at once. At most ImageResolutionLimit.RecentFullResolutionCount are kept. Used on the UI thread only.
+        private readonly List<(long ID, BitmapSource Bitmap)> recentFullResolutions = [];
         #endregion
 
         #region Constructor
@@ -151,6 +182,24 @@ namespace Timelapse.Images
                 return ImageDifferenceResultEnum.NotCalculable;
             }
 
+            // Images are only compared if they're the same size as stored (read at a reduced size, two images of different sizes could match)
+            if (false == HaveSameStoredSize(CurrentDifferenceState == ImageDifferenceEnum.Previous ? CurrentRow - 1 : CurrentRow + 1))
+            {
+                return ImageDifferenceResultEnum.NotCalculable;
+            }
+
+            // Limit image resolution: calculate it from the full-size images so that minute changes aren't lost
+            if (IsFullSizeDifferencingWanted()
+                && TryGetFullSizeImagesForDifferencing(out WriteableBitmap[] fullSize, CurrentDifferenceState == ImageDifferenceEnum.Previous ? CurrentRow - 1 : CurrentRow + 1))
+            {
+                BitmapSource fullSizeDifference = fullSize[0].Subtract(fullSize[1]);
+                if (fullSizeDifference != null)
+                {
+                    differenceBitmapCache[CurrentDifferenceState] = fullSizeDifference;
+                    return ImageDifferenceResultEnum.Success;
+                }
+            }
+
             WriteableBitmap unalteredBitmap = differenceBitmapCache[ImageDifferenceEnum.Unaltered].AsWriteable();
             differenceBitmapCache[ImageDifferenceEnum.Unaltered] = unalteredBitmap;
 
@@ -183,6 +232,22 @@ namespace Timelapse.Images
                 return ImageDifferenceResultEnum.NextImageNotAvailable;
             }
 
+            if (false == HaveSameStoredSize(CurrentRow - 1) || false == HaveSameStoredSize(CurrentRow + 1))
+            {
+                return ImageDifferenceResultEnum.NotCalculable;
+            }
+
+            // Limit image resolution: calculate it from the full-size images so that minute changes aren't lost
+            if (IsFullSizeDifferencingWanted() && TryGetFullSizeImagesForDifferencing(out WriteableBitmap[] fullSize, CurrentRow - 1, CurrentRow + 1))
+            {
+                BitmapSource fullSizeDifference = fullSize[0].CombinedDifference(fullSize[1], fullSize[2], differenceThreshold);
+                if (fullSizeDifference != null)
+                {
+                    differenceBitmapCache[ImageDifferenceEnum.Combined] = fullSizeDifference;
+                    return ImageDifferenceResultEnum.Success;
+                }
+            }
+
             WriteableBitmap unalteredBitmap = differenceBitmapCache[ImageDifferenceEnum.Unaltered].AsWriteable();
             differenceBitmapCache[ImageDifferenceEnum.Unaltered] = unalteredBitmap;
 
@@ -197,17 +262,6 @@ namespace Timelapse.Images
         public sealed override bool TryMoveToFile(int fileIndex)
         {
             return TryMoveToFile(fileIndex, false, out _);
-        }
-
-        // Returns true if the bitmap for the given row is already in the LRU cache.
-        // Used by the keyboard handler to bypass the repeat throttle when the next image is ready immediately.
-        public bool IsBitmapCached(int row)
-        {
-            if (Database.IsFileRowInRange(row) == false)
-            {
-                return false;
-            }
-            return unalteredBitmapsByID.ContainsKey(Database.FileTable[row].ID);
         }
 
         public bool TryMoveToFile(int fileIndex, bool forceUpdate, out bool newFileToDisplay)
@@ -233,6 +287,10 @@ namespace Timelapse.Images
 
             if (Current.ID != oldFileID || forceUpdate)
             {
+                // A full-size image read for the image shown before is kept for a while in case the user flips back to it
+                // (unless the images are being read again); one still being read is no longer needed
+                ReleaseFullResolution(keepForLater: false == forceUpdate);
+
                 // if this is an image load it from cache or disk
                 BitmapSource unalteredImage = null;
                 if (Current.IsVideo == false)
@@ -245,6 +303,7 @@ namespace Timelapse.Images
                 // all moves are to display of unaltered images and invalidate any cached differences
                 // it is assumed images on disk are not altered while Timelapse is running and hence unaltered bitmaps can safely be cached by their IDs
                 ResetDifferenceState(unalteredImage);
+                TryRestoreRecentFullResolution();
                 newFileToDisplay = true;
             }
             return true;
@@ -262,6 +321,8 @@ namespace Timelapse.Images
             lock (mostRecentlyUsedIDs)
             {
                 unalteredBitmapsByID.TryRemove(id, out _);
+                readInfoByID.TryRemove(id, out _);
+                recentFullResolutions.RemoveAll(recent => recent.ID == id);
                 return mostRecentlyUsedIDs.TryRemove(id);
             }
         }
@@ -271,6 +332,214 @@ namespace Timelapse.Images
         {
             base.Reset();
             ResetDifferenceState(null);
+            ReleaseFullResolution(keepForLater: false);
+        }
+        #endregion
+
+        #region Public Methods - Full-size image (Limit image resolution)
+        /// <summary>
+        /// The current image at full size, if it was read at a reduced size: read in the background (from the bytes kept when it was read,
+        /// so the file isn't read again), or the one already read. Null if it wasn't reduced, or the read failed or was skipped because
+        /// another image was shown first. Call on the UI thread, and keep the result with TryKeepFullResolution.
+        /// </summary>
+        public Task<BitmapSource> GetCurrentFullResolutionAsync()
+        {
+            ImageRow current = Current;
+            ImageReadInfo info = CurrentReadInfo;
+            if (current == null || info == null || false == info.IsReduced)
+            {
+                return Task.FromResult<BitmapSource>(null);
+            }
+            long id = current.ID;
+            if (CurrentFullResolution != null && currentFullResolutionID == id)
+            {
+                return Task.FromResult(CurrentFullResolution);
+            }
+            if (pendingFullResolution != null && pendingFullResolutionID == id)
+            {
+                return pendingFullResolution;
+            }
+            Interlocked.Exchange(ref latestFullResolutionRequestID, id);
+            byte[] fileBytes = info.FileBytes;
+            string filePath = current.GetFilePath(Database.RootPathToImages);
+            Task<BitmapSource> read = fullResolutionReads.ContinueWith(
+                _ => Interlocked.Read(ref latestFullResolutionRequestID) == id ? BitmapUtilities.GetFullResolutionBitmap(fileBytes, filePath) : null,
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            fullResolutionReads = read;
+            pendingFullResolution = read;
+            pendingFullResolutionID = id;
+            return read;
+        }
+
+        // Keep a full-size image read by GetCurrentFullResolutionAsync, if it's still for the current image. Call on the UI thread.
+        public bool TryKeepFullResolution(long id, BitmapSource bitmap)
+        {
+            if (bitmap == null || Current?.ID != id)
+            {
+                return false;
+            }
+            CurrentFullResolution = bitmap;
+            currentFullResolutionID = id;
+            return true;
+        }
+
+        // Whether the current image was read smaller than the main view now needs (e.g., after the window was enlarged)
+        public bool IsCurrentReadTooSmall()
+        {
+            ImageReadInfo info = CurrentReadInfo;
+            if (info == null || false == info.IsReduced)
+            {
+                return false;
+            }
+            int readWidth = ImageResolutionLimit.GetReadWidth(info.FullWidth, info.FullHeight);
+            return (readWidth <= 0 ? info.FullWidth : readWidth) > info.ReadWidth;
+        }
+
+        // Whether the current image was read narrower than it's shown (it was reduced to less than the screen shows),
+        // so it looks less sharp than the screen allows until it's read at full size
+        public bool IsCurrentReadBelowDisplayedSize()
+        {
+            ImageReadInfo info = CurrentReadInfo;
+            return info is { IsReduced: true } && info.ReadWidth < ImageResolutionLimit.GetDisplayedWidth(info.FullWidth, info.FullHeight);
+        }
+
+        // If the image just moved to had its full-size image read when shown recently, use it again (it's no longer kept as a recent one)
+        private void TryRestoreRecentFullResolution()
+        {
+            if (Current == null)
+            {
+                return;
+            }
+            int index = recentFullResolutions.FindIndex(recent => recent.ID == Current.ID);
+            if (index < 0)
+            {
+                return;
+            }
+            BitmapSource bitmap = recentFullResolutions[index].Bitmap;
+            recentFullResolutions.RemoveAt(index);
+            if (IsCurrentReduced)
+            {
+                TryKeepFullResolution(Current.ID, bitmap);
+            }
+        }
+
+        // Whether the next difference should be calculated from full-size images: the option is on and the current image was read at a reduced size
+        public bool IsFullSizeDifferencingWanted()
+        {
+            return ImageResolutionLimit.IsFullSizeDifferencing && IsCurrentReduced;
+        }
+
+        // Full-size differencing: the current image (index 0) and the images at the other rows, all read at full size in one pixel format.
+        // The reads run in parallel (from the bytes kept when each was read, or from its file). The current image's full-size read is kept,
+        // so it's also used by the magnifier and when the unaltered image is shown again. False if any can't be read. Call on the UI thread.
+        private bool TryGetFullSizeImagesForDifferencing(out WriteableBitmap[] images, params int[] otherRows)
+        {
+            images = null;
+            try
+            {
+                ImageRow current = Current;
+                ImageReadInfo currentInfo = CurrentReadInfo;
+                if (current == null || currentInfo == null)
+                {
+                    return false;
+                }
+
+                // The current image: the full-size one already read, or read it now
+                BitmapSource currentFullSize = CurrentFullResolution != null && currentFullResolutionID == current.ID ? CurrentFullResolution : null;
+                byte[] currentBytes = currentInfo.FileBytes;
+                string currentPath = current.GetFilePath(Database.RootPathToImages);
+                List<Func<BitmapSource>> reads = [currentFullSize != null ? () => currentFullSize : () => BitmapUtilities.GetFullResolutionBitmap(currentBytes, currentPath)];
+
+                // The other images
+                foreach (int row in otherRows)
+                {
+                    if (false == TryGetImage(row, out ImageRow file) || file.IsVideo)
+                    {
+                        return false;
+                    }
+                    readInfoByID.TryGetValue(file.ID, out ImageReadInfo info);
+                    byte[] bytes = info?.FileBytes;
+                    string path = file.GetFilePath(Database.RootPathToImages);
+                    reads.Add(() => BitmapUtilities.GetFullResolutionBitmap(bytes, path));
+                }
+
+                Task<BitmapSource>[] tasks = new Task<BitmapSource>[reads.Count];
+                for (int i = 0; i < reads.Count; i++)
+                {
+                    Func<BitmapSource> read = reads[i];
+                    tasks[i] = Task.Run(read);
+                }
+                Task.WaitAll(tasks);
+
+                if (currentFullSize == null && tasks[0].Result != null)
+                {
+                    TryKeepFullResolution(current.ID, tasks[0].Result);
+                }
+
+                Task<WriteableBitmap>[] conversions = new Task<WriteableBitmap>[tasks.Length];
+                for (int i = 0; i < tasks.Length; i++)
+                {
+                    BitmapSource bitmap = tasks[i].Result;
+                    conversions[i] = Task.Run(() => ToDifferencingFormat(bitmap));
+                }
+                Task.WaitAll(conversions);
+
+                images = new WriteableBitmap[conversions.Length];
+                for (int i = 0; i < conversions.Length; i++)
+                {
+                    images[i] = conversions[i].Result;
+                    if (images[i] == null)
+                    {
+                        images = null;
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                TracePrint.CatchException(exception.Message);
+                images = null;
+                return false;
+            }
+        }
+
+        // An image as a frozen 32-bit writeable bitmap, so images decoded different ways can be compared (differencing requires one format)
+        private static WriteableBitmap ToDifferencingFormat(BitmapSource bitmap)
+        {
+            if (bitmap == null)
+            {
+                return null;
+            }
+            BitmapSource source = bitmap.Format == PixelFormats.Bgr32 ? bitmap : new FormatConvertedBitmap(bitmap, PixelFormats.Bgr32, null, 0);
+            WriteableBitmap writeable = new(source);
+            writeable.Freeze();
+            return writeable;
+        }
+
+        // Stop using the current image's full-size image: keep it with the recent ones if keepForLater (dropping the oldest),
+        // otherwise drop it and the recent ones too
+        private void ReleaseFullResolution(bool keepForLater)
+        {
+            if (false == keepForLater)
+            {
+                recentFullResolutions.Clear();
+            }
+            else if (CurrentFullResolution != null && currentFullResolutionID >= 0)
+            {
+                long id = currentFullResolutionID;
+                recentFullResolutions.RemoveAll(recent => recent.ID == id);
+                recentFullResolutions.Add((id, CurrentFullResolution));
+                while (recentFullResolutions.Count > ImageResolutionLimit.RecentFullResolutionCount)
+                {
+                    recentFullResolutions.RemoveAt(0);
+                }
+            }
+            CurrentFullResolution = null;
+            currentFullResolutionID = -1;
+            pendingFullResolution = null;
+            pendingFullResolutionID = -1;
+            Interlocked.Exchange(ref latestFullResolutionRequestID, -1);
         }
         #endregion
 
@@ -312,6 +581,7 @@ namespace Timelapse.Images
                     if (mostRecentlyUsedIDs.TryGetLeastRecent(out long fileIDToRemove))
                     {
                         unalteredBitmapsByID.TryRemove(fileIDToRemove, out _);
+                        readInfoByID.TryRemove(fileIDToRemove, out _);
                     }
                 }
 
@@ -330,6 +600,59 @@ namespace Timelapse.Images
             differenceBitmapCache[ImageDifferenceEnum.Previous] = null;
             differenceBitmapCache[ImageDifferenceEnum.Next] = null;
             differenceBitmapCache[ImageDifferenceEnum.Combined] = null;
+        }
+        #endregion
+
+        #region Private Methods - Reading an image for the main view (Limit image resolution)
+        // Read an image for the main view: at the size the view needs if Limit image resolution is on, otherwise at full size as always.
+        // Records how it was read. Called on the UI thread and, for prefetches, on background threads.
+        private BitmapSource LoadForMainView(ImageRow fileRow, out bool isCorruptOrMissing)
+        {
+            if (fileRow.IsVideo)
+            {
+                return fileRow.LoadBitmap(Database.RootPathToImages, out isCorruptOrMissing);
+            }
+            BitmapSource bitmap = BitmapUtilities.GetBitmapForMainView(fileRow.GetFilePath(Database.RootPathToImages), out isCorruptOrMissing, out ImageReadInfo readInfo);
+            if (readInfo != null && false == isCorruptOrMissing)
+            {
+                readInfoByID[fileRow.ID] = readInfo;
+            }
+            else
+            {
+                readInfoByID.TryRemove(fileRow.ID, out _);
+            }
+            return bitmap;
+        }
+
+        // Whether a cached image was read the way it would be read now: at full size when the limit is off,
+        // otherwise at the width the view now needs (which changes with the setting and the window's size)
+        private bool IsCachedReadCurrent(long id)
+        {
+            readInfoByID.TryGetValue(id, out ImageReadInfo info);
+            if (false == ImageResolutionLimit.IsEnabled)
+            {
+                return info == null || false == info.IsReduced;
+            }
+            if (info == null)
+            {
+                return false;
+            }
+            int readWidth = ImageResolutionLimit.GetReadWidth(info.FullWidth, info.FullHeight);
+            return (readWidth <= 0 ? info.FullWidth : readWidth) == info.ReadWidth;
+        }
+
+        // Whether the image at this row has the same size as stored as the current one. Images read at a reduced size can only be compared
+        // with images of the same stored size, as images of different sizes could be reduced to the same size. True if either size is
+        // unknown (e.g., read at full size as always), as differencing then checks the sizes itself.
+        private bool HaveSameStoredSize(int fileRow)
+        {
+            if (Current == null || false == TryGetImage(fileRow, out ImageRow file)
+                || false == readInfoByID.TryGetValue(Current.ID, out ImageReadInfo currentInfo)
+                || false == readInfoByID.TryGetValue(file.ID, out ImageReadInfo otherInfo))
+            {
+                return true;
+            }
+            return currentInfo.FullWidth == otherInfo.FullWidth && currentInfo.FullHeight == otherInfo.FullHeight;
         }
         #endregion
 
@@ -352,13 +675,14 @@ namespace Timelapse.Images
                     // Force update clears the caches, which in turn always forces synchronous loading of the requested bitmap 
                     // from disk as it cannot cached. This is necessary, in case (for example)  a 'missing' placeholder image was used and the image
                     // was later restored. If we don't clear the cache, the placeholder image would be used instead.
-                    bitmap = fileRow.LoadBitmap(Database.RootPathToImages, out _);
+                    readInfoByID.Clear();
+                    bitmap = LoadForMainView(fileRow, out _);
                     prefetechesByID.Clear();
                     unalteredBitmapsByID.Clear();
                     CacheBitmap(fileRow.ID, bitmap);
                     // Debug.Print("Loaded as forceUpdate " + fileRow.FileName);
                 }
-                else if (unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap))
+                else if (unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap) && IsCachedReadCurrent(fileRow.ID))
                 {
                     // There is a cached bitmap, so we are now using it (in out bitmap)
                     // Debug.Print("Prefetched immediate " + fileRow.FileName);
@@ -374,9 +698,13 @@ namespace Timelapse.Images
                         // concurrent prefetch completing for another image can evict this entry
                         // between Wait() returning and the read, causing a KeyNotFoundException.
                         // Fall back to a synchronous load if the entry is no longer present.
-                        if (!unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap))
+                        if (!unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap) || false == IsCachedReadCurrent(fileRow.ID))
                         {
-                            bitmap = fileRow.LoadBitmap(Database.RootPathToImages, out _);
+                            bitmap = LoadForMainView(fileRow, out bool isCorrupt);
+                            if (false == isCorrupt)
+                            {
+                                CacheBitmap(fileRow.ID, bitmap);
+                            }
                         }
                         // Debug.Print("Prefetched wait" + fileRow.FileName);
                     }
@@ -385,7 +713,7 @@ namespace Timelapse.Images
                         // No cached bitmaps are available.
                         // synchronously load the requested bitmap from disk as it isn't cached,
                         // doesn't have a prefetch running, and is needed right now by the caller
-                        bitmap = fileRow.LoadBitmap(Database.RootPathToImages, out bool isCorruptOrMissing);
+                        bitmap = LoadForMainView(fileRow, out bool isCorruptOrMissing);
                         if (isCorruptOrMissing == false)
                         {
                             CacheBitmap(fileRow.ID, bitmap);
@@ -398,13 +726,23 @@ namespace Timelapse.Images
                 // During rapid forward navigation the backward prefetch is suppressed (wasted I/O),
                 // and during rapid backward navigation the forward prefetch is suppressed.
                 // Both are re-enabled when navigation stops.
-                if (PrefetchForwardEnabled)
+                // Usually one image ahead; several while navigating rapidly (the FilePlayer playing fast, or a held arrow key).
+                // The nearest image is read at once; the further ones start once it has been read, so on a slow link
+                // (e.g., a network drive) they don't share its bandwidth and delay the image needed next. On a fast drive
+                // that read is short, so the further ones still decode alongside it.
+                int aheadCount = Math.Clamp(PrefetchAheadCount, 1, ImageValues.BitmapCacheSize / 2);
+                Task nearestForward = PrefetchForwardEnabled ? TryInitiateBitmapPrefetch(CurrentRow + 1, null) : null;
+                Task nearestBackward = PrefetchBackwardEnabled ? TryInitiateBitmapPrefetch(CurrentRow - 1, null) : null;
+                for (int ahead = 2; ahead <= aheadCount; ahead++)
                 {
-                    TryInitiateBitmapPrefetch(CurrentRow + 1);  // Forward
-                }
-                if (PrefetchBackwardEnabled)
-                {
-                    TryInitiateBitmapPrefetch(CurrentRow - 1);  // Backward
+                    if (PrefetchForwardEnabled)
+                    {
+                        TryInitiateBitmapPrefetch(CurrentRow + ahead, nearestForward);  // Forward
+                    }
+                    if (PrefetchBackwardEnabled)
+                    {
+                        TryInitiateBitmapPrefetch(CurrentRow - ahead, nearestBackward);  // Backward
+                    }
                 }
                 return true;
             }
@@ -471,26 +809,41 @@ namespace Timelapse.Images
             return TryGetBitmapAsWriteable(CurrentRow - 1, out previousBitmap);
         }
 
-        private void TryInitiateBitmapPrefetch(int fileIndex)
+        // Start reading the image at this row in the background, unless it's cached or already being read: at once, or once the
+        // given task (the read of a nearer image) is done. Returns the read (a new one, or the one already running), or null if none is needed.
+        private Task TryInitiateBitmapPrefetch(int fileIndex, Task after)
         {
             if (Database.IsFileRowInRange(fileIndex) == false)
             {
-                return;
+                return null;
             }
 
             ImageRow nextFile = Database.FileTable[fileIndex];
-            if (unalteredBitmapsByID.ContainsKey(nextFile.ID) || prefetechesByID.ContainsKey(nextFile.ID))
+            if (unalteredBitmapsByID.ContainsKey(nextFile.ID) && IsCachedReadCurrent(nextFile.ID))
             {
-                return;
+                return null;
+            }
+            if (prefetechesByID.TryGetValue(nextFile.ID, out Task running))
+            {
+                if (false == running.IsCompleted)
+                {
+                    return running;
+                }
+                // A finished read whose entry wasn't removed (it can finish before it's added): read it again, as it isn't cached
+                prefetechesByID.TryRemove(nextFile.ID, out _);
             }
 
-            Task prefetch = Task.Run(() => //Task.Factory.StartNew(() => SEE CA2008. Replacing this with Task.Run is recommended
+            void Read()
             {
-                BitmapSource nextBitmap = nextFile.LoadBitmap(Database.RootPathToImages, out _);
+                BitmapSource nextBitmap = LoadForMainView(nextFile, out _);
                 CacheBitmap(nextFile.ID, nextBitmap);
                 prefetechesByID.TryRemove(nextFile.ID, out _);
-            });
+            }
+            Task prefetch = after == null || after.IsCompleted
+                ? Task.Run(Read) // Task.Run rather than Task.Factory.StartNew (see CA2008)
+                : after.ContinueWith(_ => Read(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             prefetechesByID.AddOrUpdate(nextFile.ID, prefetch, (_, newPrefetch) => newPrefetch);
+            return prefetch;
         }
         #endregion
     }

@@ -74,22 +74,37 @@
                     </DockPanel>
                 </GroupBox>
 
-                <!--Populate metadata on load -->
-                <GroupBox Header="Populate fields with _metadata as new files are loaded" FontWeight="Bold" FontSize="12"  Margin="15,0,15,5" Padding="10,0,10,0"  Width="776" Height="Auto">
+                <!--Limit image resolution-->
+                <GroupBox Header="Limit image resolution (recommended for slower computers and/or those with modest memory)" VerticalAlignment="Top" FontWeight="Bold" FontSize="12" Margin="15,0,15,5" Padding="10,0,10,0" Width="776" Height="Auto">
                     <DockPanel Width="751">
-                        <StackPanel Orientation="Vertical" >
-                            <TextBlock Text="Raise a 'Populate metadata&#x2026;' dialog box whenever you try to add new files to your image set.
-                                       &#10;The dialog lets you specify which data fields should be populated with what metadata values as these new files are loaded." 
-                                       DockPanel.Dock="Top" FontWeight="Normal" FontStyle="Normal" FontSize="12" />
-                            <StackPanel Orientation="Vertical" DockPanel.Dock="Top"  Margin="0,10,0,0">
-                                <CheckBox Name="CheckBoxEnablePopulateMetadataOnLoad" Margin="30,0,0,0" Content="Enable the 'Populate Data Fields with Metadata as New Files are Loaded' dialog box" Height="22" FontWeight="Normal" VerticalAlignment="Top" Click="CheckBoxEnablePopulateMetadataOnLoad_Click" />
+                        <StackPanel Orientation="Vertical">
+                            <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontWeight="Normal" FontStyle="Normal" FontSize="12" Width="656"
+                                       Text="Reading large (e.g., 4K) images at full resolution can make Timelapse sluggish and use a lot of memory. When this is on, large images are read at a reduced resolution (half, quarter or eighth size), which is faster and uses less memory. Smaller images are always read at full resolution. If you pause on an image, zoom in on it, or use the magnifier, Timelapse shows it at full resolution, so you may notice a brief sharpening. This does little for slow network drives, as each image file must still be retrieved in full." />
+                            <StackPanel Orientation="Vertical" DockPanel.Dock="Top" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="30,0,0,0">
+                                    <CheckBox Name="CheckBoxLimitImageResolution" FontWeight="Normal" VerticalAlignment="Center"
+                                              Content="Limit image resolution for images larger than"
+                                              ToolTip="Read large images at a reduced resolution, rather than at full resolution"
+                                              Click="CheckBoxLimitImageResolution_Click" />
+                                    <ComboBox Name="ComboBoxLimitImageResolutionLargerThan" Width="160" FontWeight="Normal" Margin="6,0,0,0"
+                                              ToolTip="Only images larger than this (in width or height) are reduced. Smaller images are always shown at full resolution."
+                                              SelectionChanged="ComboBoxLimitImageResolutionLargerThan_SelectionChanged" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="50,6,0,0">
+                                    <TextBlock Text="Show those images at" FontWeight="Normal" VerticalAlignment="Center" />
+                                    <ComboBox Name="ComboBoxLimitImageResolutionReduction" Width="400" FontWeight="Normal" Margin="6,0,0,0"
+                                              ToolTip="Smaller sizes are faster and use less memory. Images are shown at full resolution after a brief pause on them."
+                                              SelectionChanged="ComboBoxLimitImageResolutionReduction_SelectionChanged" />
+                                </StackPanel>
+                                <CheckBox Name="CheckBoxLimitImageResolutionFullSizeDifferencing" Margin="50,6,0,0" Height="22" FontWeight="Normal" VerticalAlignment="Top"
+                                          Content="Use full resolution images when showing image differences"
+                                          ToolTip="Image differencing is used to notice minute changes, which can be lost at a lower resolution. When checked, the images being compared are read at full resolution when you switch to a difference view, which may take a moment."
+                                          Click="CheckBoxLimitImageResolutionFullSizeDifferencing_Click" />
                             </StackPanel>
                         </StackPanel>
-                        <Button Name="ResetPopulateMetadataDefaults" Content="Reset" FontWeight="Normal" Height="30" Width="60" Margin="0,0,0,10" VerticalAlignment="Bottom" Click="ResetPopulateMetadataDefaults_Click" />
+                        <Button Name="ResetLimitImageResolution" Content="Reset" FontWeight="Normal" Height="30" Width="60" Margin="0,0,0,10" VerticalAlignment="Bottom" Click="ResetLimitImageResolution_Click" />
                     </DockPanel>
-
                 </GroupBox>
-
 
                 <!--How Deleted Files are Managed -->
                 <GroupBox Header="How deleted files are managed" FontWeight="Bold" FontSize="12" Margin="15,0,15,5" Padding="10,0,10,0"  Width="776"  Height="150">
@@ -106,6 +121,23 @@
                         <Button Name="ResetDeletedFileManagement" Content="Reset" FontWeight="Normal" Height="30" Width="60" Margin="0,0,0,10" VerticalAlignment="Bottom" Click="ResetDeletedFileManagement_Click" />
                     </DockPanel>
                 </GroupBox>
+
+                <!--Populate metadata on load -->
+                <GroupBox Header="Populate fields with _metadata as new files are loaded" FontWeight="Bold" FontSize="12"  Margin="15,0,15,5" Padding="10,0,10,0"  Width="776" Height="Auto">
+                    <DockPanel Width="751">
+                        <StackPanel Orientation="Vertical" >
+                            <TextBlock Text="Raise a 'Populate metadata&#x2026;' dialog box whenever you try to add new files to your image set.
+                                       &#10;The dialog lets you specify which data fields should be populated with what metadata values as these new files are loaded." 
+                                       DockPanel.Dock="Top" FontWeight="Normal" FontStyle="Normal" FontSize="12" />
+                            <StackPanel Orientation="Vertical" DockPanel.Dock="Top"  Margin="0,10,0,0">
+                                <CheckBox Name="CheckBoxEnablePopulateMetadataOnLoad" Margin="30,0,0,0" Content="Enable the 'Populate Data Fields with Metadata as New Files are Loaded' dialog box" Height="22" FontWeight="Normal" VerticalAlignment="Top" Click="CheckBoxEnablePopulateMetadataOnLoad_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                        <Button Name="ResetPopulateMetadataDefaults" Content="Reset" FontWeight="Normal" Height="30" Width="60" Margin="0,0,0,10" VerticalAlignment="Bottom" Click="ResetPopulateMetadataDefaults_Click" />
+                    </DockPanel>
+
+                </GroupBox>
+
 
                 <!--Tabbing through fields -->
                 <GroupBox Header="Tabbing through fields" FontWeight="Bold" FontSize="12"  Margin="15,0,15,5" Padding="10,0,10,0"  Width="776" Height="Auto">
@@ -150,26 +182,6 @@
                             </StackPanel>
                         </StackPanel>
                         <Button Name="ResetMaxZoom" Content="Reset" FontWeight="Normal" Height="30" Width="60" Margin="0,0,0,5" VerticalAlignment="Bottom" Click="ResetMaxZoom_Click" />
-                    </DockPanel>
-                </GroupBox>
-
-                <!--Adjusting Performance when Scrolling Rapidly-->
-                <GroupBox Header="Adjusting performance when scrolling rapidly"  VerticalAlignment="Top" FontWeight="Bold" FontSize="12"  Margin="15,5,15,0" Padding="10,0,10,0" Width="776" Height="Auto">
-                    <DockPanel Width="751">
-                        <StackPanel Orientation="Vertical" >
-                            <TextBlock Text="Timelapse displays occasional images when you rapidly scroll through them. 
-                                &#10;&#x2022; Some machines can't show images quickly, leading to skipping, stuttering, freezing or even a crash. 
-                                &#10;&#x2022; Adjust the slider to change how frequently successive image displays. If there are no issues, try a faster speeding." 
-                               DockPanel.Dock="Top" TextWrapping="Wrap" FontWeight="Normal" FontStyle="Normal" FontSize="12" Width="656" />
-                            <StackPanel Orientation="Vertical" DockPanel.Dock="Top" Margin="0,10,0,0" >
-                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="0,0,0,0" >
-                                    <TextBlock Text="Display: fewer images (safer) " FontWeight="Normal" Height="26" Width="210" VerticalAlignment="Top" TextAlignment="Right" HorizontalAlignment="Right"/>
-                                    <Slider Name="ImageRendersPerSecond" Width="200"  VerticalAlignment="Top" />
-                                    <TextBlock Text=" more images (riskier)" TextWrapping="Wrap" FontWeight="Normal"  />
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                        <Button Name="ResetThrottle" Content="Reset" FontWeight="Normal" Height="30" Width="60" Margin="0,0,0,10" VerticalAlignment="Bottom" Click="ResetThrottle_Click" />
                     </DockPanel>
                 </GroupBox>
 

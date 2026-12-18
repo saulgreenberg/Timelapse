@@ -93,6 +93,147 @@ namespace Timelapse.Images
         }
         #endregion
 
+        #region Public - Get Bitmap for the main view, limiting its resolution if set (see ImageResolutionLimit)
+        /// <summary>
+        /// Read an image for the main view. If Limit image resolution is off, this is the full-size image, read as always (readInfo is null).
+        /// Otherwise the file is read once into memory; its size and rotation come from its header, and it's decoded at the width the view needs
+        /// (see ImageResolutionLimit.GetReadWidth), or at full size if it's no larger than that. readInfo says how it was read, and keeps the
+        /// file's bytes if it was reduced, so the full-size image can be decoded later without reading the file again.
+        /// Reading from memory also means the file isn't held open, so it can be renamed or moved.
+        /// </summary>
+        public static BitmapSource GetBitmapForMainView(string filePath, out bool isCorruptOrMissing, out ImageReadInfo readInfo)
+        {
+            readInfo = null;
+            if (false == ImageResolutionLimit.IsEnabled)
+            {
+                return GetBitmapFromImageFile(filePath, null, ImageDisplayIntentEnum.Persistent, ImageDimensionEnum.UseWidth, out isCorruptOrMissing);
+            }
+
+            isCorruptOrMissing = true;
+            if (IsCondition.IsPathLengthTooLong(filePath, FilePathTypeEnum.DisplayFile))
+            {
+                return ImageValues.FilePathTooLong.Value;
+            }
+            if (!File.Exists(filePath))
+            {
+                return ImageValues.FileNoLongerAvailable.Value;
+            }
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(filePath);
+
+                // The image's stored size, resolution and rotation, from its header (nothing is decoded)
+                int storedWidth, storedHeight, angle;
+                double dpiX, dpiY;
+                using (MemoryStream headerStream = new(bytes, false))
+                {
+                    BitmapFrame header = BitmapDecoder.Create(headerStream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+                    storedWidth = header.PixelWidth;
+                    storedHeight = header.PixelHeight;
+                    dpiX = ValidDpi(header.DpiX);
+                    dpiY = ValidDpi(header.DpiY);
+                    angle = GetOrientationAngle(header);
+                }
+
+                // Its size as displayed: a quarter turn swaps its width and height
+                bool isSideways = angle is 90 or 270;
+                int width = isSideways ? storedHeight : storedWidth;
+                int height = isSideways ? storedWidth : storedHeight;
+                double naturalWidth = isSideways ? storedHeight * 96.0 / dpiY : storedWidth * 96.0 / dpiX;
+                double naturalHeight = isSideways ? storedWidth * 96.0 / dpiX : storedHeight * 96.0 / dpiY;
+
+                int readWidth = ImageResolutionLimit.GetReadWidth(width, height);
+                BitmapSource bitmap;
+                if (readWidth <= 0)
+                {
+                    // No smaller than the view needs: read at full size, as always
+                    using MemoryStream stream = new(bytes, false);
+                    bitmap = RotateBitmapIfNeeded(BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+                    bitmap.Freeze();
+                    readInfo = new(width, height, naturalWidth, naturalHeight, width, null);
+                }
+                else
+                {
+                    // Decode at the reduced size (the stored dimension that becomes the displayed width), then rotate if needed
+                    BitmapImage reduced = new();
+                    using MemoryStream stream = new(bytes, false);
+                    reduced.BeginInit();
+                    if (isSideways)
+                    {
+                        reduced.DecodePixelHeight = readWidth;
+                    }
+                    else
+                    {
+                        reduced.DecodePixelWidth = readWidth;
+                    }
+                    reduced.CacheOption = BitmapCacheOption.OnLoad;
+                    reduced.StreamSource = stream;
+                    reduced.EndInit();
+                    bitmap = Rotate(reduced, angle);
+                    bitmap.Freeze();
+                    readInfo = new(width, height, naturalWidth, naturalHeight, readWidth, bytes);
+                }
+                isCorruptOrMissing = false;
+                return bitmap;
+            }
+            catch (Exception exception)
+            {
+                if (exception is InsufficientMemoryException or OutOfMemoryException)
+                {
+                    TracePrint.PrintMessage($"GetBitmapForMainView: insufficient memory reading {filePath}: {exception.Message}");
+                }
+                isCorruptOrMissing = true;
+                return ImageValues.Corrupt.Value;
+            }
+        }
+
+        /// <summary>
+        /// The full-size image: decoded from the bytes already read (see GetBitmapForMainView), or from the file if there are none.
+        /// Null if it can't be read. Called on a background thread.
+        /// </summary>
+        public static BitmapSource GetFullResolutionBitmap(byte[] fileBytes, string filePath)
+        {
+            try
+            {
+                if (fileBytes == null)
+                {
+                    BitmapSource fromFile = GetBitmapFromImageFile(filePath, null, ImageDisplayIntentEnum.Persistent, ImageDimensionEnum.UseWidth, out bool isCorruptOrMissing);
+                    return isCorruptOrMissing ? null : fromFile;
+                }
+                using MemoryStream stream = new(fileBytes, false);
+                BitmapSource bitmap = RotateBitmapIfNeeded(BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+                bitmap.Freeze();
+                return bitmap;
+            }
+            catch (Exception exception)
+            {
+                TracePrint.PrintMessage($"GetFullResolutionBitmap: could not read {filePath}: {exception.Message}");
+                return null;
+            }
+        }
+
+        // A resolution read from a file, or 96 (WPF's standard) if it has none
+        private static double ValidDpi(double dpi)
+        {
+            return double.IsNaN(dpi) || dpi <= 0 ? 96.0 : dpi;
+        }
+
+        // The image rotated by the angle (0, 90, 180 or 270 degrees)
+        private static BitmapSource Rotate(BitmapSource bitmap, int angle)
+        {
+            if (angle == 0)
+            {
+                return bitmap;
+            }
+            TransformedBitmap rotated = new();
+            rotated.BeginInit();
+            rotated.Source = bitmap;
+            rotated.Transform = new RotateTransform(angle);
+            rotated.EndInit();
+            return rotated;
+        }
+        #endregion
+
         #region Public - Get Bitmap from Video File
         // Get the bitmap representing a video file
         // Note that displayIntent is ignored as it's specific to interaction with WCF's bitmap cache, which doesn't occur in rendering video preview frames
@@ -534,6 +675,24 @@ namespace Timelapse.Images
         #region Manage the Exif Orientation flag in images
         // Check if the orientaton flag is set in the metadata and, if so,
         // rotate the image as needed and return it. Otherwise just return the image that was passed in
+        // The angle (0, 90, 180 or 270 degrees) the image's orientation flag says it should be rotated by; 0 if it has none or it can't be read
+        private static int GetOrientationAngle(BitmapFrame frame)
+        {
+            try
+            {
+                if (frame.Metadata is BitmapMetadata bitmapMetadata && bitmapMetadata.ContainsQuery("System.Photo.Orientation")
+                    && bitmapMetadata.GetQuery("System.Photo.Orientation") is ushort orientation)
+                {
+                    return orientation switch { 6 => 90, 3 => 180, 8 => 270, _ => 0 };
+                }
+            }
+            catch (NotSupportedException)
+            {
+                // Some formats have no metadata
+            }
+            return 0;
+        }
+
         public static BitmapSource RotateBitmapIfNeeded(BitmapFrame frame)
         {
             string _orientationQuery = "System.Photo.Orientation";

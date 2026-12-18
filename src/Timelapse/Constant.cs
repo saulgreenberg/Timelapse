@@ -524,6 +524,10 @@ namespace Timelapse.Constant
     {
         public const int BitmapCacheSize = 9;
 
+        // How many images ahead are prefetched while the FilePlayer plays at its fast speed, so several decode at once
+        // (within the cache above, so no more memory is used)
+        public const int FastPlaybackPrefetchCount = 3;
+
         // The default threshold where the ratio of pixels below a given darkness in an image is used to determine whether the image is classified as 'dark'
         public const double DarkPixelRatioThresholdDefault = 0.9;
         public const int DarkPixelSampleStrideDefault = 20;
@@ -694,7 +698,12 @@ namespace Timelapse.Constant
         public const string FilePlayerFastValue = "FilePlayerFastValue";
 
         // Rendering image speed
-        public const string DesiredImageRendersPerSecond = "DesiredImageRendersPerSecond";
+
+        // Preferences > Performance > Limit image resolution: whether it's on, and the widest the main view reads an image
+        public const string LimitImageResolution = "LimitImageResolution";
+        public const string LimitImageResolutionReduction = "LimitImageResolutionReduction";
+        public const string LimitImageResolutionLargerThan = "LimitImageResolutionLargerThan";
+        public const string LimitImageResolutionFullSizeDifferencing = "LimitImageResolutionFullSizeDifferencing";
 
         // The date/time the last check for timelapse updates was done (used to decide whether to check for updates)
         public const string MostRecentCheckForUpdates = "MostRecentCheckForUpdates2";
@@ -791,9 +800,7 @@ namespace Timelapse.Constant
     }
     public static class ThrottleValues
     {
-        public const double DesiredMaximumImageRendersPerSecondLowerBound = 3.0;     // Likely a very safe render rate 
         public const double DesiredMaximumImageRendersPerSecondDefault = 7.0;   // Default render rate - could exhibit stalls on poor machines
-        public const double DesiredMaximumImageRendersPerSecondUpperBound = 15.0;    // Somewhat riskier render rate that I know works on high end machines without stuttering
         public const int MaximumRenderAttempts = 10;
 
         public static readonly TimeSpan PollIntervalForVideoLoad = TimeSpan.FromMilliseconds(1.0);

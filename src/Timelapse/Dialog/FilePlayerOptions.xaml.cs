@@ -16,6 +16,10 @@ namespace Timelapse.Dialog
         private readonly double playSlowMinimum = FilePlayerValues.PlaySlowMinimum.TotalSeconds;
         private readonly double playFastMaximum = FilePlayerValues.PlayFastMaximum.TotalSeconds;
         private readonly TimelapseState state;
+
+        // From this rate (images per second), the fast rate is shown as "up to", as large images may not be shown that quickly
+        // (e.g., a 4K image takes about 0.1 s to read at full resolution)
+        private const int FastSpeedUpToRate = 8;
         #endregion
 
         #region Constructor, Loaded
@@ -63,11 +67,15 @@ namespace Timelapse.Dialog
             {
                 int framerate = (int)Math.Round(1.0 / state.FilePlayerFastValue);
                 string plural = (framerate == 1) ? string.Empty : "s";
-                FastSpeedText.Text = $"{framerate} image{plural} every second";
+                // At high rates, the actual rate depends on how fast the computer can read and show each image
+                bool isUpTo = framerate >= FastSpeedUpToRate;
+                FastSpeedText.Text = $"{(isUpTo ? "up to " : string.Empty)}{framerate} image{plural} every second";
+                FastSpeedNote.Visibility = isUpTo ? Visibility.Visible : Visibility.Collapsed;
             }
             else
             {
                 FastSpeedText.Text = $"1 image every {state.FilePlayerFastValue.ToString("N2", CultureInfo.InvariantCulture)} seconds";
+                FastSpeedNote.Visibility = Visibility.Collapsed;
             }
         }
         #endregion

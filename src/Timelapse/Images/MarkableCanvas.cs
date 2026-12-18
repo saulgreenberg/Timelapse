@@ -119,6 +119,17 @@ namespace Timelapse.Images
         /// </summary>
         public double ZoomMaximum { get; set; }
 
+        // Whether the single image is zoomed in (unlike IsZooming, not counting the Overview)
+        public bool IsImageZoomedIn => Math.Abs(imageToDisplayScale.ScaleX - 1) > 1e-5;
+
+        // Whether the magnifying glass is showing over the image
+        public bool IsMagnifierShowing => magnifyingGlass.Show;
+
+        // Raised when the single image's zoom changes (zooming in or out, a bookmark, or zooming all the way out),
+        // and whenever the magnifying glass is shown over the image. Used to read the full-size image when needed (Limit image resolution).
+        public event EventHandler ImageZoomChanged;
+        public event EventHandler MagnifierShown;
+
         public bool IsZooming => IsThumbnailGridVirtualizedVisible || Math.Abs(imageToDisplayScale.ScaleX) - 1 > 1e-5;
 
         #endregion
@@ -543,6 +554,7 @@ namespace Timelapse.Images
             }
             RedrawMarkers();
             RefreshBoundingBoxes();
+            ImageZoomChanged?.Invoke(this, EventArgs.Empty);
         }
 
 
@@ -559,6 +571,7 @@ namespace Timelapse.Images
             {
                 SwitchToImageView();
             }
+            ImageZoomChanged?.Invoke(this, EventArgs.Empty);
         }
         #endregion
 
@@ -611,6 +624,7 @@ namespace Timelapse.Images
             bookmark.Apply(imageToDisplayScale, imageToDisplayTranslation);
             RedrawMarkers();
             RefreshBoundingBoxes();
+            ImageZoomChanged?.Invoke(this, EventArgs.Empty);
         }
         #endregion
 
@@ -860,7 +874,45 @@ namespace Timelapse.Images
             magnifyingGlass.Show = showMagnifier && MagnifiersEnabled && displayingImage && IsMouseOverImage();
             // We can't show the offset lens on the scaled video, as scaling the video also scales the offset lens (at least, not until we fix it)!
             OffsetLens.Show = showOffset & MagnifiersEnabled && displayingImage == false && VideoPlayer.IsUnScaled && IsThumbnailGridVirtualizedVisible == false && IsMouseOverVideo();
+            if (magnifyingGlass.Show)
+            {
+                MagnifierShown?.Invoke(this, EventArgs.Empty);
+            }
         }
+
+        #region Limit image resolution: the magnified image's size, and showing the full-size image
+        /// <summary>
+        /// The magnifying glass magnifies a copy of the image laid out at the image's natural size, by a fixed amount in those units.
+        /// An image read at a reduced size has a smaller natural size, which would make the magnifier magnify less, so its copy is given
+        /// the full image's natural size and the reduced image stretched to fill it. Null (images read at full size): its own size, as always.
+        /// </summary>
+        public void SetMagnifiedImageNaturalSize(Size? fullNaturalSize)
+        {
+            ImageToMagnify.Width = fullNaturalSize?.Width ?? double.NaN;
+            ImageToMagnify.Height = fullNaturalSize?.Height ?? double.NaN;
+        }
+
+        /// <summary>
+        /// Show the full-size image in place of the reduced one: always in the magnifying glass, and in the main view too if inMainView,
+        /// but only if the main view still shows the reduced image (not, e.g., a difference image, or one adjusted by the Image Adjuster).
+        /// </summary>
+        public void ShowFullResolution(BitmapSource fullResolution, BitmapSource reducedShown, bool inMainView)
+        {
+            if (fullResolution == null || false == displayingImage)
+            {
+                return;
+            }
+            if (inMainView && reducedShown != null && ReferenceEquals(ImageToDisplay.Source, reducedShown))
+            {
+                ImageToDisplay.Source = fullResolution;
+            }
+            if (false == ReferenceEquals(ImageToMagnify.Source, fullResolution))
+            {
+                ImageToMagnify.Source = fullResolution;
+                RedrawMagnifyingGlassIfVisible();
+            }
+        }
+        #endregion
 
 
         // Return true if the mouse cursor is over the image, otherwise false

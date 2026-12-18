@@ -218,6 +218,8 @@ namespace Timelapse
                     MarkableCanvas.BoundingBoxes = bboxes;
                     EnableImageManipulationMenus(true);
                 }
+                // Limit image resolution: size the magnifier's copy of the image, and read it at full size later if needed
+                FullResolutionOnFileShown();
             }
             else if (IsDisplayingSingleImage())
             {
