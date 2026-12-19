@@ -107,6 +107,8 @@ namespace Timelapse
                 DataHandler.ImageCache.PrefetchBackwardEnabled = true;
                 DataHandler.ImageCache.PrefetchAheadCount = 1;
             }
+            // During playback only the changed data entry fields were updated, so refresh them all (see RapidNavigationFieldsShow)
+            RapidNavigationFieldsShowPending();
         }
 
         // Scroll Row - a row of images in the active thumbnail grid

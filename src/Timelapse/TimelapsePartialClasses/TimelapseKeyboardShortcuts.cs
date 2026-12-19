@@ -86,6 +86,8 @@ namespace Timelapse
                     DataHandler.ImageCache.PrefetchBackwardEnabled = true;
                     DataHandler.ImageCache.PrefetchAheadCount = 1;
                 }
+                // During the repeat only the changed data entry fields were updated, so refresh them all (see RapidNavigationFieldsShow)
+                RapidNavigationFieldsShowPending();
                 DataEntryControls.AutocompletionUpdateWithCurrentRowValues();
                 CopyPreviousValuesSetEnableStatePreviewsAndGlowsAsNeeded();
             }
@@ -323,7 +325,12 @@ namespace Timelapse
                     //    - passes Ctl-left/right to here to navigate images and episodes.
                     // - if the markable canvas has the focus, it
                     //   - also allows the left/right to be used to navigate images and episodes.
-                    FilePlayer_Stop();      // In case the FilePlayer is going
+                    // Stop the FilePlayer if it's going. Only then: stopping also resets the navigation pacing and refreshes every
+                    // data entry field, which on every key repeat would defeat the pacing and the partial field updates.
+                    if (FilePlayerTimer.IsEnabled)
+                    {
+                        FilePlayer_Stop();
+                    }
                     var direction = currentKey.Key is Key.Right or Key.PageDown
                         ? DirectionEnum.Next
                         : DirectionEnum.Previous;

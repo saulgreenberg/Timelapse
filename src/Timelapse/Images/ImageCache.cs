@@ -45,6 +45,10 @@ namespace Timelapse.Images
         // The current image at full size, once read (see GetCurrentFullResolutionAsync), or null.
         // Kept apart from the reduced image, which stays the one used for differencing, so all differenced images are the same size.
         public BitmapSource CurrentFullResolution { get; private set; }
+
+        // Set before showing the current image again with forceUpdate when only it needs reading again (e.g., the window was enlarged):
+        // only the current image is read again, rather than clearing the whole cache. Cleared once that's done.
+        public bool ForceUpdateCurrentOnly { get; set; }
         #endregion
 
         #region Private Variables
@@ -289,7 +293,7 @@ namespace Timelapse.Images
             {
                 // A full-size image read for the image shown before is kept for a while in case the user flips back to it
                 // (unless the images are being read again); one still being read is no longer needed
-                ReleaseFullResolution(keepForLater: false == forceUpdate);
+                ReleaseFullResolution(keepForLater: false == forceUpdate || ForceUpdateCurrentOnly);
 
                 // if this is an image load it from cache or disk
                 BitmapSource unalteredImage = null;
@@ -365,7 +369,9 @@ namespace Timelapse.Images
             Task<BitmapSource> read = fullResolutionReads.ContinueWith(
                 _ => Interlocked.Read(ref latestFullResolutionRequestID) == id ? BitmapUtilities.GetFullResolutionBitmap(fileBytes, filePath) : null,
                 CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-            fullResolutionReads = read;
+            // The next read waits for this one to finish, but the chain keeps only a marker task, not this read: holding the read
+            // would keep its full-size image (tens of MB) in memory after it's released (see ReleaseFullResolution)
+            fullResolutionReads = read.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             pendingFullResolution = read;
             pendingFullResolutionID = id;
             return read;
@@ -571,6 +577,25 @@ namespace Timelapse.Images
         //    }
         //}
 
+        // Cache a bitmap read for the main view, together with how it was read (null if read at full size as always, or a video),
+        // both under the lock so the two always describe the same read
+        private void CacheBitmap(long id, BitmapSource bitmap, ImageReadInfo readInfo)
+        {
+            lock (mostRecentlyUsedIDs)
+            {
+                CacheBitmap(id, bitmap);
+                if (readInfo != null)
+                {
+                    readInfoByID[id] = readInfo;
+                }
+                else
+                {
+                    readInfoByID.TryRemove(id, out _);
+                }
+            }
+        }
+
+        // Cache a bitmap, keeping any record of how it was read (e.g., the same image made writeable)
         private void CacheBitmap(long id, BitmapSource bitmap)
         {
             lock (mostRecentlyUsedIDs)
@@ -605,30 +630,49 @@ namespace Timelapse.Images
 
         #region Private Methods - Reading an image for the main view (Limit image resolution)
         // Read an image for the main view: at the size the view needs if Limit image resolution is on, otherwise at full size as always.
-        // Records how it was read. Called on the UI thread and, for prefetches, on background threads.
-        private BitmapSource LoadForMainView(ImageRow fileRow, out bool isCorruptOrMissing)
+        // readInfo says how it was read (null if read at full size as always, or a video; a zero-size record if it couldn't be read, so its
+        // placeholder counts as current, see IsCachedReadCurrent, and isn't read again on every move past it); cache the two together
+        // with CacheBitmap(id, bitmap, readInfo). Called on the UI thread and, for prefetches, on background threads.
+        private BitmapSource LoadForMainView(ImageRow fileRow, out bool isCorruptOrMissing, out ImageReadInfo readInfo)
         {
+            readInfo = null;
             if (fileRow.IsVideo)
             {
                 return fileRow.LoadBitmap(Database.RootPathToImages, out isCorruptOrMissing);
             }
-            BitmapSource bitmap = BitmapUtilities.GetBitmapForMainView(fileRow.GetFilePath(Database.RootPathToImages), out isCorruptOrMissing, out ImageReadInfo readInfo);
-            if (readInfo != null && false == isCorruptOrMissing)
-            {
-                readInfoByID[fileRow.ID] = readInfo;
-            }
-            else
-            {
-                readInfoByID.TryRemove(fileRow.ID, out _);
-            }
+            BitmapSource bitmap = BitmapUtilities.GetBitmapForMainView(fileRow.GetFilePath(Database.RootPathToImages), out isCorruptOrMissing, out ImageReadInfo info);
+            readInfo = isCorruptOrMissing ? MissingOrCorruptReadInfo : info;
             return bitmap;
         }
 
-        // Whether a cached image was read the way it would be read now: at full size when the limit is off,
-        // otherwise at the width the view now needs (which changes with the setting and the window's size)
-        private bool IsCachedReadCurrent(long id)
+        // How a missing or corrupt image's placeholder was 'read': zero size, so it's never reduced, and is current at any view size
+        private static readonly ImageReadInfo MissingOrCorruptReadInfo = new(0, 0, 0, 0, 0, null);
+
+        // A cached image, if there is one that can be used as read (see IsCachedReadCurrent). The image and how it was read are checked
+        // under the cache's lock, as they're cached together (see CacheBitmap), so a prefetch can't replace them between the two checks.
+        private bool TryGetUsableCachedBitmap(ImageRow fileRow, out BitmapSource bitmap)
         {
-            readInfoByID.TryGetValue(id, out ImageReadInfo info);
+            lock (mostRecentlyUsedIDs)
+            {
+                if (unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap) && IsCachedReadCurrent(fileRow))
+                {
+                    return true;
+                }
+                bitmap = null;
+                return false;
+            }
+        }
+
+        // Whether a cached image can be used as read: at full size when the limit is off; otherwise at least as wide as the view now
+        // needs (which changes with the window's size, so a smaller window can still use images read for a larger one).
+        // Changing the setting clears the cache, so images read under an older setting aren't kept. Videos are always read the same way.
+        private bool IsCachedReadCurrent(ImageRow fileRow)
+        {
+            if (fileRow.IsVideo)
+            {
+                return true;
+            }
+            readInfoByID.TryGetValue(fileRow.ID, out ImageReadInfo info);
             if (false == ImageResolutionLimit.IsEnabled)
             {
                 return info == null || false == info.IsReduced;
@@ -638,8 +682,9 @@ namespace Timelapse.Images
                 return false;
             }
             int readWidth = ImageResolutionLimit.GetReadWidth(info.FullWidth, info.FullHeight);
-            return (readWidth <= 0 ? info.FullWidth : readWidth) == info.ReadWidth;
+            return info.ReadWidth >= (readWidth <= 0 ? info.FullWidth : readWidth);
         }
+
 
         // Whether the image at this row has the same size as stored as the current one. Images read at a reduced size can only be compared
         // with images of the same stored size, as images of different sizes could be reduced to the same size. True if either size is
@@ -675,17 +720,26 @@ namespace Timelapse.Images
                     // Force update clears the caches, which in turn always forces synchronous loading of the requested bitmap 
                     // from disk as it cannot cached. This is necessary, in case (for example)  a 'missing' placeholder image was used and the image
                     // was later restored. If we don't clear the cache, the placeholder image would be used instead.
-                    readInfoByID.Clear();
-                    bitmap = LoadForMainView(fileRow, out _);
-                    prefetechesByID.Clear();
-                    unalteredBitmapsByID.Clear();
-                    CacheBitmap(fileRow.ID, bitmap);
+                    // (Unless only the current image needs reading again: see ForceUpdateCurrentOnly. Then the other cached images are kept,
+                    // and any too small for the view are read again as they're shown.)
+                    bool isCurrentOnly = ForceUpdateCurrentOnly;
+                    ForceUpdateCurrentOnly = false;
+                    bitmap = LoadForMainView(fileRow, out _, out ImageReadInfo readInfo);
+                    if (false == isCurrentOnly)
+                    {
+                        lock (mostRecentlyUsedIDs)
+                        {
+                            prefetechesByID.Clear();
+                            unalteredBitmapsByID.Clear();
+                            readInfoByID.Clear();
+                        }
+                    }
+                    CacheBitmap(fileRow.ID, bitmap, readInfo);
                     // Debug.Print("Loaded as forceUpdate " + fileRow.FileName);
                 }
-                else if (unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap) && IsCachedReadCurrent(fileRow.ID))
+                else if (TryGetUsableCachedBitmap(fileRow, out bitmap))
                 {
                     // There is a cached bitmap, so we are now using it (in out bitmap)
-                    // Debug.Print("Prefetched immediate " + fileRow.FileName);
                 }
                 else
                 {
@@ -698,27 +752,25 @@ namespace Timelapse.Images
                         // concurrent prefetch completing for another image can evict this entry
                         // between Wait() returning and the read, causing a KeyNotFoundException.
                         // Fall back to a synchronous load if the entry is no longer present.
-                        if (!unalteredBitmapsByID.TryGetValue(fileRow.ID, out bitmap) || false == IsCachedReadCurrent(fileRow.ID))
+                        if (false == TryGetUsableCachedBitmap(fileRow, out bitmap))
                         {
-                            bitmap = LoadForMainView(fileRow, out bool isCorrupt);
+                            bitmap = LoadForMainView(fileRow, out bool isCorrupt, out ImageReadInfo readInfo);
                             if (false == isCorrupt)
                             {
-                                CacheBitmap(fileRow.ID, bitmap);
+                                CacheBitmap(fileRow.ID, bitmap, readInfo);
                             }
                         }
-                        // Debug.Print("Prefetched wait" + fileRow.FileName);
                     }
                     else
                     {
                         // No cached bitmaps are available.
                         // synchronously load the requested bitmap from disk as it isn't cached,
                         // doesn't have a prefetch running, and is needed right now by the caller
-                        bitmap = LoadForMainView(fileRow, out bool isCorruptOrMissing);
+                        bitmap = LoadForMainView(fileRow, out bool isCorruptOrMissing, out ImageReadInfo readInfo);
                         if (isCorruptOrMissing == false)
                         {
-                            CacheBitmap(fileRow.ID, bitmap);
+                            CacheBitmap(fileRow.ID, bitmap, readInfo);
                         }
-                        // Debug.Print("Loaded as not prefetched " + fileRow.FileName);
                     }
                 }
 
@@ -819,7 +871,7 @@ namespace Timelapse.Images
             }
 
             ImageRow nextFile = Database.FileTable[fileIndex];
-            if (unalteredBitmapsByID.ContainsKey(nextFile.ID) && IsCachedReadCurrent(nextFile.ID))
+            if (TryGetUsableCachedBitmap(nextFile, out _))
             {
                 return null;
             }
@@ -835,8 +887,8 @@ namespace Timelapse.Images
 
             void Read()
             {
-                BitmapSource nextBitmap = LoadForMainView(nextFile, out _);
-                CacheBitmap(nextFile.ID, nextBitmap);
+                BitmapSource nextBitmap = LoadForMainView(nextFile, out _, out ImageReadInfo readInfo);
+                CacheBitmap(nextFile.ID, nextBitmap, readInfo);
                 prefetechesByID.TryRemove(nextFile.ID, out _);
             }
             Task prefetch = after == null || after.IsCompleted

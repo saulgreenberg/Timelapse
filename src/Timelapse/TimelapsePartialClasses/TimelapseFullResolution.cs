@@ -11,7 +11,7 @@ using Timelapse.Images;
 // ReSharper disable once CheckNamespace
 namespace Timelapse
 {
-    // Limit image resolution (Preferences > Performance, see ImageResolutionLimit): when an image was read at a reduced size, read it at
+    // Limit image resolution (Preferences, see ImageResolutionLimit): when an image was read at a reduced size, read it at
     // full size when it's needed for detail, and show it.
     // - After a pause on an image (FullResolutionPauseMilliseconds) while zoomed in, with the magnifier on, or when it was reduced
     //   to less than the window shows, so someone flicking or tapping through images doesn't start reads they won't use.
@@ -196,6 +196,7 @@ namespace Timelapse
             {
                 return calculate();
             }
+            Cursor previousCursor = Mouse.OverrideCursor;
             Mouse.OverrideCursor = Cursors.Wait;
             try
             {
@@ -203,7 +204,7 @@ namespace Timelapse
             }
             finally
             {
-                Mouse.OverrideCursor = null;
+                Mouse.OverrideCursor = previousCursor;
                 FullResolutionShow(false);
             }
         }
@@ -217,13 +218,16 @@ namespace Timelapse
             ImageResolutionLimit.SetDisplayPixelSize(MarkableCanvas.ActualWidth * dpi.DpiScaleX, MarkableCanvas.ActualHeight * dpi.DpiScaleY);
         }
 
-        // After the window is resized: if the current image was read smaller than the view now needs, read it again
+        // After the window is resized: if the current image was read smaller than the view now needs, read it again.
+        // Only the current image is read again; other cached images too small for the view are read again as they're shown.
         private void FullResolutionReloadIfReadTooSmall()
         {
             if (DataHandler?.ImageCache?.Current != null && IsDisplayingSingleImage() && false == MarkableCanvas.IsThumbnailGridVirtualizedVisible
                 && DataHandler.ImageCache.IsCurrentReadTooSmall())
             {
+                DataHandler.ImageCache.ForceUpdateCurrentOnly = true;
                 FileShow(DataHandler.ImageCache.CurrentRow, true);
+                DataHandler.ImageCache.ForceUpdateCurrentOnly = false;
             }
         }
         #endregion

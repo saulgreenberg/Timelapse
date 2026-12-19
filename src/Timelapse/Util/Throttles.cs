@@ -11,8 +11,7 @@ namespace Timelapse.Util
     public class Throttles
     {
         #region Public Properties
-        // The rate at which images are shown while dragging the slider
-        public double DesiredImageRendersPerSecond { get; } = ThrottleValues.DesiredMaximumImageRendersPerSecondDefault;
+        // The interval between images shown while dragging the slider
         public TimeSpan DesiredIntervalBetweenRenders { get; } = TimeSpan.FromSeconds(1.0 / ThrottleValues.DesiredMaximumImageRendersPerSecondDefault);
         #endregion
     }

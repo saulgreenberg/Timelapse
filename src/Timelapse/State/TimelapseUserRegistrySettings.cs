@@ -27,7 +27,7 @@ namespace Timelapse.State
         public bool CSVUseASCIIEncoding { get; set; }
         public int DarkPixelThreshold { get; set; }
         public double DarkPixelRatioThreshold { get; set; }
-        // Preferences > Performance > Limit image resolution (see Images.ImageResolutionLimit)
+        // Preferences > Limit image resolution (see Images.ImageResolutionLimit)
         public bool LimitImageResolution { get; set; }
         public int LimitImageResolutionReduction { get; set; }
         public int LimitImageResolutionLargerThan { get; set; }

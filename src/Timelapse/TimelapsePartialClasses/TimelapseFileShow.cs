@@ -149,12 +149,34 @@ namespace Timelapse
             // Update each control with the data for the now current image
             // This is always done as it's assumed either the image changed or that a control refresh is required due to database changes
             // the call to TryMoveToImage() above refreshes the data stored under this.dataHandler.ImageCache.Current.
+            // During rapid navigation only the fields whose value changes are updated (see RapidNavigationFieldsShow)
+            RapidNavigationFieldsShow(imageCacheCurrent);
+
+            // update the status bar to show which image we are on out of the total displayed under the current selection
+            // the total is always refreshed as it's not known if FileShow() is being called due to a change in the selection
+            StatusBar.SetCurrentFile(fileIndex + 1); // Add one because indexes are 0-based
+            StatusBar.SetCount(DataHandler.FileDatabase.CountAllCurrentlySelectedFiles);
+            StatusBar.ClearMessage();
+
+            FileNavigatorSlider.Value = fileIndex + 1;
+            return true;
+        }
+
+        // Show the data entry fields' values for this file. If onlyChangedFields, a field already showing the value is left alone
+        // (see RapidNavigationFieldsShow): updating it would change nothing visible, but still raise UI Automation events.
+        private void DataEntryFieldsShowValues(ImageRow file, bool onlyChangedFields)
+        {
             DataHandler.IsProgrammaticControlUpdate = true;
             foreach (KeyValuePair<string, DataEntryControl> control in DataEntryControls.ControlsByDataLabelThatAreVisible)
             {
                 // update value
+                string value = file.GetValueDisplayString(control.Value.DataLabel);
+                if (onlyChangedFields && control.Value.Content == value)
+                {
+                    continue;
+                }
                 string controlType = DataHandler.FileDatabase.FileTableColumnsByDataLabel[control.Key].ControlType;
-                control.Value.SetContentAndTooltip(imageCacheCurrent.GetValueDisplayString(control.Value.DataLabel));
+                control.Value.SetContentAndTooltip(value);
 
                 // for note controls, update the autocomplete list if an edit occurred
                 if (controlType == Control.Note)
@@ -179,19 +201,10 @@ namespace Timelapse
                     MetadataUI.RelativePathToCurrentImage = control.Value.Content;
                 }
             }
-
             DataHandler.IsProgrammaticControlUpdate = false;
-
-            // update the status bar to show which image we are on out of the total displayed under the current selection
-            // the total is always refreshed as it's not known if FileShow() is being called due to a change in the selection
-            StatusBar.SetCurrentFile(fileIndex + 1); // Add one because indexes are 0-based
-            StatusBar.SetCount(DataHandler.FileDatabase.CountAllCurrentlySelectedFiles);
-            StatusBar.ClearMessage();
-
-            FileNavigatorSlider.Value = fileIndex + 1;
-            return true;
         }
-         private void FileShowHelperPart2(ImageRow imageCacheCurrent, bool newFileToDisplay, BoundingBoxes bboxes, int fileIndex)
+
+        private void FileShowHelperPart2(ImageRow imageCacheCurrent, bool newFileToDisplay, BoundingBoxes bboxes, int fileIndex)
         {
             markersOnCurrentFile = DataHandler.FileDatabase.MarkersGetMarkersForCurrentFile(imageCacheCurrent.ID);
             List<Marker> displayMarkers = GetDisplayMarkers();

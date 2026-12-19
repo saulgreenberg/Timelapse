@@ -1,12 +1,11 @@
 using System;
-using System.Linq;
 using System.Threading;
 using Timelapse.DataStructures;
 
 namespace Timelapse.Images
 {
     /// <summary>
-    /// Preferences > Performance > Limit image resolution: how large the main view reads its images.
+    /// Preferences > Limit image resolution: how large the main view reads its images.
     /// Reading a very large (e.g., 4K) image at full resolution is slow and takes a lot of memory, so when this is on, images larger than
     /// the chosen size are read at a half, quarter or eighth of their width (the chosen reduction), or smaller still if the main view's
     /// image area (in screen pixels) needs less.

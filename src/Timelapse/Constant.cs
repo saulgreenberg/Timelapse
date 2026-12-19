@@ -699,7 +699,7 @@ namespace Timelapse.Constant
 
         // Rendering image speed
 
-        // Preferences > Performance > Limit image resolution: whether it's on, and the widest the main view reads an image
+        // Preferences > Limit image resolution: whether it's on, which images it applies to, how much they're reduced, and full-size differencing
         public const string LimitImageResolution = "LimitImageResolution";
         public const string LimitImageResolutionReduction = "LimitImageResolutionReduction";
         public const string LimitImageResolutionLargerThan = "LimitImageResolutionLargerThan";
