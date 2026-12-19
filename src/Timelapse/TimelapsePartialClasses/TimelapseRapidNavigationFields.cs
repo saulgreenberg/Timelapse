@@ -1,16 +1,19 @@
 using System;
 using System.Windows.Threading;
 using Timelapse.DataTables;
+using Timelapse.Enums;
 
 // ReSharper disable once CheckNamespace
 namespace Timelapse
 {
-    // Updating the data entry fields during rapid navigation (the FilePlayer, or a held arrow key).
+    // Updating the data entry fields as files are shown, especially during rapid navigation (the FilePlayer, or a held arrow key).
     // Each field update raises UI Automation (accessibility) events. When an accessibility client is listening (Windows' own text input
     // features and many utilities do) and it's busy, each event can hold up the UI thread for a while, so updating every field for every
     // image made playback pause now and then for most of a second. Users rely on seeing each image's values go by (e.g., to spot a filled
     // field among empty ones), so every image's values are still shown, but during rapid navigation only the fields whose value changes
     // are updated. Once navigation stops, every field is refreshed fully.
+    // In the Overview the fields show the selected images' values (with an ellipsis where they differ), not the top-left image's:
+    // they change during navigation only if the selection is a cursor that follows it (see ThumbnailGridVirtualized.IsSelectionFollowingTopLeft).
     public partial class TimelapseWindow
     {
         #region Private variables
@@ -18,19 +21,23 @@ namespace Timelapse
         // navigation stops some way other than the FilePlayer stopping or the arrow key being released)
         private const int RapidNavigationFieldsCatchUpMilliseconds = 250;
 
-        // Whether fields were updated only partly (only the changed ones) since the last full refresh
+        // Whether fields were updated only partly (only the changed ones, or not at all in the Overview) since the last full refresh
         private bool rapidNavigationFieldsArePending;
         private DispatcherTimer rapidNavigationFieldsCatchUpTimer;
         #endregion
 
         #region Showing the fields
-        // Show the fields for the file just moved to: only the changed ones during rapid navigation, otherwise all of them
+        // Show the fields for the file just moved to: during rapid navigation only the changed ones, otherwise all of them
         private void RapidNavigationFieldsShow(ImageRow file)
         {
             bool isRapidNavigation = FilePlayerTimer.IsEnabled || _keyNavSkipSideEffects;
             if (isRapidNavigation)
             {
-                DataEntryFieldsShowValues(file, onlyChangedFields: true);
+                // In the Overview the fields show the selection, which changes only if it follows navigation (it's then just this file)
+                if (false == MarkableCanvas.IsThumbnailGridVirtualizedVisible || MarkableCanvas.ThumbnailGridVirtualized.IsSelectionFollowingTopLeft)
+                {
+                    DataEntryFieldsShowValues(file, onlyChangedFields: true);
+                }
                 rapidNavigationFieldsArePending = true;
                 rapidNavigationFieldsCatchUpTimer ??= CreateRapidNavigationFieldsCatchUpTimer();
                 rapidNavigationFieldsCatchUpTimer.Stop();
@@ -38,11 +45,11 @@ namespace Timelapse
                 return;
             }
             rapidNavigationFieldsCatchUpTimer?.Stop();
-            DataEntryFieldsShowValues(file, onlyChangedFields: false);
             rapidNavigationFieldsArePending = false;
+            DataEntryFieldsShowAll(file);
         }
 
-        // If fields were updated only partly during rapid navigation, refresh them all for the current file.
+        // If fields were updated only partly during rapid navigation, refresh them all.
         // Called when the FilePlayer stops and when the arrow key is released (and by the catch-up timer).
         private void RapidNavigationFieldsShowPending()
         {
@@ -54,7 +61,20 @@ namespace Timelapse
             rapidNavigationFieldsArePending = false;
             if (DataHandler?.ImageCache?.Current != null && DataHandler.FileDatabase != null)
             {
-                DataEntryFieldsShowValues(DataHandler.ImageCache.Current, onlyChangedFields: false);
+                DataEntryFieldsShowAll(DataHandler.ImageCache.Current);
+            }
+        }
+
+        // Refresh every field: in the Overview with the selected images' values, otherwise with this file's values
+        private void DataEntryFieldsShowAll(ImageRow file)
+        {
+            if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+            {
+                DataEntryControls.SetEnableState(ControlsEnableStateEnum.MultipleImageView, MarkableCanvas.ThumbnailGridVirtualized.SelectedCount());
+            }
+            else
+            {
+                DataEntryFieldsShowValues(file, onlyChangedFields: false);
             }
         }
 

@@ -138,6 +138,9 @@ namespace Timelapse
             // Limit image resolution: reading the full-size image when it's needed for detail
             FullResolutionInitialize();
 
+            // In the Overview, show in the Image data title how many thumbnails the fields are for
+            DataEntryControls.EnableStateSet += (view, imagesSelected) => OverviewSelectionTitleUpdate(view, imagesSelected);
+
             // Save/restore the focus whenever we leave / enter the control grid (which contains controls pluse the copy previous button, or the file navigator
             ControlGrid.MouseEnter += FocusRestoreOn_MouseEnter;
             ControlGrid.MouseLeave += FocusSaveOn_MouseLeave;
@@ -850,6 +853,7 @@ namespace Timelapse
 
         private void SwitchedToSingleImagesView()
         {
+            OverviewSelectionTitleUpdate(ControlsEnableStateEnum.SingleImageView, -1);
             // A backstop, as in SwitchedToThumbnailGrid
             DataHandler?.CommitPendingTypedEdit();
             FilePlayer.SwitchFileMode(true);

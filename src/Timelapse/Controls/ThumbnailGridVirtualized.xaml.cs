@@ -28,6 +28,11 @@ namespace Timelapse.Controls
         public DataEntryControls DataEntryControls { get; set; }
         public FileTable FileTable { get; set; }
         public int FileTableStartIndex { get; set; }
+
+        // Whether the selection is a 'cursor' that follows navigation (arrow keys, the FilePlayer): true when Timelapse selected the
+        // top-left image itself (e.g., on switching to the Overview), or the user plainly clicked the image that was top-left then.
+        // Any other selection (clicking another image, Ctrl/Shift-clicks, dragging) is the user's choice, and stays put while navigating.
+        public bool IsSelectionFollowingTopLeft { get; private set; }
         public string RootPathToImages { get; set; } = string.Empty;
         public int AvailableColumns => columnCount;
         public int AvailableRows => cellHeight > 0 ? Math.Max(1, (int)Math.Ceiling(currentGridHeight / cellHeight)) : 0;
@@ -216,6 +221,7 @@ namespace Timelapse.Controls
             ClearPool();
             selectedIndices.Clear();
             anchorIndex = -1;
+            IsSelectionFollowingTopLeft = false;
             cellHeight = 0;
             currentFirstRow = 0;
             zoomAnchorFileIndex = 0;
@@ -394,10 +400,12 @@ namespace Timelapse.Controls
         {
             selectedIndices.Clear();
             anchorIndex = -1;
+            IsSelectionFollowingTopLeft = false;
             if (FileTable != null && FileTableStartIndex >= 0 && FileTableStartIndex < FileTable.RowCount)
             {
                 selectedIndices.Add(FileTableStartIndex);
                 anchorIndex = FileTableStartIndex;
+                IsSelectionFollowingTopLeft = true;
             }
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();
@@ -415,6 +423,26 @@ namespace Timelapse.Controls
                 RelayoutForAnchor(fileIndex);
         }
 
+        // Navigation (arrow keys, the FilePlayer) made fileIndex the top-left image. A cursor selection (see IsSelectionFollowingTopLeft)
+        // moves to it; any other selection stays. Returns whether the selection changed. The caller updates the data entry fields.
+        public bool SelectionFollowNavigation(int fileIndex)
+        {
+            if (false == IsSelectionFollowingTopLeft || FileTable == null || fileIndex < 0 || fileIndex >= FileTable.RowCount)
+            {
+                return false;
+            }
+            if (selectedIndices.Count == 1 && selectedIndices.Contains(fileIndex))
+            {
+                return false;
+            }
+            selectedIndices.Clear();
+            selectedIndices.Add(fileIndex);
+            anchorIndex = fileIndex;
+            RefreshSelectionVisuals();
+            OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
+            return true;
+        }
+
         public List<int> GetSelected() => [.. selectedIndices];
 
         public int SelectedCount() => selectedIndices.Count;
@@ -423,6 +451,7 @@ namespace Timelapse.Controls
         {
             selectedIndices.Clear();
             anchorIndex = -1;
+            IsSelectionFollowingTopLeft = false;
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();
             OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
@@ -436,6 +465,7 @@ namespace Timelapse.Controls
             CancelUpdate();
             selectedIndices.Clear();
             anchorIndex = -1;
+            IsSelectionFollowingTopLeft = false;
             int firstVisibleFile = newPosition(FirstVisibleFileIndex);
             FileTableStartIndex = newPosition(FileTableStartIndex);
             zoomAnchorFileIndex = newPosition(zoomAnchorFileIndex);
@@ -448,14 +478,14 @@ namespace Timelapse.Controls
 
         // Where the grid is and what's selected, held as file IDs rather than file table positions, so it can be restored
         // after the file table is reloaded (e.g., after the Folder editor renames files, which keeps their IDs)
-        public sealed record ViewState(long StartID, long ZoomAnchorID, long FirstVisibleID, List<long> SelectedIDs, long SelectionAnchorID);
+        public sealed record ViewState(long StartID, long ZoomAnchorID, long FirstVisibleID, List<long> SelectedIDs, long SelectionAnchorID, bool IsSelectionFollowingTopLeft);
 
         public ViewState GetViewState()
         {
             if (FileTable == null) return null;
             long IdAt(int index) => index >= 0 && index < FileTable.RowCount ? FileTable[index].ID : -1;
             return new(IdAt(FileTableStartIndex), IdAt(zoomAnchorFileIndex), IdAt(FirstVisibleFileIndex),
-                [.. selectedIndices.Select(IdAt).Where(id => id >= 0)], IdAt(anchorIndex));
+                [.. selectedIndices.Select(IdAt).Where(id => id >= 0)], IdAt(anchorIndex), IsSelectionFollowingTopLeft);
         }
 
         // Puts the grid back where it was (see GetViewState), using where those files are in the current file table.
@@ -486,6 +516,7 @@ namespace Timelapse.Controls
                 if (index >= 0) selectedIndices.Add(index);
             }
             anchorIndex = IndexOf(state.SelectionAnchorID);
+            IsSelectionFollowingTopLeft = state.IsSelectionFollowingTopLeft && selectedIndices.Count == 1;
             if (selectedIndices.Count == 0)
             {
                 SelectInitialCellOnly();   // nothing that was selected is still here
@@ -967,6 +998,8 @@ namespace Timelapse.Controls
                     return;
                 }
 
+                // A plain click on the top-left image makes a cursor selection that follows navigation; any other selection stays put
+                IsSelectionFollowingTopLeft = false;
                 if (ctrlDown)
                 {
                     if (!selectedIndices.Remove(clickedIdx))
@@ -988,6 +1021,7 @@ namespace Timelapse.Controls
                     selectedIndices.Clear();
                     selectedIndices.Add(clickedIdx);
                     anchorIndex = clickedIdx;
+                    IsSelectionFollowingTopLeft = clickedIdx == FirstVisibleFileIndex;
                 }
 
                 RefreshSelectionVisuals();
@@ -1043,6 +1077,11 @@ namespace Timelapse.Controls
             selectedIndices.Clear();
             for (int i = lo; i <= hi; i++)
                 selectedIndices.Add(i);
+            if (hi > lo)
+            {
+                // Dragged over several images: the user's own selection, which stays put while navigating
+                IsSelectionFollowingTopLeft = false;
+            }
 
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();

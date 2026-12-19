@@ -374,6 +374,9 @@ namespace Timelapse.ControlsDataEntry
         #endregion
 
         #region Enable / Disable stock controls depending on single vs thumbnail grid view
+        // Raised once the fields are set for the single-image view or the Overview (with how many images are selected there)
+        public event Action<ControlsEnableStateEnum, int> EnableStateSet;
+
         // Enable or disable the following stock controls: 
         //     File, RelativePath,  DateTime
         // These controls refer to the specifics of a single image. Thus they should be disabled (and are thus not  editable) 
@@ -698,6 +701,7 @@ namespace Timelapse.ControlsDataEntry
             }
 
             dataEntryHandler.IsProgrammaticControlUpdate = false;
+            EnableStateSet?.Invoke(controlsToEnable, imagesSelected);
         }
         #endregion
 

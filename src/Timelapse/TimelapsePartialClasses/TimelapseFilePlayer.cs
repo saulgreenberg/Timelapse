@@ -82,6 +82,7 @@ namespace Timelapse
             FilePlayerTimer.Stop();
             FilePlayerTimer.Interval = timespan;
             PacingReset();
+            filePlayerPlaybackNumber++; // a new playback (see OverviewSelectionKeptNotice)
             // During playback suppress the opposite-direction prefetch to avoid wasting background
             // I/O on images the player is moving away from.
             if (DataHandler?.ImageCache != null)

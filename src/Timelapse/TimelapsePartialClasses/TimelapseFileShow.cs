@@ -142,11 +142,15 @@ namespace Timelapse
             MarkableCanvas.ThumbnailGridVirtualized.RootPathToImages = RootPathToImages;
             MarkableCanvas.ThumbnailGridVirtualized.FileTable = DataHandler.FileDatabase.FileTable;
             MarkableCanvas.ThumbnailGridVirtualized.FileTableStartIndex = fileIndex;
-            // If the virtual grid is live, move its selection and scroll to the new file.
+            // If the virtual grid is live, scroll so the new file is at the top left. A cursor selection follows it;
+            // any other selection stays (see ThumbnailGridVirtualized.IsSelectionFollowingTopLeft)
             if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+            {
                 MarkableCanvas.ThumbnailGridVirtualized.NavigateTo(fileIndex);
+                MarkableCanvas.ThumbnailGridVirtualized.SelectionFollowNavigation(fileIndex);
+            }
 
-            // Update each control with the data for the now current image
+            // Update each control with the data for the now current image (in the Overview, for the selected images)
             // This is always done as it's assumed either the image changed or that a control refresh is required due to database changes
             // the call to TryMoveToImage() above refreshes the data stored under this.dataHandler.ImageCache.Current.
             // During rapid navigation only the fields whose value changes are updated (see RapidNavigationFieldsShow)
@@ -354,6 +358,11 @@ namespace Timelapse
             // If the desired row is the same as the base, we're already at the boundary — nothing to do.
             if (desiredRow != baseRow || direction == DirectionEnum.None)
             {
+                // In the Overview, say once if navigation leaves the selection where it is
+                if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+                {
+                    OverviewSelectionKeptNotice();
+                }
                 // Move to the desired row, forcing an update if there is no change in direction
                 FileNavigatorSlider_EnableOrDisableValueChangedCallback(false);
                 FileShow(desiredRow, direction == DirectionEnum.None);
