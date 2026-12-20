@@ -2,7 +2,6 @@
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Input;
 using Timelapse.Controls;
 using Timelapse.Dialog;
 
@@ -89,10 +88,12 @@ namespace Timelapse
 
                 if (selectedTemplate != string.Empty)
                 {
-                    Mouse.OverrideCursor = Cursors.Wait;
+                    // Show the busy indicator, as when opening from the File menu, so its Cancel button can stop the open
+                    await OpeningShowBusyIndicatorAsync();
                     StatusBar.SetMessage("Loading images, please wait...");
 
                     Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(selectedTemplate, Arguments.DdbFile, allowCancel: true).ConfigureAwait(true);
+                    OpeningHideBusyIndicator(results.Item1);
                     if (results.Item1 == false)
                     {
                         StatusBar.SetMessage(openWasCancelled ? "Opening the image set was cancelled." : "Loading images aborted.");
@@ -100,7 +101,6 @@ namespace Timelapse
                     }
 
                     StatusBar.SetMessage("Image set is now loaded.");
-                    Mouse.OverrideCursor = null;
                 }
             }
 
@@ -115,17 +115,22 @@ namespace Timelapse
                 }
                 if (File.Exists(Arguments.TdbFile))
                 {
-                    Mouse.OverrideCursor = Cursors.Wait;
+                    // Show the busy indicator, as when opening from the File menu, so its Cancel button can stop the open
+                    await OpeningShowBusyIndicatorAsync();
                     StatusBar.SetMessage("Loading images, please wait...");
                     Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(Arguments.TdbFile, allowCancel: true).ConfigureAwait(true);
+                    OpeningHideBusyIndicator(results.Item1);
                     if (results.Item1 == false)
                     {
-                        // Abort as something went wrong opening the template and/or loading the database
+                        // Abort as something went wrong opening the template and/or loading the database (or the user cancelled)
+                        if (openWasCancelled)
+                        {
+                            StatusBar.SetMessage("Opening the image set was cancelled.");
+                        }
                         return;
                     }
 
                     StatusBar.SetMessage("Image set is now loaded.");
-                    Mouse.OverrideCursor = null;
                 }
             }
 

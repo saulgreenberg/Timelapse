@@ -178,7 +178,33 @@ namespace Timelapse
         {
             AppLog.Initialize(Path.GetDirectoryName(templateDatabasePath));
 
-            // Set up busy indicators. Note that this was not originally showing the busy indicator,
+            await OpeningShowBusyIndicatorAsync();
+
+            Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(templateDatabasePath, allowCancel: true).ConfigureAwait(true);
+            if (results.Item1 == false)
+            {
+                StatusBar.SetMessage(openWasCancelled
+                    ? "Opening the image set was cancelled."
+                    : "Aborted. Images were not added to the image set.");
+                if (false == string.IsNullOrWhiteSpace(results.Item2))
+                {
+                    // This is a first time load of a ddb, as indicated by the non-empty returned result of the ddb file path to delete.
+                    // Since its failed, try to delete the empty .ddb file as otherwise its existance can be confusing to the user.
+                    FilesFolders.TryDeleteFileIfExists(results.Item2);
+                }
+                OpeningHideBusyIndicator(false);
+                return false;
+            }
+
+            OpeningHideBusyIndicator(true);
+            return true;
+        }
+
+        // While an image set opens (from the File menu, the recent image sets list or the command line), show the busy indicator.
+        // Its Cancel button is disabled here; the open enables it while it can be cancelled (see "Cancelling an open").
+        private async Task OpeningShowBusyIndicatorAsync()
+        {
+            // Note that this was not originally showing the busy indicator,
             // but the messy code below now does that albeit without animating the progress bar
             Mouse.OverrideCursor = Cursors.Wait;
             BusyCancelIndicator.ResetAndEnableImmediately();
@@ -195,32 +221,18 @@ namespace Timelapse
             };
             CompositionTarget.Rendering += renderingHandler;
             await renderTcs.Task;
-            
-            Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(templateDatabasePath, allowCancel: true).ConfigureAwait(true);
-            if (results.Item1 == false)
-            {
-                StatusBar.SetMessage(openWasCancelled
-                    ? "Opening the image set was cancelled."
-                    : "Aborted. Images were not added to the image set.");
-                if (false == string.IsNullOrWhiteSpace(results.Item2))
-                {
-                    // This is a first time load of a ddb, as indicated by the non-empty returned result of the ddb file path to delete.
-                    // Since its failed, try to delete the empty .ddb file as otherwise its existance can be confusing to the user.
-                    FilesFolders.TryDeleteFileIfExists(results.Item2);
-                }
-                Mouse.OverrideCursor = null;
-                BusyCancelIndicator.Reset(false);
-                return false;
-            }
+        }
 
+        // After an image set opened (opened = true) or didn't: hide the busy indicator shown by OpeningShowBusyIndicatorAsync.
+        // But if a new image set's files are still being loaded in the background, leave the busy indicator (and its cancellation
+        // source) to the load, which resets it when it completes or is cancelled.
+        private void OpeningHideBusyIndicator(bool opened)
+        {
             Mouse.OverrideCursor = null;
-            // A new image set's files are still being loaded in the background. Leave the busy indicator (and its cancellation source)
-            // to the load, which resets it when it completes or is cancelled.
-            if (false == isFolderLoadInProgress)
+            if (false == opened || false == isFolderLoadInProgress)
             {
                 BusyCancelIndicator.Reset(false);
             }
-            return true;
         }
 
         // Load a recently used image set
