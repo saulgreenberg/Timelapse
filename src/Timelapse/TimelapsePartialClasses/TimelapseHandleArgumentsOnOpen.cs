@@ -88,12 +88,10 @@ namespace Timelapse
 
                 if (selectedTemplate != string.Empty)
                 {
-                    // Show the busy indicator, as when opening from the File menu, so its Cancel button can stop the open
-                    await OpeningShowBusyIndicatorAsync();
+                    // With the busy indicator showing, as when opening from the File menu, so its Cancel button can stop the open
                     StatusBar.SetMessage("Loading images, please wait...");
-
-                    Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(selectedTemplate, Arguments.DdbFile, allowCancel: true).ConfigureAwait(true);
-                    OpeningHideBusyIndicator(results.Item1);
+                    Tuple<bool, string> results = await OpenImageSetWithBusyIndicatorAsync(
+                        () => TryOpenTemplateAndBeginLoadFoldersAsync(selectedTemplate, Arguments.DdbFile, allowCancel: true)).ConfigureAwait(true);
                     if (results.Item1 == false)
                     {
                         StatusBar.SetMessage(openWasCancelled ? "Opening the image set was cancelled." : "Loading images aborted.");
@@ -115,11 +113,10 @@ namespace Timelapse
                 }
                 if (File.Exists(Arguments.TdbFile))
                 {
-                    // Show the busy indicator, as when opening from the File menu, so its Cancel button can stop the open
-                    await OpeningShowBusyIndicatorAsync();
+                    // With the busy indicator showing, as when opening from the File menu, so its Cancel button can stop the open
                     StatusBar.SetMessage("Loading images, please wait...");
-                    Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(Arguments.TdbFile, allowCancel: true).ConfigureAwait(true);
-                    OpeningHideBusyIndicator(results.Item1);
+                    Tuple<bool, string> results = await OpenImageSetWithBusyIndicatorAsync(
+                        () => TryOpenTemplateAndBeginLoadFoldersAsync(Arguments.TdbFile, allowCancel: true)).ConfigureAwait(true);
                     if (results.Item1 == false)
                     {
                         // Abort as something went wrong opening the template and/or loading the database (or the user cancelled)

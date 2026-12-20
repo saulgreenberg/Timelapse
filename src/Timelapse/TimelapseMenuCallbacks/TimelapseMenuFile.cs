@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Timelapse.Constant;
 using Timelapse.Controls;
@@ -178,9 +179,8 @@ namespace Timelapse
         {
             AppLog.Initialize(Path.GetDirectoryName(templateDatabasePath));
 
-            await OpeningShowBusyIndicatorAsync();
-
-            Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(templateDatabasePath, allowCancel: true).ConfigureAwait(true);
+            Tuple<bool, string> results = await OpenImageSetWithBusyIndicatorAsync(
+                () => TryOpenTemplateAndBeginLoadFoldersAsync(templateDatabasePath, allowCancel: true)).ConfigureAwait(true);
             if (results.Item1 == false)
             {
                 StatusBar.SetMessage(openWasCancelled
@@ -192,16 +192,32 @@ namespace Timelapse
                     // Since its failed, try to delete the empty .ddb file as otherwise its existance can be confusing to the user.
                     FilesFolders.TryDeleteFileIfExists(results.Item2);
                 }
-                OpeningHideBusyIndicator(false);
                 return false;
             }
-
-            OpeningHideBusyIndicator(true);
             return true;
         }
 
-        // While an image set opens (from the File menu, the recent image sets list or the command line), show the busy indicator.
-        // Its Cancel button is disabled here; the open enables it while it can be cancelled (see "Cancelling an open").
+        #region The busy indicator while an image set opens
+        // Open an image set (from the File menu, the recent image sets list or the command line) with the busy indicator showing,
+        // and hide it afterwards whichever way the open ends, including an exception (which used to leave it showing)
+        private async Task<Tuple<bool, string>> OpenImageSetWithBusyIndicatorAsync(Func<Task<Tuple<bool, string>>> open)
+        {
+            await OpeningShowBusyIndicatorAsync();
+            bool opened = false;
+            try
+            {
+                Tuple<bool, string> results = await open().ConfigureAwait(true);
+                opened = results.Item1;
+                return results;
+            }
+            finally
+            {
+                OpeningHideBusyIndicator(opened);
+            }
+        }
+
+        // Show the busy indicator while an image set opens. Its Cancel button is disabled here; the open enables it while it can be
+        // cancelled (see "Cancelling an open"). While it shows, it's hidden whenever a dialog is showing over it (see OpeningDialogShowing).
         private async Task OpeningShowBusyIndicatorAsync()
         {
             // Note that this was not originally showing the busy indicator,
@@ -221,6 +237,7 @@ namespace Timelapse
             };
             CompositionTarget.Rendering += renderingHandler;
             await renderTcs.Task;
+            OpeningDialogHookOn();
         }
 
         // After an image set opened (opened = true) or didn't: hide the busy indicator shown by OpeningShowBusyIndicatorAsync.
@@ -228,12 +245,91 @@ namespace Timelapse
         // source) to the load, which resets it when it completes or is cancelled.
         private void OpeningHideBusyIndicator(bool opened)
         {
+            OpeningDialogHookOff();
             Mouse.OverrideCursor = null;
             if (false == opened || false == isFolderLoadInProgress)
             {
                 BusyCancelIndicator.Reset(false);
             }
         }
+
+        // While an image set opens, the busy indicator is hidden whenever a dialog shows over it, and shown again when the dialog closes:
+        // the dialog is what needs attention, and the indicator can't be used behind it anyway. Modal dialogs (ShowDialog) are noticed
+        // through ComponentDispatcher, which includes dialogs shown by code deeper in the open; Windows message boxes aren't, so code
+        // showing one during an open calls OpeningDialogShowing itself. Only the indicator's visibility changes (not reset), so its
+        // Cancel button and cancellation source are unaffected.
+        private bool isOpeningDialogHookOn;
+        private int openingDialogDepth;                 // dialogs showing (one can open another)
+        private bool isBusyIndicatorHiddenForDialog;
+
+        private void OpeningDialogHookOn()
+        {
+            if (isOpeningDialogHookOn)
+            {
+                return;
+            }
+            isOpeningDialogHookOn = true;
+            openingDialogDepth = 0;
+            isBusyIndicatorHiddenForDialog = false;
+            ComponentDispatcher.EnterThreadModal += OpeningDialog_EnterThreadModal;
+            ComponentDispatcher.LeaveThreadModal += OpeningDialog_LeaveThreadModal;
+        }
+
+        private void OpeningDialogHookOff()
+        {
+            if (false == isOpeningDialogHookOn)
+            {
+                return;
+            }
+            ComponentDispatcher.EnterThreadModal -= OpeningDialog_EnterThreadModal;
+            ComponentDispatcher.LeaveThreadModal -= OpeningDialog_LeaveThreadModal;
+            isOpeningDialogHookOn = false;
+            openingDialogDepth = 0;
+            if (isBusyIndicatorHiddenForDialog)
+            {
+                isBusyIndicatorHiddenForDialog = false;
+                BusyCancelIndicator.IsBusy = true;
+            }
+        }
+
+        private void OpeningDialog_EnterThreadModal(object sender, EventArgs e)
+        {
+            OpeningDialogShowing(true);
+        }
+
+        private void OpeningDialog_LeaveThreadModal(object sender, EventArgs e)
+        {
+            OpeningDialogShowing(false);
+        }
+
+        // A dialog opened (isShowing) or closed while an image set is opening: hide the busy indicator when the first one opens,
+        // and show it again when the last one closes. Does nothing when no image set is opening.
+        private void OpeningDialogShowing(bool isShowing)
+        {
+            if (false == isOpeningDialogHookOn)
+            {
+                return;
+            }
+            if (isShowing)
+            {
+                if (openingDialogDepth++ == 0 && BusyCancelIndicator.IsBusy)
+                {
+                    isBusyIndicatorHiddenForDialog = true;
+                    BusyCancelIndicator.IsBusy = false;
+                }
+                return;
+            }
+            if (openingDialogDepth == 0)
+            {
+                return;
+            }
+            if (--openingDialogDepth == 0 && isBusyIndicatorHiddenForDialog)
+            {
+                isBusyIndicatorHiddenForDialog = false;
+                BusyCancelIndicator.IsBusy = true;
+            }
+        }
+        #endregion
 
         // Load a recently used image set
         private async void MenuItemRecentImageSet_Click(object sender, RoutedEventArgs e)

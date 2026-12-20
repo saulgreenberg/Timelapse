@@ -538,9 +538,18 @@ namespace Timelapse
                 // Files on disk may have been renamed, which the database check can't see, so no more Cancel
                 openUnchangedCheck?.MarkModified("an interrupted rename was recovered");
                 Mouse.OverrideCursor = null;
-                MessageBox.Show(this, renameRecovery.Message,
-                    renameRecovery.Success ? "An interrupted rename was finished" : "An interrupted rename couldn't be finished",
-                    MessageBoxButton.OK, renameRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                // A Windows message box isn't noticed as a dialog by the busy indicator, so hide it here (see OpeningDialogShowing)
+                OpeningDialogShowing(true);
+                try
+                {
+                    MessageBox.Show(this, renameRecovery.Message,
+                        renameRecovery.Success ? "An interrupted rename was finished" : "An interrupted rename couldn't be finished",
+                        MessageBoxButton.OK, renameRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                }
+                finally
+                {
+                    OpeningDialogShowing(false);
+                }
             }
 
             // Likewise finish, or put back, a folder editor change (moving or renaming a folder, or moving files into new folders) that was
@@ -551,9 +560,18 @@ namespace Timelapse
                 // Folders or files on disk may have been moved or renamed, which the database check can't see, so no more Cancel
                 openUnchangedCheck?.MarkModified("an interrupted folder editor change was recovered");
                 Mouse.OverrideCursor = null;
-                MessageBox.Show(this, folderEditRecovery.Message,
-                    folderEditRecovery.Success ? "An interrupted folder editor change was finished" : "An interrupted folder editor change couldn't be finished",
-                    MessageBoxButton.OK, folderEditRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                // A Windows message box isn't noticed as a dialog by the busy indicator, so hide it here (see OpeningDialogShowing)
+                OpeningDialogShowing(true);
+                try
+                {
+                    MessageBox.Show(this, folderEditRecovery.Message,
+                        folderEditRecovery.Success ? "An interrupted folder editor change was finished" : "An interrupted folder editor change couldn't be finished",
+                        MessageBoxButton.OK, folderEditRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                }
+                finally
+                {
+                    OpeningDialogShowing(false);
+                }
             }
 
             // Cancelling: checkpoint K4b, after the column repairs, the defaults sync and the recoveries above (which may have written), just
