@@ -841,24 +841,33 @@ namespace Timelapse.Database
         #endregion
 
         #region Upgrade Databases and Templates
-        public static async Task<FileDatabase> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults)
+        // Returns the database (null if the file doesn't exist or failed its check) and the result of its integrity check,
+        // so the caller can tell the user when it couldn't be opened because it was in use (Busy) rather than corrupt
+        public static async Task<(FileDatabase Database, QuickCheckResultEnum QuickCheckResult)> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults)
         {
             // If the file doesn't exist, then no immediate action is needed
             if (!File.Exists(filePath))
             {
-                return null;
+                return (null, QuickCheckResultEnum.Ok);
             }
 
             FileDatabase fileDatabase = new(filePath, false);
-            if (fileDatabase.Database.PragmaGetQuickCheck() == false || fileDatabase.DoesTableExist(DBTables.FileData) == false)
+            QuickCheckResultEnum quickCheckResult = fileDatabase.Database.PragmaQuickCheck();
+            if (quickCheckResult != QuickCheckResultEnum.Ok)
             {
-                // The database file is likely corrupt, possibly due to missing a key table, is an empty file, or is otherwise unreadable
+                // The database file is likely corrupt or otherwise unreadable (Corrupt), or another program has it locked (Busy)
                 fileDatabase.Dispose();
-                return null;
+                return (null, quickCheckResult);
+            }
+            if (fileDatabase.DoesTableExist(DBTables.FileData) == false)
+            {
+                // The database file is likely corrupt, possibly due to missing a key table, or is an empty file
+                fileDatabase.Dispose();
+                return (null, QuickCheckResultEnum.Corrupt);
             }
 
             await fileDatabase.UpgradeDatabasesAndCompareTemplatesAsync(templateDatabase, templateSyncResults).ConfigureAwait(true);
-            return fileDatabase;
+            return (fileDatabase, QuickCheckResultEnum.Ok);
         }
 
         protected async Task UpgradeDatabasesAndCompareTemplatesAsync(CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults)

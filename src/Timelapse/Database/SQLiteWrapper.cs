@@ -2501,7 +2501,9 @@ public class SQLiteWrapper
         // PRAGMA Quick_Check
         // Checks for database integrity. Note that if it is really corrupt, it will generate an internal exception that is corrupt.
         // Also note that a zero-length database file will pass this test, so you need to do a further check i.e. to see if a particular table is in the database.
-        public bool PragmaGetQuickCheck()
+        // Returns Busy (rather than Corrupt) if another program kept the database locked until the retries ran out, so the caller
+        // can tell the user it's in use rather than that it may be corrupt.
+        public QuickCheckResultEnum PragmaQuickCheck()
         {
             for (int attempt = 0; ; attempt++)
             {
@@ -2518,15 +2520,15 @@ public class SQLiteWrapper
                     dataTable.Load(reader);
                     if (attempt > 0)
                     {
-                        AppLog.Warning($"PragmaGetQuickCheck: succeeded after {attempt} retry attempt(s) due to transient database contention (busy/locked or temporarily unavailable).");
+                        AppLog.Warning($"PragmaQuickCheck: succeeded after {attempt} retry attempt(s) due to transient database contention (busy/locked or temporarily unavailable).");
                         OnRetryEnd?.Invoke();
                     }
                     if (dataTable.Rows.Count == 1 && String.Equals((string)dataTable.Rows[0].ItemArray[0], Sql.Ok, StringComparison.OrdinalIgnoreCase))
                     {
-                        return true;
+                        return QuickCheckResultEnum.Ok;
                     }
 
-                    return false;
+                    return QuickCheckResultEnum.Corrupt;
                 }
                 catch (SQLiteException sqliteEx) when (
                     (sqliteEx.ResultCode == SQLiteErrorCode.Busy || sqliteEx.ResultCode == SQLiteErrorCode.Locked)
@@ -2544,8 +2546,8 @@ public class SQLiteWrapper
                         // specific on-screen action the user just took.
                         OnRetryBegin?.Invoke("Trying to check the database...", false);
                     }
-                    TracePrint.PrintMessage($"Database busy/locked in PragmaGetQuickCheck (attempt {attempt + 1}/5), retrying in {delayMs} ms…");
-                    AppLog.Warning($"PragmaGetQuickCheck: attempt {attempt + 1}/5 hit {sqliteEx.ResultCode}, retrying in {delayMs} ms.");
+                    TracePrint.PrintMessage($"Database busy/locked in PragmaQuickCheck (attempt {attempt + 1}/5), retrying in {delayMs} ms…");
+                    AppLog.Warning($"PragmaQuickCheck: attempt {attempt + 1}/5 hit {sqliteEx.ResultCode}, retrying in {delayMs} ms.");
                     RetryDelay(delayMs);
                 }
                 catch (SQLiteException sqliteEx) when (sqliteEx.ResultCode == SQLiteErrorCode.Busy || sqliteEx.ResultCode == SQLiteErrorCode.Locked)
@@ -2553,9 +2555,9 @@ public class SQLiteWrapper
                     // Retries exhausted while still transiently locked — this is contention,
                     // not corruption. Log it as such so it's diagnosable, rather than silently
                     // reading to the caller as "the file is corrupt."
-                    AppLog.Warning($"PragmaGetQuickCheck: database remained busy/locked after {attempt} retry attempt(s) (not corrupt).", sqliteEx);
+                    AppLog.Warning($"PragmaQuickCheck: database remained busy/locked after {attempt} retry attempt(s) (not corrupt).", sqliteEx);
                     OnRetryEnd?.Invoke();
-                    return false;
+                    return QuickCheckResultEnum.Busy;
                 }
                 catch (Exception exception)
                 {
@@ -2563,14 +2565,14 @@ public class SQLiteWrapper
                     // genuine corruption — is not retried and is logged as a real integrity
                     // problem, not contention.
                     AppLog.Warning(
-                        "PragmaGetQuickCheck: failed (may indicate a corrupt database)." +
+                        "PragmaQuickCheck: failed (may indicate a corrupt database)." +
                         (attempt > 0 ? $" ({attempt} retry attempt(s) occurred first.)" : ""),
                         exception);
                     if (attempt > 0)
                     {
                         OnRetryEnd?.Invoke();
                     }
-                    return false;
+                    return QuickCheckResultEnum.Corrupt;
                 }
             }
         }

@@ -103,21 +103,29 @@ namespace Timelapse.Database
         // This is only invoked when either loading images, or when attempting a merge
         public static async Task<Tuple<bool, CommonDatabase>> TryCreateOrOpenAsync(string filePath)
         {
+            Tuple<bool, CommonDatabase, QuickCheckResultEnum> result = await TryCreateOrOpenWithCheckResultAsync(filePath).ConfigureAwait(true);
+            return new(result.Item1, result.Item2);
+        }
+
+        // As TryCreateOrOpenAsync, but also returns the result of the integrity check of an existing file (Ok for a new one),
+        // so a caller can tell the user when the file couldn't be opened because it was in use (Busy) rather than corrupt.
+        public static async Task<Tuple<bool, CommonDatabase, QuickCheckResultEnum>> TryCreateOrOpenWithCheckResultAsync(string filePath)
+        {
             // Follow the MSDN design pattern for returning an IDisposable: https://www.codeproject.com/Questions/385273/Returning-a-Disposable-Object-from-a-Method
             CommonDatabase disposableCommonDatabase = null;
             try
             {
-                disposableCommonDatabase = await DoCreateOrOpenAsync(filePath).ConfigureAwait(true);
+                (disposableCommonDatabase, QuickCheckResultEnum quickCheckResult) = await DoCreateOrOpenAsync(filePath).ConfigureAwait(true);
                 CommonDatabase returnableCommonDatabase = disposableCommonDatabase;
 
                 // the returnableCommonDatabase will be null if it does not appear to be valid
                 bool successOrFail = returnableCommonDatabase != null;
-                return new(successOrFail, returnableCommonDatabase);
+                return new(successOrFail, returnableCommonDatabase, quickCheckResult);
             }
             catch (Exception exception)
             {
                 TracePrint.PrintMessage($"Failure in TryCreateOpen. {exception}");
-                return new(false, null);
+                return new(false, null, QuickCheckResultEnum.Corrupt);
             }
             finally
             {
@@ -130,8 +138,8 @@ namespace Timelapse.Database
         // - creates a new database if the file doesn't exist,
         // - opens an existing database if the file exists and is valid.
         // - does a few backwards compatibility repairs (Note: These should really be done in UpgradeDatabasesForBackwardsCompatibility)
-        // It is invoked by only the prior method, or from the Editor
-        private static async Task<CommonDatabase> DoCreateOrOpenAsync(string filePath)
+        // It is invoked by only the prior method. Also returns the result of the integrity check (Ok for a new file); the database is null if it isn't Ok.
+        private static async Task<(CommonDatabase Database, QuickCheckResultEnum QuickCheckResult)> DoCreateOrOpenAsync(string filePath)
         {
             // check if its a new or existing database file before instantiating the database as SQL wrapper
             bool newDatabase = !File.Exists(filePath);
@@ -144,15 +152,21 @@ namespace Timelapse.Database
             }
             else
             {
-                // Its an existing database file.  
+                // Its an existing database file.
                 // Check if its valid.
                 //   We do this by checking both the database integrity and if it has a TemplateTable.
                 //   While a minimal check, it suffices in most cases.
-                //   Note that the check may be redundant as one of the calling methods may have already done it, but since its fast to do we don't bother factoring it out. 
-                if (commonDatabase.Database.PragmaGetQuickCheck() == false || commonDatabase.DoesTableExist(DBTables.Template) == false)
+                //   Note that the check may be redundant as one of the calling methods may have already done it, but since its fast to do we don't bother factoring it out.
+                QuickCheckResultEnum quickCheckResult = commonDatabase.Database.PragmaQuickCheck();
+                if (quickCheckResult != QuickCheckResultEnum.Ok)
                 {
                     commonDatabase.Dispose();
-                    return null;
+                    return (null, quickCheckResult);
+                }
+                if (commonDatabase.DoesTableExist(DBTables.Template) == false)
+                {
+                    commonDatabase.Dispose();
+                    return (null, QuickCheckResultEnum.Corrupt);
                 }
                 // Backwards compatability: If the ExportToCSV column isn't in the template, it means we are opening up 
                 // an old version of the template. Update the table by adding a new ExportToCSV column filled with the appropriate default
@@ -175,10 +189,10 @@ namespace Timelapse.Database
                 }
                 await commonDatabase.LoadMetadataControlsAndInfoFromTemplateTDBSortedByControlOrderAsync();
             }
-            return commonDatabase;
+            return (commonDatabase, QuickCheckResultEnum.Ok);
         }
 
-        // Called when a new database file (which could be a tdb or ddb) is created. 
+        // Called when a new database file (which could be a tdb or ddb) is created.
         // Essentially it creates and populates the template table 
         protected virtual async Task OnDatabaseCreatedAsync(CommonDatabase existingTemplateDatabase)
         {

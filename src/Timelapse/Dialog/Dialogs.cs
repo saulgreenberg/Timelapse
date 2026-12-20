@@ -1132,6 +1132,34 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
+        /// <summary>
+        /// The template (.tdb) or database (.ddb) file couldn't be opened because another program kept it locked while
+        /// Timelapse was checking it. Unlike the dialogs above, this doesn't suggest the file is corrupt.
+        /// </summary>
+        public static void DatabaseFileInUseDialog(Window owner, string filePath, bool isTemplate)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            AppLog.Warning($"DatabaseFileInUseDialog: '{filePath}' was locked by another program while being checked.");
+            string what = isTemplate ? "template" : "database";
+            string extension = isTemplate ? File.TemplateDatabaseFileExtension : File.FileDatabaseFileExtension;
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = $"Your {what} file is in use by another program",
+                Icon = DialogIconType.Warning,
+                Problem = $"Timelapse could not open your {what} [i]{extension}[/i] file, as another program is using it:[br 2]"
+                          + $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
+                Reason = "Another program kept the file locked while Timelapse tried to check it. For example:[br 2]"
+                         + "[ni] it is open in another copy of Timelapse or in the Template Editor, perhaps by someone else if the file is on a shared drive, or"
+                         + "[ni] backup or file-syncing software (e.g., OneDrive, Dropbox) is copying it, or"
+                         + "[ni] antivirus software is scanning it.",
+                Solution = "Close any other program that may be using the file, or wait a moment, and then open the image set again.",
+                Result = "Timelapse did not change your files. This does not mean that the file is damaged.",
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
+
         #endregion
 
         #region FileData columns missing from / extra in database

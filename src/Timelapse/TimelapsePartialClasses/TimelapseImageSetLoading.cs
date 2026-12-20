@@ -80,13 +80,21 @@ namespace Timelapse
 
             // Try to create or open the tdb template database
             // As we can't have out parameters in an async method, we return the state and the desired tdb Database as a tuple
-            Tuple<bool, CommonDatabase> tupleResult = await CommonDatabase.TryCreateOrOpenAsync(tdbDatabasePath).ConfigureAwait(true);
+            Tuple<bool, CommonDatabase, QuickCheckResultEnum> tupleResult = await CommonDatabase.TryCreateOrOpenWithCheckResultAsync(tdbDatabasePath).ConfigureAwait(true);
             templateDatabase = tupleResult.Item2;
             if (!tupleResult.Item1)
             {
-                // Notify the user the tdb template couldn't be loaded rather than silently doing nothing
+                // Notify the user the tdb template couldn't be loaded rather than silently doing nothing:
+                // either another program has it locked (in use), or it is corrupt or otherwise unreadable
                 Mouse.OverrideCursor = null;
-                Dialogs.TemplateFileNotLoadedAsCorruptDialog(this, tdbDatabasePath);
+                if (tupleResult.Item3 == QuickCheckResultEnum.Busy)
+                {
+                    Dialogs.DatabaseFileInUseDialog(this, tdbDatabasePath, true);
+                }
+                else
+                {
+                    Dialogs.TemplateFileNotLoadedAsCorruptDialog(this, tdbDatabasePath);
+                }
                 return new(false, string.Empty);
             }
 
@@ -178,8 +186,9 @@ namespace Timelapse
             TemplateSyncResults templateSyncResults = new();
             bool backUpJustMade = false;
             string detectionCategoriesRepairReport = null;
-            using (FileDatabase fileDB = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults)
-                       .ConfigureAwait(true))
+            (FileDatabase upgradedFileDB, QuickCheckResultEnum ddbQuickCheckResult) = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults)
+                .ConfigureAwait(true);
+            using (FileDatabase fileDB = upgradedFileDB)
             {
                 // A file database was available to open
                 if (fileDB != null)
@@ -214,11 +223,17 @@ namespace Timelapse
                 }
                 else if (System.IO.File.Exists(fileDatabaseFilePath))
                 {
+                    Mouse.OverrideCursor = null;
+                    if (ddbQuickCheckResult == QuickCheckResultEnum.Busy)
+                    {
+                        // Another program kept the .ddb file locked, so it couldn't be checked. That doesn't mean it's corrupt.
+                        Dialogs.DatabaseFileInUseDialog(this, fileDatabaseFilePath, false);
+                        return new(false, string.Empty);
+                    }
                     // The .ddb file (which exists) is for some reason unreadable.
                     // It is likely due to an empty or corrupt or otherwise unreadable database in the file.
                     // Raise an error message
                     bool isEmpty = System.IO.File.Exists(fileDatabaseFilePath) && new FileInfo(fileDatabaseFilePath).Length == 0;
-                    Mouse.OverrideCursor = null;
                     Dialogs.DatabaseFileNotLoadedAsCorruptDialog(this, fileDatabaseFilePath, isEmpty);
                     return new(false, string.Empty);
                 }
