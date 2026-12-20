@@ -289,27 +289,10 @@ namespace Timelapse
                 }
             }
 
-            // TODO: SHOULDN'T WE DO THE DEFAULT SYNCHRONIZATION IN THE PREVIOUS STEPS?
-            // The next test is to test and syncronize (if needed) the default values stored in the fileDB table schema to those stored in the template
-            // Only invoke this when we know the templateDBs are in sync, and the templateDB matches the FileDB (i.e., same control rows/columns) except for one or more defaults.
-            Dictionary<string, string> columndefaultdict = await Task.Run(() => fileDatabase.SchemaGetColumnsAndDefaultValues(DBTables.FileData)).ConfigureAwait(true);
-            if (columndefaultdict != null)
-            {
-                char[] quote = ['\''];
-                foreach (KeyValuePair<string, string> pair in columndefaultdict)
-                {
-                    ControlRow row = templateDatabase.GetControlFromControls(pair.Key);
-                    if (row != null && pair.Value.Trim(quote) != row.DefaultValue)
-                    {
-                        fileDatabase.UpgradeFileDBSchemaDefaultsFromTemplate();
-                        break;
-                    }
-                }
-            }
-
             // Check: the FileData table schema must match the TemplateTable controls.
             // Missing columns crash on display; extra columns are orphans from a different template.
-            // Note: this check is done after the template synchronization, so that any missing columns are added to the FileData table before we check for missing columns.
+            // Note: this check is done after the template synchronization, so that any missing columns are added to the FileData table before we check for missing columns,
+            //       and before the column defaults are checked (below), as updating those rebuilds the FileData table from the template's columns.
             //       It does not catch the rare case when datatable has (e.g.) a flag column ColumnX, but the template redefines ColumnX as (say) an integer. This
             //       will just set ColumnX to an integer, but with the orginal true/false values. We could add additional safeguards for this, but as its extremely rare...
             List<string> missingColumns = fileDatabase.GetDataLabelsMissingFromFileDataTable();
@@ -355,6 +338,20 @@ namespace Timelapse
                     }
                 }
                 // else: "Continue loading" — extra-only columns ignored, safe to proceed.
+            }
+
+            // Check: the defaults stored in the FileData table's columns should match the template's (e.g., a default changed in the template editor).
+            // The template update above has already brought the .ddb's template up to date (unless the user kept the original), so compare with that.
+            // Done after the column check, and only when the columns match the template exactly: updating the defaults rebuilds the FileData table
+            // from the template's columns, so a column the template lacks (kept by "Continue loading") would be lost, and one it has but the table
+            // lacks would make the rebuild fail.
+            if (fileDatabase.GetDataLabelsMissingFromFileDataTable().Count == 0 && fileDatabase.GetExtraColumnsInFileDataTable().Count == 0)
+            {
+                Dictionary<string, string> columnDefaults = await Task.Run(() => fileDatabase.SchemaGetColumnsAndDefaultValues(DBTables.FileData)).ConfigureAwait(true);
+                if (columnDefaults != null && columnDefaults.Any(pair => fileDatabase.IsFileDataColumnDefaultOutOfDate(pair.Key, pair.Value)))
+                {
+                    fileDatabase.UpgradeFileDBSchemaDefaultsFromTemplate();
+                }
             }
 
             // Finish any rename of files (Folder editor | Rename files...) that was interrupted, e.g. by a crash or power cut,

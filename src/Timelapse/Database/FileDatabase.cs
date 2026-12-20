@@ -917,6 +917,17 @@ namespace Timelapse.Database
             await MetadataCompareCommonFolderLevelControlsBetweenTemplates(templateDatabase, templateSyncResults);
         }
 
+        // Whether a FileData column's stored default (as PRAGMA table_info reports it) differs from the one UpgradeFileDBSchemaDefaultsFromTemplate
+        // would give it, e.g., after its default was changed in the template editor. This compares with what the column is created with rather than
+        // with the template's default, as they can differ (number fields are created without a default, and apostrophes are stored doubled);
+        // comparing with the template's default made every open rebuild the FileData table (and recreate its indexes) whenever a number field had a default.
+        // Columns that aren't data fields (e.g., ID) are never out of date.
+        public bool IsFileDataColumnDefaultOutOfDate(string dataLabel, string storedDefault)
+        {
+            ControlRow control = GetControlFromControls(dataLabel);
+            return control != null && Sql.Unquote(storedDefault) != (CreateFileDataColumnDefinition(control).DefaultValue ?? string.Empty);
+        }
+
         // Only invoke this when we know the templateDBs are in sync, and the templateDB matches the FileDB (i.e., same control rows/columns) except for one or more defaults.
         public void UpgradeFileDBSchemaDefaultsFromTemplate()
         {

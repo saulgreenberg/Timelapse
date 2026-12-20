@@ -191,6 +191,19 @@ namespace Timelapse
                 ? "''"
                 : "'" + value.Replace("'", "''") + "'";
         }
+
+        // The value of a quoted SQL string, as made by Quote (e.g., a column's default as PRAGMA table_info reports it).
+        // A value that isn't quoted is returned as is, and null as an empty string.
+        public static string Unquote(string value)
+        {
+            if (value == null)
+            {
+                return string.Empty;
+            }
+            return value.Length >= 2 && value[0] == '\'' && value[^1] == '\''
+                ? value[1..^1].Replace("''", "'")
+                : value;
+        }
     }
 
     #region SqlLine 
