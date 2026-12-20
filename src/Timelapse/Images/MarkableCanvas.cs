@@ -286,12 +286,7 @@ namespace Timelapse.Images
                     TryZoomInOrOutVirtualized(wheelArgs.Delta > 0);
                 }
             };
-            ThumbnailGridVirtualized.DeactivateRequested += (_, _) =>
-            {
-                ThumbnailGridVirtualized.Reset();
-                if (displayingImage) SwitchToImageView();
-                else SwitchToVideoView();
-            };
+            ThumbnailGridVirtualized.DeactivateRequested += (_, _) => LeaveOverviewToHomeFile();
 
             // set up image to magnify
             ImageToMagnify = new()
@@ -1070,6 +1065,17 @@ namespace Timelapse.Images
             lastZoomChangeTime = DateTime.Now;
         }
 
+        // Zooming in from the Overview's first level leaves it, showing its home (top-left) file. Scrolling moves the home file
+        // without moving the image cache, so that file is then shown if it isn't the one already there.
+        private void LeaveOverviewToHomeFile()
+        {
+            int homeFileIndex = ThumbnailGridVirtualized.FileTableStartIndex;
+            ThumbnailGridVirtualized.Reset();
+            if (displayingImage) SwitchToImageView();
+            else SwitchToVideoView();
+            GlobalReferences.MainWindow?.FileShowIfNotCurrent(homeFileIndex);
+        }
+
         // Mirrors TryZoomInOrOut but routes to ThumbnailGridVirtualized.
         // zoomIn=false → shrink cells (zoom out); zoomIn=true → grow cells (zoom in) until deactivated.
         private void TryZoomInOrOutVirtualized(bool zoomIn)
@@ -1083,14 +1089,10 @@ namespace Timelapse.Images
                 ThumbnailGridRefreshStatus status = RefreshThumbnailGridVirtualized(true);
                 if (status == ThumbnailGridRefreshStatus.AtZeroZoomLevel)
                 {
-                    ThumbnailGridVirtualized.Reset();
-                    if (displayingImage) SwitchToImageView();
-                    else SwitchToVideoView();
+                    LeaveOverviewToHomeFile();
                 }
-                // AnimatingToHome: reveal the home image behind the sliding grid so the destination
-                // is visible as the grid slides away. Full switch happens via DeactivateRequested.
-                if (status == ThumbnailGridRefreshStatus.AnimatingToHome)
-                    ImageToDisplay.Visibility = Visibility.Visible;
+                // AnimatingToHome: the home thumbnail is growing into the single image; once it has, the grid asks to be
+                // deactivated (DeactivateRequested), which leaves the Overview the same way
             }
             else
             {
@@ -1113,7 +1115,7 @@ namespace Timelapse.Images
                 }
                 if (isInitialSwitch && status == ThumbnailGridRefreshStatus.Ok)
                 {
-                    ThumbnailGridVirtualized.SelectInitialCellOnly();
+                    ThumbnailGridVirtualized.SelectHomeOnly();
                     DataEntryControls.SetEnableState(ControlsEnableStateEnum.MultipleImageView,
                         ThumbnailGridVirtualized.SelectedCount());
                 }

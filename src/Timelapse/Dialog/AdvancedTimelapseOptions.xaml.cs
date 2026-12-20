@@ -325,11 +325,14 @@ namespace Timelapse.Dialog
 
         private void ResetLimitImageResolution_Click(object sender, RoutedEventArgs e)
         {
-            if (timelapseState.LimitImageResolution)
+            if (timelapseState.LimitImageResolution != ImageResolutionLimit.IsEnabledDefault
+                || timelapseState.LimitImageResolutionLargerThan != ImageResolutionLimit.LargerThanDefault
+                || timelapseState.LimitImageResolutionReduction != ImageResolutionLimit.ReductionDefault)
             {
+                // The current image is shown again, read the default way
                 isLimitImageResolutionChanged = true;
             }
-            timelapseState.LimitImageResolution = false;
+            timelapseState.LimitImageResolution = ImageResolutionLimit.IsEnabledDefault;
             timelapseState.LimitImageResolutionLargerThan = ImageResolutionLimit.LargerThanDefault;
             timelapseState.LimitImageResolutionReduction = ImageResolutionLimit.ReductionDefault;
             timelapseState.LimitImageResolutionFullSizeDifferencing = true;

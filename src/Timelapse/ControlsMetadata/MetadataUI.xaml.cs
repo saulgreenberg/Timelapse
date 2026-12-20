@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -19,16 +21,21 @@ namespace Timelapse.ControlsMetadata
 
         public string RelativePathToCurrentImage
         {
-            get;
+            get => relativePathToCurrentImage;
             set
             {
-                if (null == field || field != value)
+                if (null == relativePathToCurrentImage || relativePathToCurrentImage != value)
                 {
-                    field = value;
+                    relativePathToCurrentImage = value;
+                    foldersOfFilesShown = null;
                     SetPanelsRelativePathToCurrentFolder(TabControl.Items, value);
                 }
             }
         }
+        private string relativePathToCurrentImage;
+
+        // The files' folders last shown by ShowFoldersOfFiles when they were in more than one folder, or null
+        private string foldersOfFilesShown;
 
         public bool IsActive
         {
@@ -51,6 +58,8 @@ namespace Timelapse.ControlsMetadata
         #region Public InitializeFolderMetadataTabs
         public void InitalizeFolderMetadataTabs()
         {
+            // The new tabs show no folder yet
+            foldersOfFilesShown = null;
             // clear any existing metadata tabs (except the instructions)
             ClearMetadataTabsExceptInstructions(TabControl);
 
@@ -115,6 +124,58 @@ namespace Timelapse.ControlsMetadata
             }
         }
         #endregion
+
+        /// <summary>
+        /// Show the folder data of the files the Image data shows (in the Overview, the checked thumbnails, or the home file if none are checked),
+        /// given their relative paths. Each level's panel shows the folder they share at that level, or if they're in different folders there,
+        /// says so (see MetadataDataEntryPanel.ShowFilesInDifferentFolders). With no files, the panels are left as they are.
+        /// If the folders shown change, beforeFoldersChange is invoked first (e.g., so typing in a folder field is saved to its folder).
+        /// </summary>
+        public void ShowFoldersOfFiles(IEnumerable<string> relativePaths, Action beforeFoldersChange)
+        {
+            List<string> distinctPaths = [.. relativePaths.Distinct()];
+            if (distinctPaths.Count == 0)
+            {
+                return;
+            }
+            if (distinctPaths.Count == 1)
+            {
+                if (relativePathToCurrentImage != null && relativePathToCurrentImage == distinctPaths[0])
+                {
+                    return;
+                }
+                beforeFoldersChange?.Invoke();
+                RelativePathToCurrentImage = distinctPaths[0];
+                return;
+            }
+            distinctPaths.Sort(StringComparer.Ordinal);
+            string foldersOfFiles = string.Join("\n", distinctPaths);
+            if (foldersOfFiles == foldersOfFilesShown)
+            {
+                return;
+            }
+            beforeFoldersChange?.Invoke();
+
+            // Forget the single path, so setting any path afterwards (even the same one as before) shows it again
+            relativePathToCurrentImage = null;
+            foldersOfFilesShown = foldersOfFiles;
+            foreach (TabItem tabItem in TabControl.Items)
+            {
+                if (tabItem.Content is MetadataDataEntryPanel panel)
+                {
+                    string subPath = MetadataDataEntryPanel.GetSubPathByLevel(panel.Level, distinctPaths[0]);
+                    if (distinctPaths.All(path => MetadataDataEntryPanel.GetSubPathByLevel(panel.Level, path) == subPath))
+                    {
+                        // They share this level's folder (e.g., the same site, but different cameras), so show it
+                        panel.RelativePathToCurrentFolder = distinctPaths[0];
+                    }
+                    else
+                    {
+                        panel.ShowFilesInDifferentFolders();
+                    }
+                }
+            }
+        }
 
         // CamtrapDP needs a data package, which is the top level's metadata, so create it if it hasn't been
         public void CreateDataPackageIfNeeded()

@@ -27,12 +27,20 @@ namespace Timelapse.Controls
         #region Public Properties
         public DataEntryControls DataEntryControls { get; set; }
         public FileTable FileTable { get; set; }
+        // The home thumbnail: the file at the top left of the view. Navigation (arrow keys, the FilePlayer) and scrolling both change it.
+        // It's outlined in orange. While no thumbnail is checked, the data entry fields show and edit the home file (it then also shows
+        // an orange mark in its check box). Once thumbnails are checked, the fields are for the checked ones, which stay checked while
+        // navigating or scrolling. Unchecking them all (e.g., with Esc) goes back to the home file.
         public int FileTableStartIndex { get; set; }
 
-        // Whether the selection is a 'cursor' that follows navigation (arrow keys, the FilePlayer): true when Timelapse selected the
-        // top-left image itself (e.g., on switching to the Overview), or the user plainly clicked the image that was top-left then.
-        // Any other selection (clicking another image, Ctrl/Shift-clicks, dragging) is the user's choice, and stays put while navigating.
-        public bool IsSelectionFollowingTopLeft { get; private set; }
+        // Whether the home file is what the data entry fields show and edit, i.e., no thumbnail is checked
+        public bool IsHomeTheFieldsTarget => selectedIndices.Count == 0;
+
+        // Raised when the user scrolls the view so that another file is the home file
+        public event EventHandler HomeChangedByScrolling;
+
+        // Whether the user is dragging over thumbnails to check them (the view may scroll as they drag to its edge)
+        public bool IsDragSelecting => isDraggingFromCanvas && false == modifierPressedOnMouseDown;
         public string RootPathToImages { get; set; } = string.Empty;
         public int AvailableColumns => columnCount;
         public int AvailableRows => cellHeight > 0 ? Math.Max(1, (int)Math.Ceiling(currentGridHeight / cellHeight)) : 0;
@@ -73,7 +81,7 @@ namespace Timelapse.Controls
         private int snapAnimTotalSteps;
         private const int SnapAnimStepsSnap = 8;   // thumb-drag row-snap: ~128 ms
         private Action snapAnimCompletionAction;
-        private bool homeSlideActive;
+        private bool isLeavingAnimationActive; // true while the home thumbnail grows into the single image on leaving (see TryStartHomeGrowAnimation)
         private readonly List<ThumbnailInCell> pool = [];
         private readonly HashSet<int> selectedIndices = [];
         private int anchorIndex = -1;
@@ -201,7 +209,7 @@ namespace Timelapse.Controls
             snapAnimStep++;
             double t = Math.Min(1.0, (double)snapAnimStep / snapAnimTotalSteps);
             double eased = 1.0 - Math.Pow(1.0 - t, 2); // ease-out quadratic
-            suppressAnchorUpdate = true;
+            // Not suppressed: snapping after scrollbar clicks and thumb drags is the user's scrolling, so the anchor and home file follow it
             ScrollViewer.ScrollToVerticalOffset(snapAnimStart + (snapAnimTarget - snapAnimStart) * eased);
             if (snapAnimStep >= snapAnimTotalSteps)
             {
@@ -221,19 +229,14 @@ namespace Timelapse.Controls
             ClearPool();
             selectedIndices.Clear();
             anchorIndex = -1;
-            IsSelectionFollowingTopLeft = false;
             cellHeight = 0;
             currentFirstRow = 0;
             zoomAnchorFileIndex = 0;
             suppressAnchorUpdate = false;
             zoomLevel = 0;
-            BeginAnimation(OpacityProperty, null);
-            Opacity = 1.0;
             VirtualCanvas.BeginAnimation(OpacityProperty, null);
             VirtualCanvas.Opacity = 1.0;
-            homeSlideActive = false;
-            RenderTransformOrigin = new Point(0.5, 0.5);
-            RenderTransform = Transform.Identity;
+            isLeavingAnimationActive = false;
             ResetHomePreviewOverlay();
             snapAnimTimer.Stop();
             snapAnimCompletionAction = null;
@@ -304,49 +307,14 @@ namespace Timelapse.Controls
             {
                 if (zoomLevel <= 1)
                 {
-                    // If the anchor differs from the home thumbnail, animate the grid scrolling
-                    // to the home thumbnail before deactivating — visual feedback that we are
-                    // returning to the home image.
-                    if (zoomLevel == 1 && zoomAnchorFileIndex != FileTableStartIndex
-                        && columnCount > 0 && cellHeight > 0)
+                    if (isLeavingAnimationActive)
                     {
-                        homeSlideActive = true;
-
-                        int homeRow = (startPadding + FileTableStartIndex) / columnCount;
-                        double scrollStart = ScrollViewer.VerticalOffset;
-                        double rawRange   = homeRow * cellHeight - scrollStart;
-                        // Cap at one screen height; preserve direction for off-screen home.
-                        double scrollRange = rawRange == 0 ? 0
-                            : Math.Sign(rawRange) * Math.Min(currentGridHeight, Math.Abs(rawRange));
-                        DateTime animStart = DateTime.Now;
-                        double totalMs = 1000.0;
-
-                        DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
-                        scrollTimer.Tick += (t, _) =>
-                        {
-                            if (!homeSlideActive) { ((DispatcherTimer)t)?.Stop(); return; }
-                            double progress = Math.Min((DateTime.Now - animStart).TotalMilliseconds / totalMs, 1.0);
-                            ScrollViewer.ScrollToVerticalOffset(scrollStart + scrollRange * Math.Pow(progress, 3));
-                            if (progress >= 1.0) ((DispatcherTimer)t)?.Stop();
-                        };
-                        scrollTimer.Start();
-
-                        DoubleAnimation fade = new(1, 0, new Duration(TimeSpan.FromMilliseconds(totalMs)))
-                        {
-                            EasingFunction = new PowerEase { Power = 5, EasingMode = EasingMode.EaseIn }
-                        };
-                        fade.Completed += (_, _) =>
-                        {
-                            if (!homeSlideActive) return;
-                            homeSlideActive = false;
-                            scrollTimer.Stop();
-                            BeginAnimation(OpacityProperty, null);
-                            Opacity = 1.0;
-                            zoomLevel = 0;
-                            cellHeight = 0;
-                            OnDeactivateRequested();
-                        };
-                        BeginAnimation(OpacityProperty, fade);
+                        // Already leaving (the home thumbnail is growing into the single image): nothing more to do
+                        return ThumbnailGridRefreshStatus.AnimatingToHome;
+                    }
+                    // Leaving the Overview: show the home thumbnail growing into the single image it returns to, if it can be
+                    if (zoomLevel == 1 && TryStartHomeGrowAnimation())
+                    {
                         return ThumbnailGridRefreshStatus.AnimatingToHome;
                     }
                     zoomLevel = 0;
@@ -368,7 +336,7 @@ namespace Timelapse.Controls
             if (pool.Count == 0)
                 return ThumbnailGridRefreshStatus.NotEnoughSpaceForEvenOneCell;
 
-            // SelectInitialCellOnly() is intentionally NOT called here.
+            // SelectHomeOnly() is intentionally NOT called here.
             // Selection is preserved across zoom and resize. The initial-activation
             // call in TryZoomInOrOutVirtualized handles the first-time selection.
 
@@ -396,17 +364,11 @@ namespace Timelapse.Controls
             cacheInsertionOrder.Clear();
         }
 
-        public void SelectInitialCellOnly()
+        // Start with nothing checked, so the data entry fields show the home file (e.g., on switching to the Overview)
+        public void SelectHomeOnly()
         {
             selectedIndices.Clear();
             anchorIndex = -1;
-            IsSelectionFollowingTopLeft = false;
-            if (FileTable != null && FileTableStartIndex >= 0 && FileTableStartIndex < FileTable.RowCount)
-            {
-                selectedIndices.Add(FileTableStartIndex);
-                anchorIndex = FileTableStartIndex;
-                IsSelectionFollowingTopLeft = true;
-            }
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();
             OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
@@ -423,35 +385,43 @@ namespace Timelapse.Controls
                 RelayoutForAnchor(fileIndex);
         }
 
-        // Navigation (arrow keys, the FilePlayer) made fileIndex the top-left image. A cursor selection (see IsSelectionFollowingTopLeft)
-        // moves to it; any other selection stays. Returns whether the selection changed. The caller updates the data entry fields.
-        public bool SelectionFollowNavigation(int fileIndex)
+        // Navigation (arrow keys, the FilePlayer) made another file the home file. If no thumbnail is checked, the files the data entry
+        // fields are for changed too, so say so (e.g., so the DataGrid follows). The caller updates the fields.
+        // (The cells already show the new home file: NavigateTo laid them out after it was set.)
+        public void HomeChangedByNavigation()
         {
-            if (false == IsSelectionFollowingTopLeft || FileTable == null || fileIndex < 0 || fileIndex >= FileTable.RowCount)
+            if (IsHomeTheFieldsTarget)
             {
-                return false;
+                OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
             }
-            if (selectedIndices.Count == 1 && selectedIndices.Contains(fileIndex))
-            {
-                return false;
-            }
-            selectedIndices.Clear();
-            selectedIndices.Add(fileIndex);
-            anchorIndex = fileIndex;
-            RefreshSelectionVisuals();
-            OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
-            return true;
         }
 
-        public List<int> GetSelected() => [.. selectedIndices];
+        // The files the data entry fields show and edit: the checked thumbnails, or if none are checked, the home file.
+        // Nothing while IsHomeTargetSuspended (e.g., while records are being duplicated, when edits should have no target).
+        public List<int> GetSelected()
+        {
+            if (selectedIndices.Count > 0)
+            {
+                return [.. selectedIndices];
+            }
+            return IsHomeValid() && false == IsHomeTargetSuspended ? [FileTableStartIndex] : [];
+        }
 
-        public int SelectedCount() => selectedIndices.Count;
+        public int SelectedCount() => selectedIndices.Count > 0 ? selectedIndices.Count : (IsHomeValid() && false == IsHomeTargetSuspended ? 1 : 0);
 
+        // While true, the home file isn't a target for edits even when nothing is checked (set while records are being duplicated)
+        public bool IsHomeTargetSuspended { get; set; }
+
+        // How many thumbnails are checked (unlike SelectedCount, the home file isn't counted when none are)
+        public int CheckedCount() => selectedIndices.Count;
+
+        private bool IsHomeValid() => FileTable != null && FileTableStartIndex >= 0 && FileTableStartIndex < FileTable.RowCount;
+
+        // Uncheck every thumbnail, so the data entry fields show the home file again
         public void ClearSelection()
         {
             selectedIndices.Clear();
             anchorIndex = -1;
-            IsSelectionFollowingTopLeft = false;
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();
             OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
@@ -465,7 +435,6 @@ namespace Timelapse.Controls
             CancelUpdate();
             selectedIndices.Clear();
             anchorIndex = -1;
-            IsSelectionFollowingTopLeft = false;
             int firstVisibleFile = newPosition(FirstVisibleFileIndex);
             FileTableStartIndex = newPosition(FileTableStartIndex);
             zoomAnchorFileIndex = newPosition(zoomAnchorFileIndex);
@@ -478,14 +447,14 @@ namespace Timelapse.Controls
 
         // Where the grid is and what's selected, held as file IDs rather than file table positions, so it can be restored
         // after the file table is reloaded (e.g., after the Folder editor renames files, which keeps their IDs)
-        public sealed record ViewState(long StartID, long ZoomAnchorID, long FirstVisibleID, List<long> SelectedIDs, long SelectionAnchorID, bool IsSelectionFollowingTopLeft);
+        public sealed record ViewState(long StartID, long ZoomAnchorID, long FirstVisibleID, List<long> SelectedIDs, long SelectionAnchorID);
 
         public ViewState GetViewState()
         {
             if (FileTable == null) return null;
             long IdAt(int index) => index >= 0 && index < FileTable.RowCount ? FileTable[index].ID : -1;
             return new(IdAt(FileTableStartIndex), IdAt(zoomAnchorFileIndex), IdAt(FirstVisibleFileIndex),
-                [.. selectedIndices.Select(IdAt).Where(id => id >= 0)], IdAt(anchorIndex), IsSelectionFollowingTopLeft);
+                [.. selectedIndices.Select(IdAt).Where(id => id >= 0)], IdAt(anchorIndex));
         }
 
         // Puts the grid back where it was (see GetViewState), using where those files are in the current file table.
@@ -501,9 +470,11 @@ namespace Timelapse.Controls
             int IndexOf(long id) => indexByID.GetValueOrDefault(id, -1);
 
             CancelUpdate();
-            FileTableStartIndex = Math.Max(0, IndexOf(state.StartID));
             zoomAnchorFileIndex = Math.Max(0, IndexOf(state.ZoomAnchorID));
             int firstVisible = Math.Max(0, IndexOf(state.FirstVisibleID));
+            // The home file is the top-left one, so if it's no longer there, the file now at the top left is
+            int startIndex = IndexOf(state.StartID);
+            FileTableStartIndex = startIndex >= 0 ? startIndex : firstVisible;
             if (cellHeight > 0)
             {
                 RebuildPool(cellWidth, cellHeight, firstVisible);
@@ -516,12 +487,6 @@ namespace Timelapse.Controls
                 if (index >= 0) selectedIndices.Add(index);
             }
             anchorIndex = IndexOf(state.SelectionAnchorID);
-            IsSelectionFollowingTopLeft = state.IsSelectionFollowingTopLeft && selectedIndices.Count == 1;
-            if (selectedIndices.Count == 0)
-            {
-                SelectInitialCellOnly();   // nothing that was selected is still here
-                return;
-            }
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();
             OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
@@ -551,13 +516,78 @@ namespace Timelapse.Controls
             SelectionBadge.Visibility = Visibility.Visible;
         }
 
+        // Leaving the Overview: the home thumbnail grows from its cell to where its image is shown in the single-image view (fitted and
+        // centred, as the main image is), while the other thumbnails fade, so it's clear which image the Overview returns to.
+        // Once it's done, the grid asks to be deactivated, and the image itself replaces the grown thumbnail.
+        // Returns false (so the Overview is left at once) if the home thumbnail isn't shown with its image.
+        private const double HomeGrowMilliseconds = 350;
+
+        private bool TryStartHomeGrowAnimation()
+        {
+            ThumbnailInCell homeCell = pool.FirstOrDefault(cell => cell.Visibility == Visibility.Visible
+                                                                   && cell.FileTableIndex == FileTableStartIndex && cell.IsBitmapSet);
+            if (homeCell?.Image.Source is not BitmapSource thumbnail || thumbnail.PixelHeight == 0 || ActualWidth <= 0 || ActualHeight <= 0)
+            {
+                return false;
+            }
+            double aspectRatio = (double)thumbnail.PixelWidth / thumbnail.PixelHeight;
+
+            // From: the thumbnail as shown in its cell, fitted and centred in its Image element (a wide image fills the element's width;
+            // a tall one is limited by the cell's height, so it's narrower and centred)
+            Point imageTopLeft = homeCell.Image.TranslatePoint(new Point(0, 0), this);
+            double imageWidth = homeCell.Image.ActualWidth;
+            double imageHeight = homeCell.Image.ActualHeight;
+            double startWidth = Math.Min(imageWidth, imageHeight * aspectRatio);
+            double startHeight = startWidth / aspectRatio;
+            Point startTopLeft = new(imageTopLeft.X + (imageWidth - startWidth) / 2, imageTopLeft.Y + (imageHeight - startHeight) / 2);
+            // To: the image fitted and centred in the view
+            double endWidth = Math.Min(ActualWidth, ActualHeight * aspectRatio);
+            double endHeight = endWidth / aspectRatio;
+            double endLeft = (ActualWidth - endWidth) / 2;
+            double endTop = (ActualHeight - endHeight) / 2;
+
+            isLeavingAnimationActive = true;
+            HomePreviewImage.Source = thumbnail;
+            HomePreviewBorder.Visibility = Visibility.Visible;
+            void Place(double t)
+            {
+                HomePreviewBorder.Margin = new Thickness(startTopLeft.X + (endLeft - startTopLeft.X) * t, startTopLeft.Y + (endTop - startTopLeft.Y) * t, 0, 0);
+                HomePreviewBorder.Width = startWidth + (endWidth - startWidth) * t;
+                HomePreviewBorder.Height = startHeight + (endHeight - startHeight) * t;
+            }
+            Place(0);
+            VirtualCanvas.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(HomeGrowMilliseconds)));
+
+            DateTime animationStart = DateTime.Now;
+            DispatcherTimer growTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+            growTimer.Tick += (_, _) =>
+            {
+                if (false == isLeavingAnimationActive)
+                {
+                    // Reset (e.g., the grid was left some other way) ended it
+                    growTimer.Stop();
+                    return;
+                }
+                double progress = Math.Min((DateTime.Now - animationStart).TotalMilliseconds / HomeGrowMilliseconds, 1.0);
+                Place(1 - Math.Pow(1 - progress, 3)); // ease out
+                if (progress >= 1.0)
+                {
+                    growTimer.Stop();
+                    isLeavingAnimationActive = false;
+                    zoomLevel = 0;
+                    cellHeight = 0;
+                    OnDeactivateRequested();
+                }
+            };
+            growTimer.Start();
+            return true;
+        }
+
+        // Hide the growing home thumbnail (see TryStartHomeGrowAnimation), letting go of its bitmap
         private void ResetHomePreviewOverlay()
         {
-            HomePreviewBorder.BeginAnimation(OpacityProperty, null);
-            HomePreviewBorder.Opacity = 1;
-            if (HomePreviewBorder.RenderTransform is ScaleTransform st)
-            { st.ScaleX = 1; st.ScaleY = 1; }
             HomePreviewBorder.Visibility = Visibility.Collapsed;
+            HomePreviewImage.Source = null;
         }
 
         private void HideSelectionBadge()
@@ -580,13 +610,9 @@ namespace Timelapse.Controls
         private void RebuildPool(double newCellWidth, double newCellHeight, int? anchorFileIndex = null)
         {
             // Cancel any in-progress animations so stale callbacks never fire.
-            BeginAnimation(OpacityProperty, null);
-            Opacity = 1.0;
             VirtualCanvas.BeginAnimation(OpacityProperty, null);
             VirtualCanvas.Opacity = 1.0;
-            homeSlideActive = false;
-            RenderTransformOrigin = new Point(0.5, 0.5);
-            RenderTransform = Transform.Identity;
+            isLeavingAnimationActive = false;
             ResetHomePreviewOverlay();
             snapAnimTimer.Stop();
             snapAnimCompletionAction = null;
@@ -675,12 +701,11 @@ namespace Timelapse.Controls
 
             // Suppress the ScrollChanged that ScrollToVerticalOffset is about to trigger so it
             // does not overwrite zoomAnchorFileIndex with the post-zoom top-left file.
-            suppressAnchorUpdate = true;
             // Clamp to the actual scrollable range so AssignAndLoad always receives the offset
             // that WPF will land on (e.g. 0 when the canvas fits entirely in the viewport).
             double maxScrollOffset = Math.Max(0.0, VirtualCanvas.Height - currentGridHeight);
             double desiredOffset = Math.Min(startRow * cellHeight, maxScrollOffset);
-            ScrollViewer.ScrollToVerticalOffset(desiredOffset);
+            ScrollProgrammatically(desiredOffset);
 
             AssignAndLoad(desiredOffset);
         }
@@ -713,9 +738,23 @@ namespace Timelapse.Controls
 
             zoomAnchorFileIndex = anchorFile;
             currentFirstRow = targetRow;
-            suppressAnchorUpdate = true;
-            ScrollViewer.ScrollToVerticalOffset(desiredScroll);
+            ScrollProgrammatically(desiredScroll);
             AssignAndLoad(desiredScroll);
+        }
+
+        // Scroll for Timelapse's own reasons (navigation, zoom, rebuilding), so the ScrollChanged it causes doesn't move the zoom
+        // anchor or the home file. A ScrollChanged follows only if the offset changes: if it won't, nothing is suppressed, as otherwise
+        // the user's next scroll would be taken as this one and ignored (e.g., after a single step, which often only shifts the padding).
+        private void ScrollProgrammatically(double offset)
+        {
+            suppressAnchorUpdate = Math.Abs(ScrollViewer.VerticalOffset - offset) >= 0.5;
+            ScrollViewer.ScrollToVerticalOffset(offset);
+            if (suppressAnchorUpdate)
+            {
+                // A backstop in case WPF ends up not moving after all (e.g., it clamps the offset): the ScrollChanged is raised during layout,
+                // which runs before Background priority, so by then the suppression is either used or no longer needed
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => suppressAnchorUpdate = false));
+            }
         }
 
         private void AssignPoolControls(double? scrollOffset = null)
@@ -779,8 +818,7 @@ namespace Timelapse.Controls
                     cell.RefreshBoundingBoxesDuplicatesAndEpisodeInfo(FileTable, fileIdx);
                 }
 
-                cell.IsSelected = selectedIndices.Contains(fileIdx);
-                cell.IsHome = fileIdx == FileTableStartIndex;
+                SetCellSelectionVisuals(cell);
 
                 Canvas.SetLeft(cell, col * cellWidth);
                 Canvas.SetTop(cell, row * cellHeight);
@@ -807,9 +845,17 @@ namespace Timelapse.Controls
         {
             foreach (ThumbnailInCell cell in pool)
             {
-                cell.IsSelected = selectedIndices.Contains(cell.FileTableIndex);
-                cell.IsHome = cell.FileTableIndex == FileTableStartIndex;
+                SetCellSelectionVisuals(cell);
             }
+        }
+
+        // Checked (light blue, with a checkmark), home (orange outline), and home while it's what the fields are for (an orange mark)
+        private void SetCellSelectionVisuals(ThumbnailInCell cell)
+        {
+            bool isHome = cell.FileTableIndex == FileTableStartIndex;
+            cell.IsSelected = selectedIndices.Contains(cell.FileTableIndex);
+            cell.IsHome = isHome;
+            cell.IsHomeTheFieldsTarget = isHome && IsHomeTheFieldsTarget;
         }
 
         private void EnableOrDisableControlsAsNeeded()
@@ -998,8 +1044,7 @@ namespace Timelapse.Controls
                     return;
                 }
 
-                // A plain click on the top-left image makes a cursor selection that follows navigation; any other selection stays put
-                IsSelectionFollowingTopLeft = false;
+                // Checked thumbnails stay checked while navigating or scrolling
                 if (ctrlDown)
                 {
                     if (!selectedIndices.Remove(clickedIdx))
@@ -1008,7 +1053,9 @@ namespace Timelapse.Controls
                 }
                 else if (shiftDown)
                 {
-                    if (anchorIndex < 0) anchorIndex = clickedIdx;
+                    // With nothing checked, the range starts at the home file (the one the fields were showing)
+                    if (selectedIndices.Count == 0 && IsHomeValid()) anchorIndex = FileTableStartIndex;
+                    else if (anchorIndex < 0) anchorIndex = clickedIdx;
                     int lo = Math.Min(anchorIndex, clickedIdx);
                     int hi = Math.Max(anchorIndex, clickedIdx);
                     selectedIndices.Clear();
@@ -1021,7 +1068,6 @@ namespace Timelapse.Controls
                     selectedIndices.Clear();
                     selectedIndices.Add(clickedIdx);
                     anchorIndex = clickedIdx;
-                    IsSelectionFollowingTopLeft = clickedIdx == FirstVisibleFileIndex;
                 }
 
                 RefreshSelectionVisuals();
@@ -1077,11 +1123,6 @@ namespace Timelapse.Controls
             selectedIndices.Clear();
             for (int i = lo; i <= hi; i++)
                 selectedIndices.Add(i);
-            if (hi > lo)
-            {
-                // Dragged over several images: the user's own selection, which stays put while navigating
-                IsSelectionFollowingTopLeft = false;
-            }
 
             RefreshSelectionVisuals();
             EnableOrDisableControlsAsNeeded();
@@ -1137,6 +1178,7 @@ namespace Timelapse.Controls
             if (e.VerticalChange == 0 && e.ViewportHeightChange == 0 && e.ExtentHeightChange == 0) return;
             if (cellHeight > 0)
                 currentFirstRow = (int)Math.Round(ScrollViewer.VerticalOffset / cellHeight);
+            bool homeChanged = false;
             if (suppressAnchorUpdate)
             {
                 // This ScrollChanged was triggered by a zoom-initiated ScrollToVerticalOffset.
@@ -1149,9 +1191,36 @@ namespace Timelapse.Controls
                 // the row-snap timer. The top-left virtual position is currentFirstRow *
                 // columnCount; subtract startPadding to get the file index, clamped to >= 0.
                 zoomAnchorFileIndex = Math.Max(0, currentFirstRow * columnCount - startPadding);
+                // Not while leaving the Overview (the home thumbnail is growing into the single image it returns to)
+                homeChanged = false == isLeavingAnimationActive && TryUpdateHomeToTopLeft();
             }
             CancelUpdate();
             AssignAndLoad();
+            if (homeChanged)
+            {
+                // Selection changed first, so typing in a field is saved to the file it was for before the fields show the new one
+                if (IsHomeTheFieldsTarget)
+                {
+                    OnSelectionChanged(new ThumbnailGridVirtualizedEventArgs(null));
+                }
+                HomeChangedByScrolling?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        // The home file follows the top left of the view when the user scrolls, as it does when navigating. Returns whether it changed.
+        private bool TryUpdateHomeToTopLeft()
+        {
+            if (FileTable == null || FileTable.RowCount == 0 || columnCount <= 0 || cellHeight <= 0)
+            {
+                return false;
+            }
+            int topLeft = Math.Min(FirstVisibleFileIndex, FileTable.RowCount - 1);
+            if (topLeft == FileTableStartIndex)
+            {
+                return false;
+            }
+            FileTableStartIndex = topLeft;
+            return true;
         }
 
         // Raised when the user Ctrl+scrolls over the grid so MarkableCanvas can zoom.

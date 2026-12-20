@@ -37,7 +37,7 @@ namespace Timelapse.Images
         public int PrefetchAheadCount { get; set; } = 1;
 
         // Limit image resolution (see ImageResolutionLimit): how the current image was read, or null if it was read at full size as always
-        public ImageReadInfo CurrentReadInfo => Current != null && readInfoByID.TryGetValue(Current.ID, out ImageReadInfo info) ? info : null;
+        public ImageReadInfo CurrentReadInfo => Current != null && TryGetReadInfo(Current.ID, out ImageReadInfo info) ? info : null;
 
         // Whether the current image was read at a reduced size, so the full-size image can be read when needed for detail
         public bool IsCurrentReduced => CurrentReadInfo?.IsReduced == true;
@@ -463,7 +463,7 @@ namespace Timelapse.Images
                     {
                         return false;
                     }
-                    readInfoByID.TryGetValue(file.ID, out ImageReadInfo info);
+                    TryGetReadInfo(file.ID, out ImageReadInfo info);
                     byte[] bytes = info?.FileBytes;
                     string path = file.GetFilePath(Database.RootPathToImages);
                     reads.Add(() => BitmapUtilities.GetFullResolutionBitmap(bytes, path));
@@ -645,6 +645,15 @@ namespace Timelapse.Images
             return bitmap;
         }
 
+        // How the cached image with this ID was read, if it's recorded. Read under the cache's lock, where the record is written (see CacheBitmap).
+        private bool TryGetReadInfo(long id, out ImageReadInfo info)
+        {
+            lock (mostRecentlyUsedIDs)
+            {
+                return readInfoByID.TryGetValue(id, out info);
+            }
+        }
+
         // How a missing or corrupt image's placeholder was 'read': zero size, so it's never reduced, and is current at any view size
         private static readonly ImageReadInfo MissingOrCorruptReadInfo = new(0, 0, 0, 0, 0, null);
 
@@ -692,8 +701,8 @@ namespace Timelapse.Images
         private bool HaveSameStoredSize(int fileRow)
         {
             if (Current == null || false == TryGetImage(fileRow, out ImageRow file)
-                || false == readInfoByID.TryGetValue(Current.ID, out ImageReadInfo currentInfo)
-                || false == readInfoByID.TryGetValue(file.ID, out ImageReadInfo otherInfo))
+                || false == TryGetReadInfo(Current.ID, out ImageReadInfo currentInfo)
+                || false == TryGetReadInfo(file.ID, out ImageReadInfo otherInfo))
             {
                 return true;
             }

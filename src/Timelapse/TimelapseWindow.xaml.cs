@@ -132,6 +132,7 @@ namespace Timelapse
             MarkableCanvas.MarkerEvent += MarkableCanvas_RaiseMarkerEvent;
             MarkableCanvas.ThumbnailGridVirtualized.DoubleClick += ThumbnailGridVirtualized_DoubleClick;
             MarkableCanvas.ThumbnailGridVirtualized.SelectionChanged += ThumbnailGridVirtualized_SelectionChanged;
+            MarkableCanvas.ThumbnailGridVirtualized.HomeChangedByScrolling += ThumbnailGridVirtualized_HomeChangedByScrolling;
             MarkableCanvas.SwitchedToThumbnailGridViewEventAction += SwitchedToThumbnailGrid;
             MarkableCanvas.SwitchedToSingleImageViewEventAction += SwitchedToSingleImagesView;
 
@@ -139,7 +140,8 @@ namespace Timelapse
             FullResolutionInitialize();
 
             // In the Overview, show in the Image data title how many thumbnails the fields are for
-            DataEntryControls.EnableStateSet += (view, imagesSelected) => OverviewSelectionTitleUpdate(view, imagesSelected);
+            DataEntryControls.EnableStateSet += OverviewSelectionTitleUpdate;
+            DataEntryControls.EnableStateSet += FolderDataFollowImageData;
 
             // Save/restore the focus whenever we leave / enter the control grid (which contains controls pluse the copy previous button, or the file navigator
             ControlGrid.MouseEnter += FocusRestoreOn_MouseEnter;
@@ -842,7 +844,9 @@ namespace Timelapse
             DataHandler?.CommitPendingTypedEdit();
             FilePlayer_Stop();
             FilePlayer.SwitchFileMode(false);
-            MetadataUI.IsActive = false;
+            // Folder data stays editable in the Overview: its tabs show the folders of the files the Image data is for, and a level
+            // where those files are in different folders can't be edited (see FolderDataFollowImageData)
+            MetadataUI.IsActive = true;
 
             // Refresh the CopyPreviousButton and its Previews as needed
             CopyPreviousValuesSetEnableStatePreviewsAndGlowsAsNeeded();
@@ -873,6 +877,20 @@ namespace Timelapse
                 // the image has been laid out, so this waits until then.
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(UndoRefreshMarkersOfShownFile));
             }
+        }
+
+        // Show this file unless it's the one already shown (e.g., the Overview's home file on leaving it, which scrolling may have changed)
+        public void FileShowIfNotCurrent(int fileIndex)
+        {
+            if (DataHandler?.ImageCache == null || DataHandler.FileDatabase == null
+                || fileIndex < 0 || fileIndex >= DataHandler.FileDatabase.CountAllCurrentlySelectedFiles
+                || fileIndex == DataHandler.ImageCache.CurrentRow)
+            {
+                return;
+            }
+            FileNavigatorSlider_EnableOrDisableValueChangedCallback(false);
+            FileShow(fileIndex);
+            FileNavigatorSlider_EnableOrDisableValueChangedCallback(true);
         }
 
         private void ThumbnailGridVirtualized_DoubleClick(object sender, ThumbnailGridVirtualizedEventArgs e)

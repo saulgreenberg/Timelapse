@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Timelapse.Controls;
 using Timelapse.Database;
 using Timelapse.Dialog;
+using Timelapse.Enums;
 
 // ReSharper disable once CheckNamespace
 namespace Timelapse
@@ -47,6 +48,7 @@ namespace Timelapse
             IsDuplicatingInOverview = true;
             Mouse.OverrideCursor = Cursors.Wait;
             grid.IsEnabled = false;
+            grid.IsHomeTargetSuspended = true;
             grid.CancelUpdate();
             grid.ClearSelection();
             BusyCancelIndicator.ResetAndEnableImmediately();
@@ -76,6 +78,12 @@ namespace Timelapse
             {
                 BusyCancelIndicator.Reset(false);
                 grid.IsEnabled = true;
+                grid.IsHomeTargetSuspended = false;
+                if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+                {
+                    // Show the home file's values again (the fields had no target while duplicating)
+                    DataEntryControls.SetEnableState(ControlsEnableStateEnum.MultipleImageView, grid.SelectedCount());
+                }
                 Mouse.OverrideCursor = null;
                 IsDuplicatingInOverview = false;
                 IsDuplicating = false;

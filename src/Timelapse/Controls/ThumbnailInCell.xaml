@@ -57,31 +57,50 @@
 
         </Grid>
         
-        <!-- Home image indicator: page-turn fold in the top-right corner.
-             Gradient from cream (crease) to amber (tip); shadow falls inward to lift the fold. -->
-        <!-- Home image indicator: page-turn fold aligned with the image's 3px margin. -->
-        <Polygon Name="HomeBadge"
-                 Grid.Row="0" Grid.Column="0" Grid.RowSpan="3"
-                 HorizontalAlignment="Right"
-                 VerticalAlignment="Top"
-                 Margin="0,3,3,0"
-                 Points="0,0 24,0 24,24"
-                 Stroke="#808080"
-                 StrokeThickness="1"
-                 IsHitTestVisible="False"
-                 Visibility="Collapsed">
-            <Polygon.Fill>
-                <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
-                    <GradientStop Color="#808080" Offset="0.5"/>
-                    <GradientStop Color="#C8C8C8" Offset="0.65"/>
-                    <GradientStop Color="#F0F0F0" Offset="0.82"/>
-                    <GradientStop Color="#FFFFFF" Offset="1.0"/>
-                </LinearGradientBrush>
-            </Polygon.Fill>
-            <Polygon.Effect>
-                <DropShadowEffect Direction="225" ShadowDepth="4" BlurRadius="5" Opacity="0.65" Color="Black"/>
-            </Polygon.Effect>
-        </Polygon>
+        <!-- The home thumbnail (the top-left one in the Overview): an orange outline with its top-right corner folded down, like a page
+             to come back to. Their shapes depend on the cell's size, so they're set in code (see SetHomeShapes).
+             - HomeOutline: the 3px outline around the cell, as a filled frame whose top and right sides end in 45 degree cuts exactly at the
+               fold's crease, so the cut-off corner has no outline
+             - HomeBadge: the fold. The corner folded away shows the black behind the cell; the flap lies on the image, edged on its two outer
+               sides with the folded part of the outline, shaded darker towards the crease, with a small shadow; and the crease, a thin line
+               from the outline's outer edge at the top to its outer edge at the right. The fills are translucent, so text under them
+               (e.g., the time or episode) can still be read. -->
+        <Path Name="HomeOutline"
+              Grid.Row="0" Grid.Column="0" Grid.RowSpan="3"
+              Fill="#FFB347"
+              IsHitTestVisible="False"
+              Visibility="Collapsed" />
+        <Grid Name="HomeBadge"
+              Grid.Row="0" Grid.Column="0" Grid.RowSpan="3"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Top"
+              IsHitTestVisible="False"
+              Visibility="Collapsed">
+            <!-- The corner folded away -->
+            <Polygon Name="HomeBadgeCorner">
+                <Polygon.Fill>
+                    <SolidColorBrush Color="Black" Opacity="0.65" />
+                </Polygon.Fill>
+            </Polygon>
+            <!-- The flap, edged on its two outer sides with the folded part of the outline (the crease is drawn once, by the outline) -->
+            <Grid>
+                <Grid.Effect>
+                    <DropShadowEffect Direction="225" ShadowDepth="2" BlurRadius="4" Opacity="0.55" Color="Black"/>
+                </Grid.Effect>
+                <Polygon Name="HomeBadgeFlap">
+                    <Polygon.Fill>
+                        <LinearGradientBrush StartPoint="0,1" EndPoint="0.5,0.5" Opacity="0.65">
+                            <GradientStop Color="#FFE6C7" Offset="0"/>
+                            <GradientStop Color="#FFC07A" Offset="0.75"/>
+                            <GradientStop Color="#E8892E" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Polygon.Fill>
+                </Polygon>
+                <Path Name="HomeBadgeFlapEdge" Fill="#FFB347" />
+            </Grid>
+            <!-- The crease -->
+            <Line Name="HomeBadgeCrease" Stroke="#FFB347" StrokeThickness="1.5" />
+        </Grid>
 
         <!--Duplicate information-->
             <TextBlock Name="DuplicateIndicatorInOverview" Text="Duplicate" 

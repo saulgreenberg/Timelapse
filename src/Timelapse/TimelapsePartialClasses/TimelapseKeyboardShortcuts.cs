@@ -230,9 +230,24 @@ namespace Timelapse
                     break;
 
                 case Key.Escape:
-                    // Set focus to MarkableCanvas
+                {
+                    // Set focus to MarkableCanvas.
+                    // In the Overview, Esc also unchecks all thumbnails, so the fields show the home (top-left) file again,
+                    // but not when it's backing out of a field or other input control (e.g., a data entry or folder data field, the Find box,
+                    // or a key passed on from a field or the QuickPaste window): that Esc only moves the focus, as it always has
+                    IInputElement focusedElement = FocusManager.GetFocusedElement(this);
+                    bool isBackingOutOfInputControl = forceSendToMainWindow
+                                                      || DataEntryControls.IsKeyboardFocusWithin
+                                                      || MetadataUI.IsKeyboardFocusWithin
+                                                      || (focusedElement != null && Constant.Control.KeyboardInputTypes.Contains(focusedElement.GetType()));
                     TrySetKeyboardFocusToMarkableCanvas(false, currentKey);
+                    if (false == isBackingOutOfInputControl && MarkableCanvas.IsThumbnailGridVirtualizedVisible
+                        && MarkableCanvas.ThumbnailGridVirtualized.CheckedCount() > 0)
+                    {
+                        MarkableCanvas.ThumbnailGridVirtualized.ClearSelection();
+                    }
                     break;
+                }
 
 
                 case Key.OemPlus: // +

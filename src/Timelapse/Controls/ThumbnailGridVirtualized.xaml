@@ -19,18 +19,14 @@
                       PreviewMouseWheel="ScrollViewer_PreviewMouseWheel">
             <Canvas Name="VirtualCanvas" Background="Black" HorizontalAlignment="Left" VerticalAlignment="Top" />
         </ScrollViewer>
-        <!-- Home thumbnail preview shown during the deactivation animation -->
+        <!-- On leaving the Overview, the home thumbnail grows from its cell into the single image it returns to
+             (its position and size are set as it grows; see ThumbnailGridVirtualized.TryStartHomeGrowAnimation) -->
         <Border Name="HomePreviewBorder"
                 Visibility="Collapsed"
                 IsHitTestVisible="False"
                 HorizontalAlignment="Left"
-                VerticalAlignment="Top"
-                Margin="40,40,0,0"
-                RenderTransformOrigin="0,0">
-            <Border.RenderTransform>
-                <ScaleTransform ScaleX="1" ScaleY="1"/>
-            </Border.RenderTransform>
-            <Image Name="HomePreviewImage" Stretch="Uniform"/>
+                VerticalAlignment="Top">
+            <Image Name="HomePreviewImage" Stretch="Fill"/>
         </Border>
         <Border Name="SelectionBadge"
                 Background="#CC1C1C1C"

@@ -101,12 +101,20 @@ namespace Timelapse
                 return false;
             }
 
-            // If we are already showing the desired file, and if we are not forcing an update, 
+            // If we are already showing the desired file, and if we are not forcing an update,
             // then abort as there is no need to redisplay the image.
-            if (DataHandler.ImageCache.CurrentRow == fileIndex && forceUpdate == false)
+            // In the Overview, scrolling moves the home (top-left) file without moving the image cache, so a move to the cache's current
+            // file still has to move the view there if it's not the home file (e.g., scrolling up a row, then moving down a row)
+            bool isOverview = MarkableCanvas.IsThumbnailGridVirtualizedVisible;
+            bool isCacheCurrentNotHome = DataHandler.ImageCache.CurrentRow == fileIndex && MarkableCanvas.ThumbnailGridVirtualized.FileTableStartIndex != fileIndex;
+            if (DataHandler.ImageCache.CurrentRow == fileIndex && forceUpdate == false && false == (isOverview && isCacheCurrentNotHome))
             {
                 return false;
             }
+
+            // A forced update of the cache's current file is a refresh (e.g., after changing an option), not a move. In the Overview after
+            // scrolling, that file is no longer the home file, so the view and the home file stay where the user scrolled to.
+            bool isOverviewRefreshOfNonHomeFile = isOverview && forceUpdate && isCacheCurrentNotHome;
 
             // Add autocompletions of the current file (not the new file) if needed to all autocomplete controls.
             // Skipped during arrow-key auto-repeat; deferred to KeyUp to avoid UI overhead on every repeat.
@@ -141,13 +149,20 @@ namespace Timelapse
             // RefreshDuplicateInfo and AssignPoolControls always see consistent data.
             MarkableCanvas.ThumbnailGridVirtualized.RootPathToImages = RootPathToImages;
             MarkableCanvas.ThumbnailGridVirtualized.FileTable = DataHandler.FileDatabase.FileTable;
-            MarkableCanvas.ThumbnailGridVirtualized.FileTableStartIndex = fileIndex;
-            // If the virtual grid is live, scroll so the new file is at the top left. A cursor selection follows it;
-            // any other selection stays (see ThumbnailGridVirtualized.IsSelectionFollowingTopLeft)
-            if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
+            bool isHomeChanged = MarkableCanvas.ThumbnailGridVirtualized.FileTableStartIndex != fileIndex && false == isOverviewRefreshOfNonHomeFile;
+            if (false == isOverviewRefreshOfNonHomeFile)
+            {
+                MarkableCanvas.ThumbnailGridVirtualized.FileTableStartIndex = fileIndex;
+            }
+            // If the virtual grid is live, scroll so the new file is at the top left: it's the home file, which the fields show
+            // if no thumbnail is checked; checked thumbnails stay checked (see ThumbnailGridVirtualized.FileTableStartIndex)
+            if (isOverview && false == isOverviewRefreshOfNonHomeFile)
             {
                 MarkableCanvas.ThumbnailGridVirtualized.NavigateTo(fileIndex);
-                MarkableCanvas.ThumbnailGridVirtualized.SelectionFollowNavigation(fileIndex);
+                if (isHomeChanged)
+                {
+                    MarkableCanvas.ThumbnailGridVirtualized.HomeChangedByNavigation();
+                }
             }
 
             // Update each control with the data for the now current image (in the Overview, for the selected images)
@@ -199,12 +214,11 @@ namespace Timelapse
                         alphaNumericControl.ContentChanged = false;
                     }
                 }
-                else if (controlType == DatabaseColumn.RelativePath)
-                {
-                    // Inform the MetadataUI about the current relative path
-                    MetadataUI.RelativePathToCurrentImage = control.Value.Content;
-                }
             }
+
+            // The Folder data tabs show this file's folders (see FolderDataFollowImageData). Taken from the file itself rather than from the
+            // Relative Path field, which a template can hide; nothing changes unless the folder does.
+            MetadataUI.ShowFoldersOfFiles([file.GetValueDisplayString(DatabaseColumn.RelativePath)], FolderDataSaveTypingBeforeFoldersChange);
             DataHandler.IsProgrammaticControlUpdate = false;
         }
 

@@ -71,31 +71,83 @@ namespace Timelapse.Controls
             get;
             set
             {
+                // Set for every cell each time the grid lays out its cells (e.g., on each scroll step), so unchanged values are skipped
+                if (field == value) return;
                 field = value;
-                // Show or hide the checkmark 
-                if (field)
-                {
-                    Cell.Background = selectedBrush;
-                    SelectionTextBlock.Text = "\u2713"; // Checkmark in unicode
-                    SelectionTextBlock.Background.Opacity = 0.7;
-                }
-                else
-                {
-                    Cell.Background = unselectedBrush;
-                    SelectionTextBlock.Text = "   ";
-                    SelectionTextBlock.Background.Opacity = 0.35;
-                }
+                Cell.Background = field ? selectedBrush : unselectedBrush;
+                UpdateCheckBox();
             }
         }
 
+        // The home thumbnail (the top-left one in the Overview): outlined in orange
         public bool IsHome
         {
             get;
             set
             {
+                if (field == value) return;
                 field = value;
-                if (field) UpdateHomeBadgeMargin();
+                if (field && false == areHomeShapesSet)
+                {
+                    // Only a cell that becomes the home thumbnail needs them
+                    SetHomeShapes();
+                }
                 HomeBadge.Visibility = field ? Visibility.Visible : Visibility.Collapsed;
+                HomeOutline.Visibility = field ? Visibility.Visible : Visibility.Collapsed;
+                UpdateHomeToolTip();
+            }
+        }
+
+        // Whether this is the home thumbnail while no thumbnail is checked, so the data entry fields show and edit its file:
+        // its check box then shows an orange mark instead of being empty
+        public bool IsHomeTheFieldsTarget
+        {
+            get;
+            set
+            {
+                if (field == value) return;
+                field = value;
+                UpdateCheckBox();
+                UpdateHomeToolTip();
+            }
+        }
+
+        // The home thumbnail's tooltip explains what it is; other thumbnails have none
+        private const string HomeToolTip = "Home: leaving the overview (zooming back to a single image) returns to this image.\n"
+                                           + "To zoom back out to another image instead, double-click its thumbnail.";
+        private const string HomeTheFieldsTargetToolTip = "\nWith no thumbnails checked, the image data fields show and change this image's data.";
+
+        private void UpdateHomeToolTip()
+        {
+            string toolTip = IsHome
+                ? IsHomeTheFieldsTarget ? HomeToolTip + HomeTheFieldsTargetToolTip : HomeToolTip
+                : null;
+            if (false == Equals(ToolTip, toolTip))
+            {
+                ToolTip = toolTip;
+            }
+        }
+
+        // Show the checkmark if checked, the orange home mark if the fields are for this file while none are checked, or nothing
+        private void UpdateCheckBox()
+        {
+            if (IsSelected)
+            {
+                SelectionTextBlock.Text = "\u2713"; // Checkmark in unicode
+                SelectionTextBlock.Foreground = checkmarkBrush;
+                SelectionTextBlock.Background.Opacity = 0.7;
+            }
+            else if (IsHomeTheFieldsTarget)
+            {
+                SelectionTextBlock.Text = "\u25C9"; // Fisheye, in orange
+                SelectionTextBlock.Foreground = homeMarkBrush;
+                SelectionTextBlock.Background.Opacity = 0.7;
+            }
+            else
+            {
+                SelectionTextBlock.Text = "   ";
+                SelectionTextBlock.Foreground = checkmarkBrush;
+                SelectionTextBlock.Background.Opacity = 0.35;
             }
         }
 
@@ -112,6 +164,8 @@ namespace Timelapse.Controls
         private readonly Brush unselectedBrush = Brushes.Black;
         private readonly Brush selectedBrush = Brushes.LightBlue;
         private readonly Color selectedColor = Colors.LightBlue;
+        private readonly Brush checkmarkBrush = Brushes.MediumBlue;
+        private readonly Brush homeMarkBrush = Brushes.DarkOrange;
         #endregion
 
         #region Constructor: Width / height is the desired size of the image
@@ -127,6 +181,61 @@ namespace Timelapse.Controls
             Image.MaxWidth = cellWidth;
 
             this.RootPathToImages = string.Empty;
+        }
+
+        // The home thumbnail's outline and folded corner (see ThumbnailInCell.xaml). The fold is a square in the top-right corner of the cell,
+        // cut along its diagonal (the crease). The outline is a frame whose top and right sides end exactly at the crease, so the cut-off
+        // corner has no outline; the flap is the corner folded over onto the image along the crease, edged on its two outer sides.
+        private const double HomeFoldSize = 32;
+        private const double HomeOutlineThickness = 3;
+        private bool areHomeShapesSet;
+
+        private void SetHomeShapes()
+        {
+            areHomeShapesSet = true;
+            double width = CellWidth;
+            double height = CellHeight;
+            double t = HomeOutlineThickness;
+            // Smaller for small cells, so the fold never takes over the thumbnail
+            double fold = Math.Max(8, Math.Min(HomeFoldSize, Math.Min(width, height) / 4));
+
+            // The frame: the area between its outer and inner edges. Both edges meet the crease (the line from (width - fold, 0)
+            // to (width, fold)), so the frame's top and right sides end in 45 degree cuts along it.
+            StreamGeometry frame = new() { FillRule = FillRule.EvenOdd };
+            using (StreamGeometryContext context = frame.Open())
+            {
+                void Figure(params Point[] points)
+                {
+                    context.BeginFigure(points[0], true, true);
+                    context.PolyLineTo(points[1..], true, false);
+                }
+                Figure(new(0, 0), new(width - fold, 0), new(width, fold), new(width, height), new(0, height));
+                Figure(new(t, t), new(width - fold + t, t), new(width - t, fold - t), new(width - t, height - t), new(t, height - t));
+            }
+            frame.Freeze();
+            HomeOutline.Data = frame;
+
+            HomeBadge.Width = fold;
+            HomeBadge.Height = fold;
+            HomeBadgeCorner.Points = [new(0, 0), new(fold, 0), new(fold, fold)];
+            HomeBadgeFlap.Points = [new(0, 0), new(fold, fold), new(0, fold)];
+            // The flap's two outer sides: the folded part of the outline (its mirror image across the crease), as wide as the outline.
+            // It's the flap minus the flap shrunk away from those two sides, so both its ends are cut along the crease, as the frame's are.
+            StreamGeometry flapEdge = new() { FillRule = FillRule.EvenOdd };
+            using (StreamGeometryContext context = flapEdge.Open())
+            {
+                context.BeginFigure(new Point(0, 0), true, true);
+                context.PolyLineTo([new Point(fold, fold), new Point(0, fold)], true, false);
+                context.BeginFigure(new Point(t, t), true, true);
+                context.PolyLineTo([new Point(fold - t, fold - t), new Point(t, fold - t)], true, false);
+            }
+            flapEdge.Freeze();
+            HomeBadgeFlapEdge.Data = flapEdge;
+            // The crease, from the outline's outer edge at the top to its outer edge at the right
+            HomeBadgeCrease.X1 = 0;
+            HomeBadgeCrease.Y1 = 0;
+            HomeBadgeCrease.X2 = fold;
+            HomeBadgeCrease.Y2 = fold;
         }
 
         private void ThumbnailInCell_Loaded(object sender, RoutedEventArgs e)
@@ -177,7 +286,6 @@ namespace Timelapse.Controls
             {
                 Image.Source = bitmapSource;
                 IsBitmapSet = true;
-                if (IsHome) UpdateHomeBadgeMargin();
             }
             catch // (Exception e)
             {
@@ -483,34 +591,6 @@ namespace Timelapse.Controls
             InfoPanel.Margin = new(0, margin, margin, 0);
         }
 
-        // Position HomeBadge so its tip aligns with the actual image-content corner regardless of aspect ratio.
-        // The Image element occupies CellWidth-6 × natural-height in the cell (3px margin on each side).
-        // With Stretch.Uniform:
-        //   - Wide images (imageAR > cellAR): content fills element width → right edge at CellWidth-3 → rightMargin = 3
-        //   - Narrow images (imageAR ≤ cellAR): content is (CellHeight-6)*imageAR wide, centred → rightMargin = (CellWidth-contentW)/2
-        private void UpdateHomeBadgeMargin()
-        {
-            try
-            {
-                if (Image.Source == null || Image.Source.Height == 0) return;
-                double imageAR = Image.Source.Width / Image.Source.Height;
-                double cellAR = CellWidth / CellHeight;
-                double contentW = imageAR > cellAR
-                    ? CellWidth - 6
-                    : (CellHeight - 6) * imageAR;
-                HomeBadge.Margin = new Thickness(0, 3, (CellWidth - contentW) / 2.0, 0);
-            }
-            catch (InvalidOperationException)
-            {
-                // Thumbnail bitmap is momentarily inaccessible from this thread (rare WPF
-                // cross-thread Freezable timing issue - see RefreshBoundingBoxes above).
-                // This only positions a cosmetic badge, so skip it rather than crash -
-                // unlike SetThumbnail's identical catch, this call site (via the IsHome
-                // setter, invoked directly from ThumbnailGridVirtualized.AssignPoolControls)
-                // had no protection, so the exception was propagating to
-                // OnDispatcherUnhandledException and taking down the whole app.
-            }
-        }
         #endregion
     }
 }

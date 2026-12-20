@@ -224,13 +224,13 @@ namespace Timelapse
             await FileShowAsync(DataHandler.FileDatabase.GetFileOrNextFileIndex(imageID), true);
 
             // After a selection/sort change, reset the virtualized grid to start from file 0:
-            // file 0 becomes the home image, anchor, and only selected thumbnail.
+            // file 0 becomes the home image and anchor, with nothing checked.
             if (MarkableCanvas.IsThumbnailGridVirtualizedVisible)
             {
                 MarkableCanvas.ThumbnailGridVirtualized.FileTableStartIndex = 0;
                 MarkableCanvas.ThumbnailGridVirtualized.NavigateTo(0);      // sets zoomAnchorFileIndex = 0
                 MarkableCanvas.RefreshThumbnailGridVirtualized(null);       // rebuilds pool at current zoom
-                MarkableCanvas.ThumbnailGridVirtualized.SelectInitialCellOnly();
+                MarkableCanvas.ThumbnailGridVirtualized.SelectHomeOnly();
             }
             // BusyCancelIndicator.EnableForSelection(false);
 

@@ -1075,15 +1075,22 @@
                                     <d:DesignInstance />
                                 </d:TextBlock.DataContext>
                             </TextBlock>
-                            <!-- In the Overview, the Image data pane shows how many thumbnails its fields are for (its content's Tag, set in
-                                 TimelapseOverviewSelectionFeedback), highlighted like the checked thumbnails. Hidden when not set, e.g., for other panes. -->
-                            <TextBlock Text="{Binding Content.Tag}" Background="LightBlue" Foreground="Black" Margin="8,0,0,0" Padding="4,0,4,0"
-                                       ToolTip="In the overview, the data fields show and change the data of the checked thumbnails only">
+                            <!-- In the Overview, the Image data pane shows which thumbnails its fields are for (its content's Tag, set in
+                                 TimelapseOverviewSelectionFeedback): the checked ones, highlighted like checked thumbnails, or if none are checked,
+                                 the top-left (home) one, highlighted like its orange outline. Hidden when not set, e.g., for other panes. -->
+                            <TextBlock Text="{Binding Content.Tag}" Foreground="Black" Margin="8,0,0,0" Padding="4,0,4,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
+                                        <Setter Property="Background" Value="LightBlue" />
+                                        <Setter Property="ToolTip" Value="In the overview, the data fields show and change the data of the checked thumbnails only. Esc unchecks them all." />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Content.Tag}" Value="{x:Null}">
                                                 <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <!-- The same text as TimelapseWindow.OverviewHomeTitle -->
+                                            <DataTrigger Binding="{Binding Content.Tag}" Value="&#x25C9; top-left thumbnail">
+                                                <Setter Property="Background" Value="#FFD59A" />
+                                                <Setter Property="ToolTip" Value="In the overview, with no thumbnails checked, the data fields show and change the data of the top-left thumbnail (outlined in orange). It changes as you navigate or scroll." />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>

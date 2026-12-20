@@ -13,11 +13,14 @@ namespace Timelapse.Images
     ///   (e.g., 29 ms at a quarter and 51 ms at a half, rather than 117 ms, for a 3840-wide image).
     /// - Each image is judged by its own size, so image sets with a mix of resolutions are handled: smaller images are read at full size.
     /// The full-size image is read when needed for detail (a pause, zooming in, or the magnifier): see TimelapseWindow's FullResolution partial class.
-    /// When this is off, images are read at full size, as always.
+    /// It's on by default (IsEnabledDefault). When it's off, images are read at full size, as before.
     /// </summary>
     public static class ImageResolutionLimit
     {
         #region Constants
+        // On by default: large images look much the same at the default reduction, and are read faster with less memory
+        public const bool IsEnabledDefault = true;
+
         // The reductions offered in Preferences, as the amount the width is divided by: a half, a quarter or an eighth (the fast cases)
         public static readonly int[] ReductionChoices = [2, 4, 8];
         public const int ReductionDefault = 2;

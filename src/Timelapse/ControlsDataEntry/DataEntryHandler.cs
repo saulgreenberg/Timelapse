@@ -1254,7 +1254,22 @@ namespace Timelapse.ControlsDataEntry
             {
                 return;
             }
-            ImageRow image = ImageCache.Current;
+            // The file the fields are for: in the Overview, the one checked thumbnail or the home (top-left) file
+            // (the date/time is editable there only for one file), otherwise the file shown
+            ImageRow image;
+            if (MarkableCanvas?.IsThumbnailGridVirtualizedVisible == true)
+            {
+                List<int> selected = MarkableCanvas.ThumbnailGridVirtualized.GetSelected();
+                if (selected.Count != 1 || selected[0] < 0 || selected[0] >= FileDatabase.FileTable.RowCount)
+                {
+                    return;
+                }
+                image = FileDatabase.FileTable[selected[0]];
+            }
+            else
+            {
+                image = ImageCache.Current;
+            }
             string oldValue = image.GetValueDatabaseString(DatabaseColumn.DateTime);
             image.SetDateTime(dateTime);
             dateTimePicker.ToolTip = DateTimeHandler.ToStringDisplayDateTime(dateTime);

@@ -120,7 +120,7 @@ namespace Timelapse.State
             CustomSelectionTermCombiningOperator = registryKey.GetEnum(WindowRegistryKeys.CustomSelectionTermCombiningOperator, CustomSelectionOperatorEnum.And);
             DarkPixelRatioThreshold = registryKey.GetDouble(WindowRegistryKeys.DarkPixelRatio, ImageValues.DarkPixelRatioThresholdDefault);
             DarkPixelThreshold = registryKey.GetInteger(WindowRegistryKeys.DarkPixelThreshold, ImageValues.DarkPixelThresholdDefault);
-            LimitImageResolution = registryKey.GetBoolean(WindowRegistryKeys.LimitImageResolution, false);
+            LimitImageResolution = registryKey.GetBoolean(WindowRegistryKeys.LimitImageResolution, Images.ImageResolutionLimit.IsEnabledDefault);
             LimitImageResolutionReduction = Images.ImageResolutionLimit.ValidReduction(
                 registryKey.GetInteger(WindowRegistryKeys.LimitImageResolutionReduction, Images.ImageResolutionLimit.ReductionDefault));
             LimitImageResolutionLargerThan = Images.ImageResolutionLimit.ValidLargerThan(

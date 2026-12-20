@@ -383,11 +383,15 @@ namespace Timelapse.ControlsMetadata
         // or disallows initialization if the image path does not have a subfolder at the current level
         private void SetRelativePathToCurrentFolder(string imageFolderPath)
         {
+            // A folder is shown again (see ShowFilesInDifferentFolders), so the panel is always redrawn then
+            bool wasShowingFilesInDifferentFolders = isShowingFilesInDifferentFolders;
+            isShowingFilesInDifferentFolders = false;
+
             // set the relativePath to the level's portion of the passed in relativePath
             SubPath = GetSubPathByLevel(Level, imageFolderPath);
 
             // Abort if we are in the same relativePath as the previous one, as nothing needs to be reset
-            if (imageFolderPath == relativePathToCurrentFolder) return;
+            if (false == wasShowingFilesInDifferentFolders && imageFolderPath == relativePathToCurrentFolder) return;
 
             // Determine if the image is at the expected level and set the status accordingly.
 
@@ -448,6 +452,55 @@ namespace Timelapse.ControlsMetadata
 
         // Where the current image is relative to this level, as last determined (see SetRelativePathToCurrentFolder)
         private ImageLevelLocationStatusEnum lastImageLevelLocationStatus = ImageLevelLocationStatusEnum.Okay;
+
+        // Whether the panel says that the files the Image data shows are in different folders at this level (see ShowFilesInDifferentFolders)
+        private bool isShowingFilesInDifferentFolders;
+
+        /// <summary>
+        /// In the Overview, the Image data can show several files (the checked thumbnails). If they are in different folders at this level,
+        /// no one folder's data can be shown or edited, so the panel says so instead (as the Image data fields show an ellipsis where values differ).
+        /// Setting RelativePathToCurrentFolder shows a folder again.
+        /// </summary>
+        public void ShowFilesInDifferentFolders()
+        {
+            isShowingFilesInDifferentFolders = true;
+            // Forget the folder, so setting any folder (even the same one as before) shows it again
+            relativePathToCurrentFolder = null;
+            SubPath = null;
+            TextBlockSetContents(TextBlockRelativePathToCurrentImage, new Run
+            {
+                Foreground = Brushes.Gray,
+                FontStyle = FontStyles.Italic,
+                Text = "The checked thumbnails are in different folders"
+            });
+            TextBlockRelativePathToCurrentImage.ToolTip = "The folder data of one folder can be shown and edited only when all the checked thumbnails are in it";
+            SetPanelAppearanceForFilesInDifferentFolders();
+        }
+
+        private void SetPanelAppearanceForFilesInDifferentFolders()
+        {
+            ButtonAddMetadata.Visibility = Visibility.Collapsed;
+            GridIfControlsAbsent.Visibility = Visibility.Collapsed;
+            GridIfControlsPresent.Visibility = Visibility.Visible;
+            MetadataControlsContainer.Visibility = Visibility.Collapsed;
+            ButtonPreviousFolder.IsEnabled = false;
+            ButtonNextFolder.IsEnabled = false;
+            TBProblem.Text = string.Empty;
+            Brush brushToUse = Colours.VeryLightGrey;
+            if (ParentTab != null)
+            {
+                ParentTab.Background = brushToUse;
+            }
+            Background = brushToUse;
+            FirstContainer.Background = brushToUse;
+            if (ParentTab?.Header is TextBlock tb)
+            {
+                tb.Background = brushToUse;
+                tb.Text = tb.Text.Trim('*');
+                tb.FontStyle = FontStyles.Italic;
+                tb.Foreground = Brushes.Gray;
+            }
+        }
         #endregion
 
         #region Callbacks: PreviewKeyDown to catch returns, enters, escapes, tabs, etc.
@@ -601,6 +654,11 @@ namespace Timelapse.ControlsMetadata
         // - if so, whether the current RelativePathToCurrentFolder is present in the database 
         private void SetPanelAppearance(ImageLevelLocationStatusEnum imageLevelLocationStatus)
         {
+            if (isShowingFilesInDifferentFolders)
+            {
+                SetPanelAppearanceForFilesInDifferentFolders();
+                return;
+            }
             if (false == FileDatabase.MetadataTablesIsLevelPresent(Level)
                 || false == (FileDatabase.MetadataControlsByLevel.ContainsKey(Level)
                              && FileDatabase.MetadataControlsByLevel[Level].RowCount > 0))
@@ -803,6 +861,11 @@ namespace Timelapse.ControlsMetadata
         /// </summary>
         public void RefreshAfterUndo()
         {
+            if (isShowingFilesInDifferentFolders)
+            {
+                // No folder is shown, so there's nothing to refresh
+                return;
+            }
             if (ControlsPanel.Children.Count == 0
                 && FileDatabase.MetadataTablesIsLevelAndRelativePathPresent(Level, SubPath)
                 && FileDatabase.MetadataControlsByLevel.TryGetValue(Level, out var controlRows))
@@ -902,9 +965,9 @@ namespace Timelapse.ControlsMetadata
                 // No navigation in a dialog (the buttons are hidden)
                 return;
             }
-            if (string.IsNullOrWhiteSpace(this.SubPath))
+            if (isShowingFilesInDifferentFolders || string.IsNullOrWhiteSpace(this.SubPath))
             {
-                // We are viewing the top level folder, so there are no previous/next folders at this level
+                // We are viewing the top level folder (or no folder), so there are no previous/next folders at this level
                 ButtonPreviousFolder.IsEnabled = false;
                 ButtonNextFolder.IsEnabled = false;
                 return;
@@ -1566,7 +1629,7 @@ namespace Timelapse.ControlsMetadata
         #endregion
 
         #region Static utilities
-        private static string GetSubPathByLevel(int level, string relativePathToCurrentImage)
+        public static string GetSubPathByLevel(int level, string relativePathToCurrentImage)
         {
             // Note that level is 1-based while pathParts is 0-based
             if (level == 1)

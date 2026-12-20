@@ -10,6 +10,6 @@
         NotEnoughSpaceForEvenOneCell,
         AtMaximumZoomLevel,
         AtZeroZoomLevel,
-        AnimatingToHome
+        AnimatingToHome // leaving: the home thumbnail is growing into the single image (see ThumbnailGridVirtualized.TryStartHomeGrowAnimation)
     }
 }

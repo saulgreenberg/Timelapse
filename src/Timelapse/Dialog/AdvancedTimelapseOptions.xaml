@@ -75,7 +75,7 @@
                 </GroupBox>
 
                 <!--Limit image resolution-->
-                <GroupBox Header="Limit image resolution (recommended for slower computers and/or those with modest memory)" VerticalAlignment="Top" FontWeight="Bold" FontSize="12" Margin="15,0,15,5" Padding="10,0,10,0" Width="776" Height="Auto">
+                <GroupBox Header="Limit image resolution (faster, and uses less memory)" VerticalAlignment="Top" FontWeight="Bold" FontSize="12" Margin="15,0,15,5" Padding="10,0,10,0" Width="776" Height="Auto">
                     <DockPanel Width="751">
                         <StackPanel Orientation="Vertical">
                             <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontWeight="Normal" FontStyle="Normal" FontSize="12" Width="656"
