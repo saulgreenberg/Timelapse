@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using Timelapse.Controls;
 using Timelapse.Dialog;
+using Timelapse.Util;
 
 namespace Timelapse
 {
@@ -95,6 +96,7 @@ namespace Timelapse
                     if (results.Item1 == false)
                     {
                         StatusBar.SetMessage(openWasCancelled ? "Opening the image set was cancelled." : "Loading images aborted.");
+                        DeleteDdbOfFailedFirstTimeLoad(results.Item2);
                         return;
                     }
 
@@ -124,6 +126,7 @@ namespace Timelapse
                         {
                             StatusBar.SetMessage("Opening the image set was cancelled.");
                         }
+                        DeleteDdbOfFailedFirstTimeLoad(results.Item2);
                         return;
                     }
 
@@ -145,6 +148,16 @@ namespace Timelapse
                 Dialogs.ArgumentRelativePathDialog(this, Arguments.RelativePath);
                 MenuItemExit.Header = "Close image set and exit Timelapse";
                 MenuFileCloseImageSet.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        // A failed first-time load returns the path of the .ddb it just created (otherwise an empty string).
+        // Delete that empty .ddb, as its existence can be confusing to the user. This matches opening from the File menu (DoLoadImages).
+        private static void DeleteDdbOfFailedFirstTimeLoad(string ddbPathToDelete)
+        {
+            if (false == string.IsNullOrWhiteSpace(ddbPathToDelete))
+            {
+                FilesFolders.TryDeleteFileIfExists(ddbPathToDelete);
             }
         }
     }
