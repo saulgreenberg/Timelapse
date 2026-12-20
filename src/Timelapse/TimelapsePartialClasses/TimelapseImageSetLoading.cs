@@ -556,8 +556,23 @@ namespace Timelapse
                     MessageBoxButton.OK, folderEditRecovery.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
             }
 
+            // Cancelling: checkpoint K4b, after the column repairs, the defaults sync and the recoveries above (which may have written), just
+            // before the missing-folders scan. If the open can still be cancelled here, Cancel stops the scan before its next folder: that is
+            // safe, as the scan only reads, and nothing writes between here and the end of the scan. Otherwise the scan runs as always.
+            if (await OpenCancelCheckpointAsync())
+            {
+                return OpenCancelledExit(fileDatabase);
+            }
+            CancellationToken missingFoldersCancel = openCancelSource?.Token ?? CancellationToken.None;
+
             // Check: if there are any missing folders as specified by the relative paths, ask the user to try to locate those folders.
-            int missingFoldersCount = await Task.Run(() => GetMissingFolders(fileDatabase).Count).ConfigureAwait(true);
+            int missingFoldersCount = await Task.Run(() => GetMissingFolders(fileDatabase, null, missingFoldersCancel).Count).ConfigureAwait(true);
+            if (missingFoldersCancel.IsCancellationRequested)
+            {
+                // The user cancelled during the scan, so its result is incomplete and isn't used. The files are unchanged:
+                // that was confirmed at K4b, and the scan only reads.
+                return OpenCancelledExit(fileDatabase);
+            }
             if (missingFoldersCount > 0)
             {
                 Dialogs.MissingFoldersInformationDialog(this, missingFoldersCount);

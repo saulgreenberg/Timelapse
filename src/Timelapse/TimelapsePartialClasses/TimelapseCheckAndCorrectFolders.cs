@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using Timelapse.Constant;
@@ -176,13 +177,19 @@ namespace Timelapse
         /// <summary>
         /// Returns a (possible empty) list of missing folders. This is done by by getting all relative paths and seeing if each folder actually exists.
         /// If underFolder is given, only that folder and its sub-folders are checked (used by the Folder editor for one missing folder).
+        /// token (optional): checked before each folder, as checking many folders on a slow network drive can take a while. If it's
+        /// cancelled, the check stops and the list is incomplete, so a caller passing a token must check it and ignore the list.
         /// </summary>
-        internal static List<string> GetMissingFolders(FileDatabase fileDatabase, string underFolder = null)
+        internal static List<string> GetMissingFolders(FileDatabase fileDatabase, string underFolder = null, CancellationToken token = default)
         {
             List<object> allRelativePaths = fileDatabase.GetDistinctValuesInColumn(DBTables.FileData, DatabaseColumn.RelativePath);
             List<string> missingRelativePaths = [];
             foreach (string relativePath in allRelativePaths.Cast<string>())
             {
+                if (token.IsCancellationRequested)
+                {
+                    return missingRelativePaths;
+                }
                 if (underFolder != null && false == FileDatabase.IsSameOrUnderFolder(relativePath, underFolder))
                 {
                     continue;
