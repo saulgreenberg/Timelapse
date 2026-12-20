@@ -2503,10 +2503,20 @@ public class SQLiteWrapper
         // Also note that a zero-length database file will pass this test, so you need to do a further check i.e. to see if a particular table is in the database.
         // Returns Busy (rather than Corrupt) if another program kept the database locked until the retries ran out, so the caller
         // can tell the user it's in use rather than that it may be corrupt.
-        public QuickCheckResultEnum PragmaQuickCheck()
+        // token (optional): cancelling it interrupts the check (safe, as it only reads), which then returns Cancelled, never Corrupt or Busy.
+        // The check can take a long time on large files and slow drives, as it reads the whole file.
+        public QuickCheckResultEnum PragmaQuickCheck(CancellationToken token = default)
         {
             for (int attempt = 0; ; attempt++)
             {
+                if (token.IsCancellationRequested)
+                {
+                    if (attempt > 0)
+                    {
+                        OnRetryEnd?.Invoke();
+                    }
+                    return QuickCheckResultEnum.Cancelled;
+                }
                 try
                 {
                     using DataTable dataTable = new();
@@ -2515,13 +2525,29 @@ public class SQLiteWrapper
                     SQLiteConnection connection = lease.Connection;
                     using SQLiteCommand command = new(connection);
                     command.CommandText = Sql.PragmaQuickCheck;
-                    using SQLiteDataReader reader = command.ExecuteReader();
-                    dataTable.Columns.CollectionChanged += DataTableColumns_Changed;
-                    dataTable.Load(reader);
+                    // Interrupt through the connection (sqlite3_interrupt): SQLiteCommand.Cancel() only acts once ExecuteReader has
+                    // returned a reader, but the whole check runs inside ExecuteReader's first step, so it would arrive too late.
+                    // Only on a connection of its own: inside an atomic update the connection is shared, and an interrupt would hit the update.
+                    CancellationToken interruptToken = IsInAtomicScopeOfThisDatabase(out _) ? CancellationToken.None : token;
+                    // ReSharper disable once AccessToDisposedClosure
+                    using (interruptToken.Register(() => connection.Cancel()))
+                    {
+                        // SQLite ignores an interrupt made before the statement starts, so a cancellation made while the connection
+                        // was opening must be caught here (it goes to the cancellation handler below)
+                        token.ThrowIfCancellationRequested();
+                        using SQLiteDataReader reader = command.ExecuteReader();
+                        dataTable.Columns.CollectionChanged += DataTableColumns_Changed;
+                        dataTable.Load(reader);
+                    }
                     if (attempt > 0)
                     {
                         AppLog.Warning($"PragmaQuickCheck: succeeded after {attempt} retry attempt(s) due to transient database contention (busy/locked or temporarily unavailable).");
                         OnRetryEnd?.Invoke();
+                    }
+                    if (token.IsCancellationRequested)
+                    {
+                        // Interrupted: what was read may be incomplete, so it says nothing about the file
+                        return QuickCheckResultEnum.Cancelled;
                     }
                     if (dataTable.Rows.Count == 1 && String.Equals((string)dataTable.Rows[0].ItemArray[0], Sql.Ok, StringComparison.OrdinalIgnoreCase))
                     {
@@ -2529,6 +2555,15 @@ public class SQLiteWrapper
                     }
 
                     return QuickCheckResultEnum.Corrupt;
+                }
+                catch (Exception) when (token.IsCancellationRequested)
+                {
+                    // Interrupted by the cancellation (SQLite reports it as an error): not a problem with the file
+                    if (attempt > 0)
+                    {
+                        OnRetryEnd?.Invoke();
+                    }
+                    return QuickCheckResultEnum.Cancelled;
                 }
                 catch (SQLiteException sqliteEx) when (
                     (sqliteEx.ResultCode == SQLiteErrorCode.Busy || sqliteEx.ResultCode == SQLiteErrorCode.Locked)

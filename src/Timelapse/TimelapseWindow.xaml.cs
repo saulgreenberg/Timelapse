@@ -208,9 +208,14 @@ namespace Timelapse
                 // forcing one pump here the popup would never actually paint until the whole
                 // retry sequence finishes - defeating the point of showing it at all. Same
                 // technique already used in BitmapUtilities.PumpDispatcherMessages.
-                DispatcherFrame frame = new();
-                Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.Background);
-                Dispatcher.PushFrame(frame);
+                // Only on the UI thread: a retry on a background thread doesn't block the UI thread, which paints the popup itself
+                // (and Dispatcher.CurrentDispatcher would otherwise create a stray dispatcher for that background thread).
+                if (Dispatcher.CheckAccess())
+                {
+                    DispatcherFrame frame = new();
+                    Dispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.Background);
+                    Dispatcher.PushFrame(frame);
+                }
             };
             SQLiteWrapper.OnRetryEnd = () => GlobalReferences.MainWindow?.ToastNotifier?.Dismiss();
 

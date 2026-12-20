@@ -80,6 +80,14 @@ namespace Timelapse.Util
 
         public void Dismiss()
         {
+            // May be called from a background thread (e.g., SQLiteWrapper.OnRetryEnd after a database read retried there),
+            // but the popup belongs to the UI thread, so do it there
+            System.Windows.Threading.Dispatcher dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && false == dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(Dismiss));
+                return;
+            }
             if (_currentPopup is { IsOpen: true })
                 _currentPopup.IsOpen = false;
         }

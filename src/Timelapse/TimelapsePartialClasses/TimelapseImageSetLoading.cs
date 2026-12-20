@@ -318,9 +318,18 @@ namespace Timelapse
             TemplateSyncResults templateSyncResults = new();
             bool backUpJustMade = false;
             string detectionCategoriesRepairReport = null;
+            // Cancelling: checkpoint K1b, after the CamtrapDP upgrade (which may have written) and just before the .ddb's integrity check.
+            // If the open can still be cancelled here, the check runs in the background and Cancel stops it at once: that is safe, as
+            // the check only reads and nothing writes between here and the check. Otherwise (e.g., the upgrade wrote) it runs as always.
+            if (await OpenCancelCheckpointAsync())
+            {
+                return OpenCancelledExit(null);
+            }
+            CancellationToken quickCheckCancel = openCancelSource?.Token ?? CancellationToken.None;
+
             // Cancelling: checkpoint K2 is inside, after the .ddb's integrity check and before its backwards-compatibility upgrades
             (FileDatabase upgradedFileDB, QuickCheckResultEnum ddbQuickCheckResult) = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults,
-                    OpenCancelCheckpointAsync)
+                    OpenCancelCheckpointAsync, quickCheckCancel)
                 .ConfigureAwait(true);
             using (FileDatabase fileDB = upgradedFileDB)
             {

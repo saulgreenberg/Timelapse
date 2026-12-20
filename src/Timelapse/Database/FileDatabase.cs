@@ -847,8 +847,11 @@ namespace Timelapse.Database
         // so the caller can tell the user when it couldn't be opened because it was in use (Busy) rather than corrupt.
         // stopBeforeUpgrading (optional): asked once the database has passed its check and before anything can write to it; if it
         // returns true (the user cancelled opening the image set), the database is closed unchanged and the result is Cancelled.
+        // quickCheckCancel (optional): if it can be cancelled, the integrity check (which reads the whole file, slow for large files on
+        // slow drives) runs in the background so the user interface stays responsive, and cancelling it stops the check at once
+        // (result Cancelled). The caller must only pass one while nothing has modified the database. Otherwise the check runs as always.
         public static async Task<(FileDatabase Database, QuickCheckResultEnum QuickCheckResult)> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults,
-            Func<Task<bool>> stopBeforeUpgrading = null)
+            Func<Task<bool>> stopBeforeUpgrading = null, CancellationToken quickCheckCancel = default)
         {
             // If the file doesn't exist, then no immediate action is needed
             if (!File.Exists(filePath))
@@ -857,7 +860,9 @@ namespace Timelapse.Database
             }
 
             FileDatabase fileDatabase = new(filePath, false);
-            QuickCheckResultEnum quickCheckResult = fileDatabase.Database.PragmaQuickCheck();
+            QuickCheckResultEnum quickCheckResult = quickCheckCancel.CanBeCanceled
+                ? await Task.Run(() => fileDatabase.Database.PragmaQuickCheck(quickCheckCancel)).ConfigureAwait(true)
+                : fileDatabase.Database.PragmaQuickCheck();
             if (quickCheckResult != QuickCheckResultEnum.Ok)
             {
                 // The database file is likely corrupt or otherwise unreadable (Corrupt), or another program has it locked (Busy)
