@@ -141,6 +141,11 @@ namespace Timelapse
 
         private async Task MenuItemLoadImages_ClickAsync()
         {
+            if (isOpeningImageSet)
+            {
+                // An image set is already opening (the menu can still be reached from the keyboard during it): ignore this
+                return;
+            }
             if (TryGetTemplatePath(out string templateDatabasePath))
             {
                 // If its not a valid template, display a dialog and abort
@@ -162,8 +167,9 @@ namespace Timelapse
 
         public async Task TryOpenTemplateAsync(string templatePath)
         {
-            if (string.IsNullOrEmpty(templatePath) || !System.IO.File.Exists(templatePath))
+            if (isOpeningImageSet || string.IsNullOrEmpty(templatePath) || !System.IO.File.Exists(templatePath))
             {
+                // Nothing to open, or an image set is already opening
                 return;
             }
             if (Dialogs.DialogIsFileValid(this, templatePath))
@@ -198,14 +204,26 @@ namespace Timelapse
         }
 
         #region The busy indicator while an image set opens
+        // True while an image set is opening (see OpenImageSetWithBusyIndicatorAsync). The busy indicator covers the window but doesn't
+        // disable the menu, which can still be reached from the keyboard (e.g., Alt+F, L) whenever the open waits on background work
+        // (such as the integrity check, which can take minutes on a network drive), so the ways of opening check this and do nothing:
+        // a second open during the first would share and overwrite its state.
+        private bool isOpeningImageSet;
+
         // Open an image set (from the File menu, the recent image sets list or the command line) with the busy indicator showing,
-        // and hide it afterwards whichever way the open ends, including an exception (which used to leave it showing)
+        // and hide it afterwards whichever way the open ends, including an exception (which used to leave it showing).
+        // Only one open at a time: if one is already under way, this does nothing and returns a failure (callers check isOpeningImageSet first).
         private async Task<Tuple<bool, string>> OpenImageSetWithBusyIndicatorAsync(Func<Task<Tuple<bool, string>>> open)
         {
-            await OpeningShowBusyIndicatorAsync();
+            if (isOpeningImageSet)
+            {
+                return new(false, string.Empty);
+            }
+            isOpeningImageSet = true;
             bool opened = false;
             try
             {
+                await OpeningShowBusyIndicatorAsync();
                 Tuple<bool, string> results = await open().ConfigureAwait(true);
                 opened = results.Item1;
                 return results;
@@ -213,6 +231,7 @@ namespace Timelapse
             finally
             {
                 OpeningHideBusyIndicator(opened);
+                isOpeningImageSet = false;
             }
         }
 
@@ -347,6 +366,11 @@ namespace Timelapse
 
         private async Task MenuItemRecentImageSet_ClickAsync(object sender)
         {
+            if (isOpeningImageSet)
+            {
+                // An image set is already opening (the menu can still be reached from the keyboard during it): ignore this
+                return;
+            }
             string recentTemplatePath = (string)((MenuItem)sender).ToolTip;
 
             // If its not a valid template, display a dialog and abort
@@ -355,7 +379,8 @@ namespace Timelapse
                 return;
             }
 
-            if (false == await DoLoadImages(recentTemplatePath))
+            // (A cancelled open has already said so in the status bar)
+            if (false == await DoLoadImages(recentTemplatePath) && false == openWasCancelled)
             {
                 StatusBar.SetMessage("Aborted. Images were not added to the image set.");
             }

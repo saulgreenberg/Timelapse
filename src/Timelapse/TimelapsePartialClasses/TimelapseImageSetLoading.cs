@@ -172,7 +172,7 @@ namespace Timelapse
 
         private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, string fileDatabaseFilePath, bool checkForShortcuts = true, bool allowCancel = false)
         {
-            // Cancelling an open (see the region below): only for opens the user started. Whichever way the open ends,
+            // Cancelling an open (see the region "Cancelling an open" above): only for opens the user started. Whichever way the open ends,
             // Cancel is turned off afterwards (finally), so no later operation can act on it.
             OpenCancelBegin(allowCancel, tdbDatabasePath);
             try
