@@ -1,6 +1,7 @@
 # VerifySignatures.ps1
 # Verifies Authenticode signatures on every .dll and .exe in both publish folders, and on the MSI installers.
-# Called automatically at the end of PublishAll.ps1.
+# Called automatically at the end of PublishAll.ps1, and of PublishPerUser.ps1 (which passes only the SelfContained
+# folder and the PerUser MSI: an empty -RequiresDotNet10Dir is skipped, and -Msis says which installers to check).
 #
 # Checks:
 #   - our own binaries and the MSIs: verified with signtool, and must be signed with our certificate;
@@ -8,9 +9,10 @@
 #     whether ours or the vendor's (see SignBinaries.ps1 for why nothing may ship unsigned).
 
 param(
-    [Parameter(Mandatory)][string]$RequiresDotNet10Dir,
+    [string]$RequiresDotNet10Dir = '',
     [Parameter(Mandatory)][string]$SelfContainedDir,
     [Parameter(Mandatory)][string]$InstallersOutputDir,
+    [string[]]$Msis = @('TimelapseInstaller-PerMachine.msi', 'TimelapseInstaller-PerUser.msi'),
     [string]$SignTool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe' -ErrorAction SilentlyContinue |
         Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
         Select-Object -First 1 -ExpandProperty FullName),
@@ -34,13 +36,16 @@ $pass = 0
 $fail = 0
 
 # Our own binaries and the MSIs: signtool verification, and signed with our certificate
+$publishDirs = @($RequiresDotNet10Dir, $SelfContainedDir) | Where-Object { $_ }
 $ownFiles = @()
 foreach ($name in $firstParty) {
-    $ownFiles += Join-Path $RequiresDotNet10Dir $name
-    $ownFiles += Join-Path $SelfContainedDir $name
+    foreach ($dir in $publishDirs) {
+        $ownFiles += Join-Path $dir $name
+    }
 }
-$ownFiles += Join-Path $InstallersOutputDir 'TimelapseInstaller-PerMachine.msi'
-$ownFiles += Join-Path $InstallersOutputDir 'TimelapseInstaller-PerUser.msi'
+foreach ($msi in $Msis) {
+    $ownFiles += Join-Path $InstallersOutputDir $msi
+}
 
 foreach ($f in $ownFiles) {
     $name = (Split-Path $f -Parent | Split-Path -Leaf) + '\' + (Split-Path $f -Leaf)
@@ -61,7 +66,7 @@ foreach ($f in $ownFiles) {
 
 # Every other .dll and .exe in the publish folders: any valid signature
 $ownNames = $firstParty | ForEach-Object { $_.ToLowerInvariant() }
-foreach ($dir in @($RequiresDotNet10Dir, $SelfContainedDir)) {
+foreach ($dir in $publishDirs) {
     # PublishAll.ps1 passes paths containing '..' segments; use the resolved path, so it matches the
     # start of the file paths Get-ChildItem returns
     $dir = (Resolve-Path $dir).Path.TrimEnd('\')
