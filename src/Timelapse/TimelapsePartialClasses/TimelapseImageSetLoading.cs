@@ -13,7 +13,6 @@ using Timelapse.Constant;
 using Timelapse.Controls;
 using Timelapse.Database;
 using Timelapse.DataStructures;
-using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
 using Timelapse.Enums;
@@ -247,6 +246,20 @@ namespace Timelapse
                 fileDatabaseFilePath = selectedFileDatabaseFilePath;
             }
 
+            // Say in the busy indicator what the open is doing. For a new data file, only that it's being created:
+            // once it is, the image loading shows its own progress.
+            async Task ShowStepAsync(string message, bool render = false)
+            {
+                if (false == importImagesAsNewDDBFile)
+                {
+                    await OpeningStepAsync(message, render);
+                }
+            }
+            if (importImagesAsNewDDBFile)
+            {
+                await OpeningStepAsync("Creating a new data file for this image set...");
+            }
+
             // Cancelling an open: record the data file as it is now, before anything reads or writes it. A new data file
             // (images loaded for the first time) isn't an existing image set: that load has its own Cancel, so none is offered here.
             if (importImagesAsNewDDBFile)
@@ -318,6 +331,7 @@ namespace Timelapse
             TemplateSyncResults templateSyncResults = new();
             bool backUpJustMade = false;
             string detectionCategoriesRepairReport = null;
+            await ShowStepAsync("Checking database health...", true);
             // Cancelling: checkpoint K1b, after the CamtrapDP upgrade (which may have written) and just before the .ddb's integrity check.
             // If the open can still be cancelled here, the check runs in the background and Cancel stops it at once: that is safe, as
             // the check only reads and nothing writes between here and the check. Otherwise (e.g., the upgrade wrote) it runs as always.
@@ -329,7 +343,12 @@ namespace Timelapse
 
             // Cancelling: checkpoint K2 is inside, after the .ddb's integrity check and before its backwards-compatibility upgrades
             (FileDatabase upgradedFileDB, QuickCheckResultEnum ddbQuickCheckResult) = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults,
-                    OpenCancelCheckpointAsync, quickCheckCancel)
+                    async () =>
+                    {
+                        await ShowStepAsync("Comparing the data file with the template...");
+                        return await OpenCancelCheckpointAsync();
+                    },
+                    quickCheckCancel)
                 .ConfigureAwait(true);
             using (FileDatabase fileDB = upgradedFileDB)
             {
@@ -398,7 +417,7 @@ namespace Timelapse
             {
                 return OpenCancelledExit(null);
             }
-
+            await ShowStepAsync("Opening the data file...");
 
             // ---------------------------------------------------------------------------------------------------------
             // DDB: Create the interface and perform further synchronization between the DDB and TDB templates as needed
@@ -464,6 +483,7 @@ namespace Timelapse
             {
                 return OpenCancelledExit(fileDatabase);
             }
+            await ShowStepAsync("Checking the data fields...");
 
             // Check: the FileData table schema must match the TemplateTable controls.
             // Missing columns crash on display; extra columns are orphans from a different template.
@@ -523,6 +543,8 @@ namespace Timelapse
             // lacks would make the rebuild fail.
             if (fileDatabase.GetDataLabelsMissingFromFileDataTable().Count == 0 && fileDatabase.GetExtraColumnsInFileDataTable().Count == 0)
             {
+                // Not cancellable: the open's cancel token (quickCheckCancel) is only for the integrity check
+                // ReSharper disable once MethodSupportsCancellation
                 Dictionary<string, string> columnDefaults = await Task.Run(() => fileDatabase.SchemaGetColumnsAndDefaultValues(DBTables.FileData)).ConfigureAwait(true);
                 if (columnDefaults != null && columnDefaults.Any(pair => fileDatabase.IsFileDataColumnDefaultOutOfDate(pair.Key, pair.Value)))
                 {
@@ -532,6 +554,10 @@ namespace Timelapse
 
             // Finish any rename of files (Folder editor | Rename files...) that was interrupted, e.g. by a crash or power cut,
             // so the files and the database match before anything checks for missing files
+            if (System.IO.File.Exists(FileRenamer.JournalPath(fileDatabase)))
+            {
+                await ShowStepAsync("Finishing an interrupted rename of files...", true);
+            }
             FileRenamer.RenameResult renameRecovery = FileRenamer.Recover(fileDatabase);
             if (renameRecovery != null)
             {
@@ -554,6 +580,10 @@ namespace Timelapse
 
             // Likewise finish, or put back, a folder editor change (moving or renaming a folder, or moving files into new folders) that was
             // interrupted between changing the disk and updating the database, e.g., by a crash or a lost connection to a file server
+            if (FolderEditJournal.Exists(fileDatabase))
+            {
+                await ShowStepAsync("Finishing an interrupted folder change...", true);
+            }
             FolderEditJournal.RecoveryResult folderEditRecovery = FolderEditJournal.Recover(fileDatabase);
             if (folderEditRecovery != null)
             {
@@ -577,6 +607,7 @@ namespace Timelapse
             // Cancelling: checkpoint K4b, after the column repairs, the defaults sync and the recoveries above (which may have written), just
             // before the missing-folders scan. If the open can still be cancelled here, Cancel stops the scan before its next folder: that is
             // safe, as the scan only reads, and nothing writes between here and the end of the scan. Otherwise the scan runs as always.
+            await ShowStepAsync("Checking that your image folders exist...", true);
             if (await OpenCancelCheckpointAsync())
             {
                 return OpenCancelledExit(fileDatabase);
@@ -584,6 +615,8 @@ namespace Timelapse
             CancellationToken missingFoldersCancel = openCancelSource?.Token ?? CancellationToken.None;
 
             // Check: if there are any missing folders as specified by the relative paths, ask the user to try to locate those folders.
+            // The token goes to the scan, not to Task.Run: a cancel before the task started would then throw, rather than stop the scan
+            // ReSharper disable once MethodSupportsCancellation
             int missingFoldersCount = await Task.Run(() => GetMissingFolders(fileDatabase, null, missingFoldersCancel).Count).ConfigureAwait(true);
             if (missingFoldersCancel.IsCancellationRequested)
             {
@@ -602,6 +635,7 @@ namespace Timelapse
                 return OpenCancelledExit(fileDatabase);
             }
             OpenCancelEnd();
+            await ShowStepAsync("Setting up the data entry controls...");
 
             // Set the window title with the file path, truncated to fit the current title bar width.
             Title = Defaults.MainWindowBaseTitle + " (" + Util.FilesFolders.TruncateFileNameForDisplay(fileDatabase.FilePath, GetTitlePathCharLimit()) + ")";
@@ -709,6 +743,8 @@ namespace Timelapse
             }
             else
             {
+                // Reading the image data (and the recognition data), then showing the first image
+                await ShowStepAsync("Reading the image data...", true);
                 await OnFolderLoadingCompleteAsync(false).ConfigureAwait(true);
                 NotifyIfFoldersDontFitLevels();
             }

@@ -243,7 +243,7 @@ namespace Timelapse
             // but the messy code below now does that albeit without animating the progress bar
             Mouse.OverrideCursor = Cursors.Wait;
             BusyCancelIndicator.ResetAndEnableImmediately();
-            BusyCancelIndicator.Message = "Loading images. Please wait...";
+            BusyCancelIndicator.Message = "Opening the template...";
             BusyCancelIndicator.CancelButtonIsEnabled = false;
             BusyCancelIndicator.CancelButtonText = "Processing...";
             BusyCancelIndicator.UseStaticProgressBar = true;
@@ -257,6 +257,23 @@ namespace Timelapse
             CompositionTarget.Rendering += renderingHandler;
             await renderTcs.Task;
             OpeningDialogHookOn();
+        }
+
+        // Say in the busy indicator what the open is doing (e.g., "Checking database health..."). Only while the indicator shows for an
+        // open (OpenImageSetWithBusyIndicatorAsync), so internal reopens, such as after undoing a merge check-in, are unaffected.
+        // render: let the message be drawn before the next step, for a slow step that keeps the user interface busy until it ends.
+        // The open already yields like this at its cancel checkpoints, and a second open is refused meanwhile (isOpeningImageSet).
+        private async Task OpeningStepAsync(string message, bool render = false)
+        {
+            if (false == isOpeningImageSet)
+            {
+                return;
+            }
+            BusyCancelIndicator.Message = message;
+            if (render)
+            {
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            }
         }
 
         // After an image set opened (opened = true) or didn't: hide the busy indicator shown by OpeningShowBusyIndicatorAsync.

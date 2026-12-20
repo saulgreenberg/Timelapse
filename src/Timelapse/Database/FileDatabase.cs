@@ -860,9 +860,12 @@ namespace Timelapse.Database
             }
 
             FileDatabase fileDatabase = new(filePath, false);
+            SQLiteWrapper database = fileDatabase.Database;
+            // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
             QuickCheckResultEnum quickCheckResult = quickCheckCancel.CanBeCanceled
-                ? await Task.Run(() => fileDatabase.Database.PragmaQuickCheck(quickCheckCancel)).ConfigureAwait(true)
-                : fileDatabase.Database.PragmaQuickCheck();
+                // ReSharper disable once MethodSupportsCancellation
+                ? await Task.Run(() => database.PragmaQuickCheck(quickCheckCancel)).ConfigureAwait(true)
+                : database.PragmaQuickCheck();
             if (quickCheckResult != QuickCheckResultEnum.Ok)
             {
                 // The database file is likely corrupt or otherwise unreadable (Corrupt), or another program has it locked (Busy)
