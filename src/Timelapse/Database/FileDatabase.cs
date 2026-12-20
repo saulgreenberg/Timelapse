@@ -618,8 +618,10 @@ namespace Timelapse.Database
 
             // Condition 2b
             // If all level tables were dropped,
-            // we should clear the FolderDataInfo table, i.e., return it back to its virgin empty state
-            if (countOfLevelTablesDeleted == GetMetadataInfoTableLevels().Count)
+            // we should clear the FolderDataInfo table, i.e., return it back to its virgin empty state.
+            // Only if some were dropped: with no folder levels (0 == 0) there is nothing to clear, and clearing the empty
+            // table anyway still rewrote the file (SQLite's truncate optimization), so every open modified the database.
+            if (countOfLevelTablesDeleted > 0 && countOfLevelTablesDeleted == GetMetadataInfoTableLevels().Count)
             {
                 SqlOperationResult deleteAllResult = Database.DeleteAllRowsInTables([DBTables.MetadataInfo]);
                 if (!deleteAllResult.Success)
