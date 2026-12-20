@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Timelapse.Constant;
 using Timelapse.Controls;
 using Timelapse.Database;
@@ -60,17 +62,130 @@ namespace Timelapse
 
         #region TryOpenTemplateAndBeginLoadFoldersAsync
 
-        // Load the specified database template and then the associated images. 
+        #region Cancelling an open
+        // While an existing image set opens, the busy indicator's Cancel button can stop the open, but only while the open hasn't
+        // modified the .tdb or .ddb file (see DatabaseFilesUnchangedCheck), so a cancelled open leaves both exactly as they were.
+        // - Only for opens the user started (allowCancel); never for internal reopens such as after undoing a merge check-in.
+        // - Cancel only records the request. The open acts on it only at checkpoints between its steps (K1-K5), each beside an
+        //   existing exit where an open is abandoned, and only if the files are still unchanged there.
+        // - Once a checkpoint finds the files modified, Cancel is disabled for the rest of the open, and a request already made is ignored.
+        // - After the last checkpoint (K5) the user interface is built for the image set, so Cancel ends there.
+
+        // Whether the open has modified the .tdb or .ddb. Null when the current open doesn't allow cancelling (or no longer does).
+        private DatabaseFilesUnchangedCheck openUnchangedCheck;
+
+        // What the busy indicator's Cancel button cancels during the open. Null when the open doesn't allow cancelling (or no longer does).
+        private CancellationTokenSource openCancelSource;
+
+        // True if the most recent open was cancelled by the user (so callers can say so rather than report a failure)
+        private bool openWasCancelled;
+
+        // Start of an open: if it allows cancelling, record the template file as it is now (the data file is recorded once it's
+        // chosen) and enable the busy indicator's Cancel button with a fresh cancellation source, so an earlier request can't count
+        private void OpenCancelBegin(bool allowCancel, string tdbDatabasePath)
+        {
+            openWasCancelled = false;
+            openUnchangedCheck = null;
+            openCancelSource = null;
+            if (false == allowCancel)
+            {
+                return;
+            }
+            openUnchangedCheck = new();
+            openUnchangedCheck.Record(tdbDatabasePath);
+            if (false == openUnchangedCheck.IsUnchanged())
+            {
+                // The template couldn't be recorded reliably (e.g., WAL mode), so no Cancel for this open
+                openUnchangedCheck = null;
+                return;
+            }
+            openCancelSource = new();
+            GlobalReferences.CancelTokenSource = openCancelSource;
+            BusyCancelIndicator.CancelButtonIsEnabled = true;
+            BusyCancelIndicator.CancelButtonText = "Cancel";
+        }
+
+        // A checkpoint between steps of an open: true if the open should stop here, i.e., the user pressed Cancel and the open hasn't
+        // modified the .tdb or .ddb. Otherwise the open continues, and if the files were modified, Cancel is ended for the rest of it.
+        private async Task<bool> OpenCancelCheckpointAsync()
+        {
+            if (openUnchangedCheck == null || openCancelSource == null)
+            {
+                return false;
+            }
+            // Let a click on Cancel that arrived while the user interface was busy be handled first
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (openUnchangedCheck == null || openCancelSource == null)
+            {
+                return false;
+            }
+            if (false == openUnchangedCheck.IsUnchanged())
+            {
+                OpenCancelEnd();
+                return false;
+            }
+            return openCancelSource.IsCancellationRequested;
+        }
+
+        // End of the part of an open that can be cancelled: disable the Cancel button, and stop a request made too late from being seen
+        // by later steps that use the shared cancellation source. Does nothing if the open doesn't (or no longer does) allow cancelling.
+        private void OpenCancelEnd()
+        {
+            openUnchangedCheck = null;
+            if (openCancelSource == null)
+            {
+                return;
+            }
+            BusyCancelIndicator.CancelButtonIsEnabled = false;
+            BusyCancelIndicator.CancelButtonText = "Opening...";
+            if (ReferenceEquals(GlobalReferences.CancelTokenSource, openCancelSource))
+            {
+                GlobalReferences.CancelTokenSource = new();
+            }
+            openCancelSource = null;
+        }
+
+        // Leave an open the user cancelled at a checkpoint: close the data file if it was opened, and say so.
+        // The .tdb and .ddb are unchanged (the checkpoint confirmed it), and nothing for the image set has been shown yet.
+        private Tuple<bool, string> OpenCancelledExit(FileDatabase fileDatabaseToClose)
+        {
+            fileDatabaseToClose?.Dispose();
+            OpenCancelEnd();
+            openWasCancelled = true;
+            Mouse.OverrideCursor = null;
+            StatusBar.SetMessage("Opening the image set was cancelled.");
+            return new(false, string.Empty);
+        }
+        #endregion
+
+        // Load the specified database template and then the associated images.
         // tdbDatabasePath is the Fully qualified path to the tdb database file,
         // fileDatabasePath is the path to the ddb file, although it can be empty indicating that the file must be created
         // Returns the first tuple of true only if both the template and image database file are loaded (regardless of whether any images were loaded) , false otherwise
         // Returns the second tuple of the ddb file if it has to be deleted on failure
-        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath)
+        // allowCancel: true only for opens the user started (File menu, recent image sets, command line), never for internal reopens
+        // such as after undoing a merge check-in, which must complete. See openUnchangedCheck.
+        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, bool allowCancel = false)
         {
-            return await TryOpenTemplateAndBeginLoadFoldersAsync(tdbDatabasePath, string.Empty);
+            return await TryOpenTemplateAndBeginLoadFoldersAsync(tdbDatabasePath, string.Empty, true, allowCancel);
         }
 
-        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, string fileDatabaseFilePath, bool checkForShortcuts = true)
+        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, string fileDatabaseFilePath, bool checkForShortcuts = true, bool allowCancel = false)
+        {
+            // Cancelling an open (see the region below): only for opens the user started. Whichever way the open ends,
+            // Cancel is turned off afterwards (finally), so no later operation can act on it.
+            OpenCancelBegin(allowCancel, tdbDatabasePath);
+            try
+            {
+                return await TryOpenTemplateAndBeginLoadFoldersCoreAsync(tdbDatabasePath, fileDatabaseFilePath, checkForShortcuts).ConfigureAwait(true);
+            }
+            finally
+            {
+                OpenCancelEnd();
+            }
+        }
+
+        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersCoreAsync(string tdbDatabasePath, string fileDatabaseFilePath, bool checkForShortcuts)
         {
             State.RecentlyOpenedTemplateFiles.SetMostRecent(tdbDatabasePath);
 
@@ -132,6 +247,17 @@ namespace Timelapse
                 fileDatabaseFilePath = selectedFileDatabaseFilePath;
             }
 
+            // Cancelling an open: record the data file as it is now, before anything reads or writes it. A new data file
+            // (images loaded for the first time) isn't an existing image set: that load has its own Cancel, so none is offered here.
+            if (importImagesAsNewDDBFile)
+            {
+                OpenCancelEnd();
+            }
+            else
+            {
+                openUnchangedCheck?.Record(fileDatabaseFilePath);
+            }
+
             // Check: if there are any issues with the ddb file.
             // If there are, this will display a dialog informing the user about the specific problem
             //  and the loading will be aborted.
@@ -169,6 +295,12 @@ namespace Timelapse
                 return new(false, string.Empty);
             }
 
+            // Cancelling: checkpoint K1, before the CamtrapDP upgrade below (the first step that may write the .tdb and .ddb together)
+            if (await OpenCancelCheckpointAsync())
+            {
+                return OpenCancelledExit(null);
+            }
+
             // -------------------------------------------------------------------
             // TDB and DDB template upgrading and syncronization with one another
             // -------------------------------------------------------------------
@@ -186,7 +318,9 @@ namespace Timelapse
             TemplateSyncResults templateSyncResults = new();
             bool backUpJustMade = false;
             string detectionCategoriesRepairReport = null;
-            (FileDatabase upgradedFileDB, QuickCheckResultEnum ddbQuickCheckResult) = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults)
+            // Cancelling: checkpoint K2 is inside, after the .ddb's integrity check and before its backwards-compatibility upgrades
+            (FileDatabase upgradedFileDB, QuickCheckResultEnum ddbQuickCheckResult) = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults,
+                    OpenCancelCheckpointAsync)
                 .ConfigureAwait(true);
             using (FileDatabase fileDB = upgradedFileDB)
             {
@@ -221,6 +355,11 @@ namespace Timelapse
                     backUpJustMade = fileDB.mostRecentBackup != DateTime.MinValue;
                     detectionCategoriesRepairReport = fileDB.DetectionCategoriesRepairReport;
                 }
+                else if (ddbQuickCheckResult == QuickCheckResultEnum.Cancelled)
+                {
+                    // The user cancelled at checkpoint K2: the .ddb passed its check, and was closed before anything wrote to it
+                    return OpenCancelledExit(null);
+                }
                 else if (System.IO.File.Exists(fileDatabaseFilePath))
                 {
                     Mouse.OverrideCursor = null;
@@ -242,6 +381,13 @@ namespace Timelapse
             if (detectionCategoriesRepairReport != null)
             {
                 Dialogs.DetectionCategoriesRepairedDialog(this, detectionCategoriesRepairReport);
+            }
+
+            // Cancelling: checkpoint K3, after the template comparison (and any wizard), before the .ddb is opened for real
+            // (CreateOrOpenAsync may back it up and update it to match the template)
+            if (await OpenCancelCheckpointAsync())
+            {
+                return OpenCancelledExit(null);
             }
 
 
@@ -302,6 +448,12 @@ namespace Timelapse
                     Dialogs.ShortcutMultipleShortcutsDetectedDialog(GlobalReferences.MainWindow, fileDatabase.ShortcutFoldersFound);
                     return new(false, string.Empty);
                 }
+            }
+
+            // Cancelling: checkpoint K4, before the column check and repairs, the defaults sync and the recoveries below (all may write)
+            if (await OpenCancelCheckpointAsync())
+            {
+                return OpenCancelledExit(fileDatabase);
             }
 
             // Check: the FileData table schema must match the TemplateTable controls.
@@ -374,6 +526,8 @@ namespace Timelapse
             FileRenamer.RenameResult renameRecovery = FileRenamer.Recover(fileDatabase);
             if (renameRecovery != null)
             {
+                // Files on disk may have been renamed, which the database check can't see, so no more Cancel
+                openUnchangedCheck?.MarkModified("an interrupted rename was recovered");
                 Mouse.OverrideCursor = null;
                 MessageBox.Show(this, renameRecovery.Message,
                     renameRecovery.Success ? "An interrupted rename was finished" : "An interrupted rename couldn't be finished",
@@ -385,6 +539,8 @@ namespace Timelapse
             FolderEditJournal.RecoveryResult folderEditRecovery = FolderEditJournal.Recover(fileDatabase);
             if (folderEditRecovery != null)
             {
+                // Folders or files on disk may have been moved or renamed, which the database check can't see, so no more Cancel
+                openUnchangedCheck?.MarkModified("an interrupted folder editor change was recovered");
                 Mouse.OverrideCursor = null;
                 MessageBox.Show(this, folderEditRecovery.Message,
                     folderEditRecovery.Success ? "An interrupted folder editor change was finished" : "An interrupted folder editor change couldn't be finished",
@@ -397,6 +553,13 @@ namespace Timelapse
             {
                 Dialogs.MissingFoldersInformationDialog(this, missingFoldersCount);
             }
+
+            // Cancelling: checkpoint K5, the last one. After it the user interface is built for the image set, so Cancel ends here.
+            if (await OpenCancelCheckpointAsync())
+            {
+                return OpenCancelledExit(fileDatabase);
+            }
+            OpenCancelEnd();
 
             // Set the window title with the file path, truncated to fit the current title bar width.
             Title = Defaults.MainWindowBaseTitle + " (" + Util.FilesFolders.TruncateFileNameForDisplay(fileDatabase.FilePath, GetTitlePathCharLimit()) + ")";

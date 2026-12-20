@@ -151,7 +151,7 @@ namespace Timelapse
                     }
                     return;
                 }
-                if (false == await DoLoadImages(templateDatabasePath))
+                if (false == await DoLoadImages(templateDatabasePath) && false == openWasCancelled)
                 {
                     StatusBar.SetMessage("Aborted. Images were not added to the image set.");
                 }
@@ -167,7 +167,7 @@ namespace Timelapse
             }
             if (Dialogs.DialogIsFileValid(this, templatePath))
             {
-                if (false == await DoLoadImages(templatePath))
+                if (false == await DoLoadImages(templatePath) && false == openWasCancelled)
                 {
                     StatusBar.SetMessage("Aborted. Images were not added to the image set.");
                 }
@@ -196,10 +196,12 @@ namespace Timelapse
             CompositionTarget.Rendering += renderingHandler;
             await renderTcs.Task;
             
-            Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(templateDatabasePath).ConfigureAwait(true);
+            Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(templateDatabasePath, allowCancel: true).ConfigureAwait(true);
             if (results.Item1 == false)
             {
-                StatusBar.SetMessage("Aborted. Images were not added to the image set.");
+                StatusBar.SetMessage(openWasCancelled
+                    ? "Opening the image set was cancelled."
+                    : "Aborted. Images were not added to the image set.");
                 if (false == string.IsNullOrWhiteSpace(results.Item2))
                 {
                     // This is a first time load of a ddb, as indicated by the non-empty returned result of the ddb file path to delete.

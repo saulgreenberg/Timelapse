@@ -844,8 +844,11 @@ namespace Timelapse.Database
 
         #region Upgrade Databases and Templates
         // Returns the database (null if the file doesn't exist or failed its check) and the result of its integrity check,
-        // so the caller can tell the user when it couldn't be opened because it was in use (Busy) rather than corrupt
-        public static async Task<(FileDatabase Database, QuickCheckResultEnum QuickCheckResult)> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults)
+        // so the caller can tell the user when it couldn't be opened because it was in use (Busy) rather than corrupt.
+        // stopBeforeUpgrading (optional): asked once the database has passed its check and before anything can write to it; if it
+        // returns true (the user cancelled opening the image set), the database is closed unchanged and the result is Cancelled.
+        public static async Task<(FileDatabase Database, QuickCheckResultEnum QuickCheckResult)> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults,
+            Func<Task<bool>> stopBeforeUpgrading = null)
         {
             // If the file doesn't exist, then no immediate action is needed
             if (!File.Exists(filePath))
@@ -866,6 +869,13 @@ namespace Timelapse.Database
                 // The database file is likely corrupt, possibly due to missing a key table, or is an empty file
                 fileDatabase.Dispose();
                 return (null, QuickCheckResultEnum.Corrupt);
+            }
+
+            // The upgrades below may write to the database, so this is the last moment opening can be cancelled with it unchanged
+            if (stopBeforeUpgrading != null && await stopBeforeUpgrading().ConfigureAwait(true))
+            {
+                fileDatabase.Dispose();
+                return (null, QuickCheckResultEnum.Cancelled);
             }
 
             await fileDatabase.UpgradeDatabasesAndCompareTemplatesAsync(templateDatabase, templateSyncResults).ConfigureAwait(true);

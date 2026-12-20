@@ -92,10 +92,10 @@ namespace Timelapse
                     Mouse.OverrideCursor = Cursors.Wait;
                     StatusBar.SetMessage("Loading images, please wait...");
 
-                    Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(selectedTemplate, Arguments.DdbFile).ConfigureAwait(true);
+                    Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(selectedTemplate, Arguments.DdbFile, allowCancel: true).ConfigureAwait(true);
                     if (results.Item1 == false)
                     {
-                        StatusBar.SetMessage("Loading images aborted.");
+                        StatusBar.SetMessage(openWasCancelled ? "Opening the image set was cancelled." : "Loading images aborted.");
                         return;
                     }
 
@@ -117,7 +117,7 @@ namespace Timelapse
                 {
                     Mouse.OverrideCursor = Cursors.Wait;
                     StatusBar.SetMessage("Loading images, please wait...");
-                    Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(Arguments.TdbFile).ConfigureAwait(true);
+                    Tuple<bool, string> results = await TryOpenTemplateAndBeginLoadFoldersAsync(Arguments.TdbFile, allowCancel: true).ConfigureAwait(true);
                     if (results.Item1 == false)
                     {
                         // Abort as something went wrong opening the template and/or loading the database
