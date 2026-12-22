@@ -379,6 +379,8 @@ namespace Timelapse
             Keyboard.ClearFocus();
             CloseTimelapseAndSaveState(true);
             SqliteConsoleShutdown();
+            // The very last save to the .ddb, so the next open can skip its integrity check if nothing changes the file in between
+            WriteDatabaseIntegrityRecordOnClose();
         }
 
         private void DeleteTheDeletedFilesFolderIfNeeded()

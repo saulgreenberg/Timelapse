@@ -109,7 +109,8 @@ namespace Timelapse.Database
             }
         }
 
-        private static bool HasJournal(string databasePath)
+        // Also used by DatabaseIntegrityRecord
+        internal static bool HasJournal(string databasePath)
         {
             try
             {
@@ -122,8 +123,9 @@ namespace Timelapse.Database
             }
         }
 
-        // The file's first 100 bytes, read without blocking or disturbing SQLite (shared read; others may read, write or delete)
-        private static bool TryReadHeader(string databasePath, out byte[] header)
+        // The file's first 100 bytes, read without blocking or disturbing SQLite (shared read; others may read, write or delete).
+        // Also used by DatabaseIntegrityRecord.
+        internal static bool TryReadHeader(string databasePath, out byte[] header)
         {
             header = null;
             try

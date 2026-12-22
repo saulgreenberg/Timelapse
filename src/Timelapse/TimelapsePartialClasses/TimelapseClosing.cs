@@ -39,6 +39,13 @@ namespace Timelapse
                     CloseTimelapseAndSaveState(false, isReopeningForUndo);
                 }
 
+                // The very last save to the .ddb, so the next open can skip its integrity check if nothing changes the file in between.
+                // Not when only reopening for undo/redo (the file is about to be replaced by a copy).
+                if (!isReopeningForUndo)
+                {
+                    WriteDatabaseIntegrityRecordOnClose();
+                }
+
                 // Stop the virtual thumbnail grid's background worker and clear its pool before
                 // disposing the data it references, to prevent stale bitmap loads after close.
                 MarkableCanvas?.ThumbnailGridVirtualized?.Reset();
@@ -87,6 +94,20 @@ namespace Timelapse
             ImageAdjuster?.Hide();
             // Reset the cursor if needed
             Mouse.OverrideCursor = null;
+        }
+        #endregion
+
+        #region Private Methods - Database integrity record
+        // At a clean close (closing the image set, or exiting Timelapse), after every other save: record the .ddb's state so the next
+        // open can skip its integrity check if the file is unchanged (see DatabaseIntegrityRecord). Also in view-only mode, as it's about
+        // the file's integrity, not the user's data. Not while an image set is still opening or its files are still being loaded, as
+        // more saves would follow. Never throws or shows anything; if no record is written, the next open does the full check.
+        private void WriteDatabaseIntegrityRecordOnClose()
+        {
+            if (IsFileDatabaseAvailable() && !isOpeningImageSet && !isFolderLoadInProgress)
+            {
+                global::Timelapse.Database.DatabaseIntegrityRecord.WriteOnCleanClose(DataHandler.FileDatabase.FilePath);
+            }
         }
         #endregion
 

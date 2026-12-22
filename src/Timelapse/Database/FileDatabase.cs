@@ -856,16 +856,33 @@ namespace Timelapse.Database
             // If the file doesn't exist, then no immediate action is needed
             if (!File.Exists(filePath))
             {
+                // A new file is about to be created at this path: it hasn't been checked, whatever an earlier open here found
+                DatabaseIntegrityRecord.Forget(filePath);
                 return (null, QuickCheckResultEnum.Ok);
             }
 
             FileDatabase fileDatabase = new(filePath, false);
             SQLiteWrapper database = fileDatabase.Database;
-            // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
-            QuickCheckResultEnum quickCheckResult = quickCheckCancel.CanBeCanceled
-                // ReSharper disable once MethodSupportsCancellation
-                ? await Task.Run(() => database.PragmaQuickCheck(quickCheckCancel)).ConfigureAwait(true)
-                : database.PragmaQuickCheck();
+            QuickCheckResultEnum quickCheckResult;
+            if (DatabaseIntegrityRecord.CanSkipFullCheck(filePath))
+            {
+                // The file is exactly as Timelapse left it at its last clean close, and a full check passed within the last 30 days,
+                // so the check (which reads the whole file) can't find anything new. Skipped silently. See DatabaseIntegrityRecord.
+                quickCheckResult = QuickCheckResultEnum.Ok;
+            }
+            else
+            {
+                // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
+                quickCheckResult = quickCheckCancel.CanBeCanceled
+                    // ReSharper disable once MethodSupportsCancellation
+                    ? await Task.Run(() => database.PragmaQuickCheck(quickCheckCancel)).ConfigureAwait(true)
+                    : database.PragmaQuickCheck();
+                if (quickCheckResult == QuickCheckResultEnum.Ok)
+                {
+                    // Remembered so the clean close can record it
+                    DatabaseIntegrityRecord.FullCheckPassed(filePath);
+                }
+            }
             if (quickCheckResult != QuickCheckResultEnum.Ok)
             {
                 // The database file is likely corrupt or otherwise unreadable (Corrupt), or another program has it locked (Busy)

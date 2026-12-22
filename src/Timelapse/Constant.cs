@@ -345,6 +345,7 @@ namespace Timelapse.Constant
         public const string FolderSearchTerms = "FolderSearchTerms";  // a JSON description storing the current folder metadata search terms
         public const string BoundingBoxDisplayThreshold = "BBDisplayThreshold";
         public const string Standard = "Standard";
+        public const string IntegrityCheck = "IntegrityCheck";        // JSON: lets the next open skip the .ddb's integrity check if the file is as Timelapse left it (see DatabaseIntegrityRecord)
 
         // other columns found in Old XML files
         public const string Data = "Data";                 // the data describing the attributes of that control
