@@ -20,11 +20,13 @@ namespace Timelapse.Database
     /// - SQLite adds exactly 1 to the file change counter in the header (bytes 24-27) for every save in rollback-journal mode
     ///   (Timelapse's mode); reads, empty transactions and saves that change nothing leave it alone (verified 2026-12-22).
     /// - At a clean close, the last save writes a record into ImageSetTable's IntegrityCheck column (JSON) holding the counter the file
-    ///   will have once that save is done (current + 1), and when a full check last passed.
+    ///   will have once that save is done (current + 1), when a full check last passed, and where the file was (its full path).
     /// - At the next open, if the header's counter equals the record's, nothing has saved to the file since, so the check is skipped.
     ///   Any doubt means a full check: an unreadable header, WAL mode, a journal beside the file (a crash or an unplugged drive during a
     ///   save), a file size that doesn't match the header's page count (e.g., a truncated copy), a missing or unreadable record, an
-    ///   unknown record version, or a last full check more than 30 days ago.
+    ///   unknown record version, a last full check more than 30 days ago, or the file being somewhere else than recorded. The last
+    ///   means a copied or moved image set (a bad copy can keep the file's size and header) gets one full check in its new place;
+    ///   a USB drive that comes back with a different letter also gets one.
     /// - Older versions of Timelapse ignore the column; any save they make moves the counter past the record, so the next open checks.
     /// - The record is about the file's integrity, not the user's data, so it's also written when Timelapse is in view-only mode.
     ///   If it can't be written (e.g., a read-only file), the next open just does the full check.
@@ -40,6 +42,7 @@ namespace Timelapse.Database
         private const string VersionKey = "v";
         private const string ChangeCounterKey = "changeCounter";
         private const string LastFullCheckKey = "lastFullCheck";
+        private const string PathKey = "path";
 
         // SQLite header offsets (https://www.sqlite.org/fileformat.html)
         private static readonly byte[] SqliteMagic = "SQLite format 3\0"u8.ToArray();
@@ -77,9 +80,13 @@ namespace Timelapse.Database
                 {
                     return Decide(false, ddbPath, why);
                 }
-                if (false == TryReadRecord(ddbPath, out long recordedCounter, out DateTime? lastFullCheckUtc, out why))
+                if (false == TryReadRecord(ddbPath, out long recordedCounter, out DateTime? lastFullCheckUtc, out string recordedPath, out why))
                 {
                     return Decide(false, ddbPath, why);
+                }
+                if (false == string.Equals(recordedPath, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Decide(false, ddbPath, $"the file was elsewhere when Timelapse last closed it ('{recordedPath}'), e.g., copied or moved");
                 }
                 if (recordedCounter != counter)
                 {
@@ -158,7 +165,7 @@ namespace Timelapse.Database
                 // database created in this session), no record is written (nor the column added), so the next open does the full check.
                 // This session's check is used once only: forgotten here, so a later session at this path can't claim it.
                 fullChecksPassedUtc.TryRemove(key, out DateTime sessionCheckUtc);
-                DateTime? recordedCheckUtc = ParseRecord(ReadRecordJson(connection), out long recordedCounter, out bool recordIsValid);
+                DateTime? recordedCheckUtc = ParseRecord(ReadRecordJson(connection), out long recordedCounter, out string recordedPath, out bool recordIsValid);
                 DateTime? lastFullCheckUtc = sessionCheckUtc != default ? sessionCheckUtc : recordedCheckUtc;
                 if (lastFullCheckUtc == null)
                 {
@@ -168,7 +175,8 @@ namespace Timelapse.Database
 
                 // Nothing saved this session and no new full check: the record already describes the file, so leave the file untouched
                 // (e.g., after just looking through the images), rather than changing it, and its date, for no reason
-                if (recordIsValid && recordedCounter == counterNow && sessionCheckUtc == default)
+                if (recordIsValid && recordedCounter == counterNow && sessionCheckUtc == default
+                    && string.Equals(recordedPath, key, StringComparison.OrdinalIgnoreCase))
                 {
                     TracePrint.PrintMessage($"DatabaseIntegrityRecord: record for '{ddbPath}' is already up to date; nothing written.");
                     return;
@@ -202,6 +210,7 @@ namespace Timelapse.Database
                         [VersionKey] = RecordVersion,
                         [ChangeCounterKey] = expectedCounter,
                         [LastFullCheckKey] = lastFullCheckUtc.Value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                        [PathKey] = key,
                     }.ToString(Formatting.None);
                     using (SQLiteCommand update = new($"UPDATE {DBTables.ImageSet} SET {DatabaseColumn.IntegrityCheck} = @record WHERE {DatabaseColumn.ID} = {DatabaseValues.ImageSetRowID}", connection))
                     {
@@ -323,17 +332,18 @@ namespace Timelapse.Database
 
         // The record, read on a read-only connection of its own, so a problem reading it (e.g., a damaged file) just means a full
         // check, which then reports the problem as usual, rather than raising Timelapse's database error handling here
-        private static bool TryReadRecord(string ddbPath, out long recordedCounter, out DateTime? lastFullCheckUtc, out string why)
+        private static bool TryReadRecord(string ddbPath, out long recordedCounter, out DateTime? lastFullCheckUtc, out string recordedPath, out string why)
         {
             recordedCounter = -1;
             lastFullCheckUtc = null;
+            recordedPath = null;
             using SQLiteConnection connection = OpenConnection(ddbPath, readOnly: true);
             if (false == HasRecordColumn(connection))
             {
                 why = "it has no integrity record yet";
                 return false;
             }
-            lastFullCheckUtc = ParseRecord(ReadRecordJson(connection), out recordedCounter, out bool isValid);
+            lastFullCheckUtc = ParseRecord(ReadRecordJson(connection), out recordedCounter, out recordedPath, out bool isValid);
             if (false == isValid)
             {
                 why = "its integrity record is empty, unreadable or of an unknown version";
@@ -382,10 +392,12 @@ namespace Timelapse.Database
             return command.ExecuteScalar() as string;
         }
 
-        // The record's last full check (UTC), and its change counter; isValid is false if it's missing, unreadable or an unknown version
-        private static DateTime? ParseRecord(string json, out long changeCounter, out bool isValid)
+        // The record's last full check (UTC), its change counter, and where the file was; isValid is false if the record is missing,
+        // unreadable, of an unknown version, or lacks any of those (so a record without a path means a full check)
+        private static DateTime? ParseRecord(string json, out long changeCounter, out string path, out bool isValid)
         {
             changeCounter = -1;
+            path = null;
             isValid = false;
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -402,12 +414,14 @@ namespace Timelapse.Database
                 }
                 long? counter = record.Value<long?>(ChangeCounterKey);
                 string lastFullCheck = record.Value<string>(LastFullCheckKey);
-                if (counter == null || false == DateTime.TryParse(lastFullCheck, CultureInfo.InvariantCulture,
+                string recordedPath = record.Value<string>(PathKey);
+                if (counter == null || string.IsNullOrWhiteSpace(recordedPath) || false == DateTime.TryParse(lastFullCheck, CultureInfo.InvariantCulture,
                         DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime lastFullCheckUtc))
                 {
                     return null;
                 }
                 changeCounter = counter.Value;
+                path = recordedPath;
                 isValid = true;
                 return DateTime.SpecifyKind(lastFullCheckUtc, DateTimeKind.Utc);
             }

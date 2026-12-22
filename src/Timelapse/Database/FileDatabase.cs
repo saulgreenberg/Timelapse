@@ -850,8 +850,9 @@ namespace Timelapse.Database
         // quickCheckCancel (optional): if it can be cancelled, the integrity check (which reads the whole file, slow for large files on
         // slow drives) runs in the background so the user interface stays responsive, and cancelling it stops the check at once
         // (result Cancelled). The caller must only pass one while nothing has modified the database. Otherwise the check runs as always.
+        // beforeFullCheck (optional): called just before the integrity check runs (not when it's skipped), e.g., to say so in the busy indicator.
         public static async Task<(FileDatabase Database, QuickCheckResultEnum QuickCheckResult)> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults,
-            Func<Task<bool>> stopBeforeUpgrading = null, CancellationToken quickCheckCancel = default)
+            Func<Task<bool>> stopBeforeUpgrading = null, CancellationToken quickCheckCancel = default, Func<Task> beforeFullCheck = null)
         {
             // If the file doesn't exist, then no immediate action is needed
             if (!File.Exists(filePath))
@@ -872,6 +873,10 @@ namespace Timelapse.Database
             }
             else
             {
+                if (beforeFullCheck != null)
+                {
+                    await beforeFullCheck().ConfigureAwait(true);
+                }
                 // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
                 quickCheckResult = quickCheckCancel.CanBeCanceled
                     // ReSharper disable once MethodSupportsCancellation

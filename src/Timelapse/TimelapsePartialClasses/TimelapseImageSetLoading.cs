@@ -331,7 +331,6 @@ namespace Timelapse
             TemplateSyncResults templateSyncResults = new();
             bool backUpJustMade = false;
             string detectionCategoriesRepairReport = null;
-            await ShowStepAsync("Checking database health...", true);
             // Cancelling: checkpoint K1b, after the CamtrapDP upgrade (which may have written) and just before the .ddb's integrity check.
             // If the open can still be cancelled here, the check runs in the background and Cancel stops it at once: that is safe, as
             // the check only reads and nothing writes between here and the check. Otherwise (e.g., the upgrade wrote) it runs as always.
@@ -348,7 +347,9 @@ namespace Timelapse
                         await ShowStepAsync("Comparing the data file with the template...");
                         return await OpenCancelCheckpointAsync();
                     },
-                    quickCheckCancel)
+                    quickCheckCancel,
+                    // Said only when the check actually runs: it's skipped when the file is as Timelapse left it (see DatabaseIntegrityRecord)
+                    beforeFullCheck: () => ShowStepAsync("Checking database health...", true))
                 .ConfigureAwait(true);
             using (FileDatabase fileDB = upgradedFileDB)
             {
