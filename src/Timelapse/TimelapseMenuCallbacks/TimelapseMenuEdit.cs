@@ -1223,7 +1223,7 @@ namespace Timelapse
 
         private async Task MenuItemEditFindMissingFolder_ClickAsync()
         {
-            bool? result = GetAndCorrectForMissingFolders(this, DataHandler.FileDatabase);
+            bool? result = await GetAndCorrectForMissingFoldersAsync(this, DataHandler.FileDatabase, BusyCancelIndicator).ConfigureAwait(true);
             if (true == result)
             {
                 await FilesSelectAndShowAsync().ConfigureAwait(true);

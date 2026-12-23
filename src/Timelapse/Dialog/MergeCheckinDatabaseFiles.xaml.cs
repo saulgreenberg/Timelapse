@@ -84,18 +84,41 @@ namespace Timelapse.Dialog
 
             // Each object in this list represents a file, its selection state, and other related info about the fil
             ObservableDdbFileList = [];
-
-            // Get all the ddb files contained by subfolders under the rootFolder, excluding those directly in the root folder
-            sourceDdbFilePaths = FilesFolders.GetAllFilesInFoldersAndSubfoldersMatchingPattern(rootFolderPath,
-                "*" + File.FileDatabaseFileExtension, true, null);
-            sourceDdbFilePaths.RemoveAll(Item => Path.GetDirectoryName(Item) == rootFolderPath);
+            // The .ddb files to offer are found once the dialog is showing (see FindSourceDdbFilesAsync)
         }
 
-        private void Window_Loaded(object sender, RoutedEventArgs e)
+        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                await Window_LoadedAsync();
+            }
+            catch (Exception ex)
+            {
+                TracePrint.CatchException(ex.Message);
+            }
+        }
+
+        private async Task Window_LoadedAsync()
         {
             FormattedDialogHelper.SetupStaticReferenceResolver(Message);
             this.Message.BuildContentFromProperties();
             Dialogs.TryPositionAndFitDialogIntoWindow(this);
+
+            // Find the .ddb files to offer. If the user cancelled the search, close the dialog, as nothing was changed
+            if (false == await FindSourceDdbFilesAsync())
+            {
+                if (false == isClosing)
+                {
+                    Close();
+                }
+                return;
+            }
+            if (isClosing)
+            {
+                // Closed while the search was finishing
+                return;
+            }
 
             // Abort if no candidate source ddb files were found
             if (TryGenerateErrorIfNoDdbSourceFilesExists())
@@ -122,7 +145,116 @@ namespace Timelapse.Dialog
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            isClosing = true;
+            if (isSearchingForDdbFiles)
+            {
+                // Closed while still looking for .ddb files: stop the search
+                GlobalReferences.CancelTokenSource.Cancel();
+            }
             DialogResult = Token.IsCancellationRequested || IsAnyDataUpdated;
+        }
+
+        private bool isClosing;
+        private bool isSearchingForDdbFiles;
+
+        // Find the .ddb files to offer for checking in, in sub-folders under the root folder (not directly in it). A .ddb can be in any
+        // folder (e.g., in an image set made separately, which checking in adds to this one), so every folder under the root is searched.
+        // That's quick on local drives, but on a network drive it means fetching every image's entry (about 5 minutes for 900,000 images
+        // on a NAS), and it can't be told in advance which it will be. So it runs in the background with the busy indicator showing its
+        // progress and a Cancel button, and if it's taking a while, the user is offered to locate the .ddb files themselves instead
+        // (see TimelapseWindow.RunSearchOfferingToLocateAsync). Returns false if the user cancelled, true otherwise (with sourceDdbFilePaths set).
+        private async Task<bool> FindSourceDdbFilesAsync()
+        {
+            string rootFolderPath = Path.GetDirectoryName(destinationDdbPath);
+            if (rootFolderPath == null)
+            {
+                // Shouldn't happen
+                TracePrint.NullException(nameof(rootFolderPath));
+                sourceDdbFilePaths = [];
+                return true;
+            }
+
+            string pattern = "*" + File.FileDatabaseFileExtension;
+            // The image set's file count is roughly how many entries the search lists, for its progress
+            long expectedEntries = fileDatabase == null
+                ? 0
+                : await Task.Run(() => (long)fileDatabase.CountAllFilesMatchingSelectionCondition(FileSelectionEnum.All)).ConfigureAwait(true);
+            isSearchingForDdbFiles = true;
+            try
+            {
+                (TimelapseWindow.SearchOutcome outcome, List<string> found) = await TimelapseWindow.RunSearchOfferingToLocateAsync(BusyCancelIndicator,
+                    "Looking for database (.ddb) files to check in. This can take several minutes for large image sets on network drives...",
+                    expectedEntries,
+                    (token, progress) => FilesFolders.GetAllFilesInFoldersAndSubfoldersMatchingPattern(rootFolderPath, pattern, true, null, token, progress),
+                    () => Dialogs.SearchTakingAWhileDialog(this, "Looking for database files to check in",
+                        "Timelapse is searching every folder in your image set for database (.ddb) files to check in.",
+                        "Locate the database yourself...",
+                        "Stop searching, and pick the database (.ddb) files to check in yourself.")).ConfigureAwait(true);
+                switch (outcome)
+                {
+                    case TimelapseWindow.SearchOutcome.Cancelled:
+                        return false;
+                    case TimelapseWindow.SearchOutcome.LocateYourself:
+                        if (isClosing)
+                        {
+                            return false;
+                        }
+                        found = LocateDdbFilesYourself(rootFolderPath);
+                        if (found == null)
+                        {
+                            // The user cancelled picking them
+                            return false;
+                        }
+                        break;
+                }
+                found.RemoveAll(item => string.Equals(Path.GetDirectoryName(item), rootFolderPath, StringComparison.OrdinalIgnoreCase));
+                sourceDdbFilePaths = found;
+                return true;
+            }
+            finally
+            {
+                isSearchingForDdbFiles = false;
+            }
+        }
+
+        // Let the user pick the .ddb files to check in. Only files in sub-folders under the root folder can be checked in, so others
+        // are left out (and the user is told). Returns null if the user cancelled.
+        private List<string> LocateDdbFilesYourself(string rootFolderPath)
+        {
+            Microsoft.Win32.OpenFileDialog dialog = new()
+            {
+                Title = "Locate the database (.ddb) files to check in",
+                Filter = $"Timelapse database files (*{File.FileDatabaseFileExtension})|*{File.FileDatabaseFileExtension}",
+                Multiselect = true,
+                InitialDirectory = rootFolderPath,
+                CheckFileExists = true,
+            };
+            if (dialog.ShowDialog(this) != true)
+            {
+                return null;
+            }
+            string rootWithSeparator = Path.GetFullPath(rootFolderPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            List<string> accepted = [];
+            List<string> leftOut = [];
+            foreach (string fileName in dialog.FileNames)
+            {
+                string fullPath = Path.GetFullPath(fileName);
+                bool isInASubFolder = fullPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase)
+                                      && false == string.Equals(Path.GetDirectoryName(fullPath) + Path.DirectorySeparatorChar, rootWithSeparator, StringComparison.OrdinalIgnoreCase);
+                if (isInASubFolder && false == accepted.Contains(fullPath, StringComparer.OrdinalIgnoreCase))
+                {
+                    accepted.Add(fullPath);
+                }
+                else if (false == isInASubFolder)
+                {
+                    leftOut.Add(fullPath);
+                }
+            }
+            if (leftOut.Count > 0)
+            {
+                Dialogs.CheckInDatabasesNotUnderRootFolderDialog(this, rootFolderPath, leftOut);
+            }
+            return accepted;
         }
 
         #endregion
@@ -553,6 +685,11 @@ namespace Timelapse.Dialog
                     b1.Click += InvokeErrorExplanation_Click;
                     return new("The file does not exist.", b1);
 
+                // File locked or couldn't be read (not a sign of damage)
+                case DatabaseFileErrorsEnum.InUse:
+                    return new("The file was in use by another program, so it was not checked in. Try again later.", null);
+                case DatabaseFileErrorsEnum.Unreachable:
+                    return new("The file could not be read (e.g., a network or drive problem), so it was not checked in. Try again later.", null);
 
                 // Recognizer categories differ
                 case DatabaseFileErrorsEnum.DetectionCategoriesIncompatible:

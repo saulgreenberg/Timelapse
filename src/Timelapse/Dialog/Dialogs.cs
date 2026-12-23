@@ -2,6 +2,7 @@ using Microsoft.WindowsAPICodePack.Dialogs;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -1126,6 +1127,7 @@ namespace Timelapse.Dialog
                               + $"[li 2] loading your image set for the first time, or"
                               + $"[li 2] writing your data into the file, or"
                               + $"[ni] System, security or network  restrictions prohibited file reading and writing, or"
+                              + "[ni] The file itself was somehow damaged (e.g., during copying or moving), or"
                               + "[ni] Some other unknown reason.";
 
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
@@ -1154,6 +1156,34 @@ namespace Timelapse.Dialog
                          + "[ni] backup or file-syncing software (e.g., OneDrive, Dropbox) is copying it, or"
                          + "[ni] antivirus software is scanning it.",
                 Solution = "Close any other program that may be using the file, or wait a moment, and then open the image set again.",
+                Result = "Timelapse did not change your files. This does not mean that the file is damaged.",
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
+
+        /// <summary>
+        /// The template (.tdb) or database (.ddb) file exists, but couldn't be opened or read (e.g., a network or drive problem).
+        /// Like the dialog above, this doesn't suggest the file is corrupt.
+        /// </summary>
+        public static void DatabaseFileUnreachableDialog(Window owner, string filePath, bool isTemplate)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            AppLog.Warning($"DatabaseFileUnreachableDialog: '{filePath}' could not be opened or read while being checked.");
+            string what = isTemplate ? "template" : "database";
+            string extension = isTemplate ? File.TemplateDatabaseFileExtension : File.FileDatabaseFileExtension;
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = $"Timelapse could not read your {what} file",
+                Icon = DialogIconType.Warning,
+                Problem = $"Timelapse could not open or read your {what} [i]{extension}[/i] file:[br 2]"
+                          + $"[li] #DarkSlateGray[[e]{filePath}[/e]]",
+                Reason = "The file is there, but reading it failed. For example:[br 2]"
+                         + "[ni] it is on a network drive, and the connection dropped or is very slow, or"
+                         + "[ni] it is on a removable drive that was disconnected, or"
+                         + "[ni] system or security software blocked Timelapse from reading it.",
+                Solution = "Check that the drive or network is available, and then open the image set again.",
                 Result = "Timelapse did not change your files. This does not mean that the file is damaged.",
             };
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
@@ -1502,6 +1532,92 @@ namespace Timelapse.Dialog
                        $"[li] [b]renamed[/b]: you have to find it yourself and restore its original name.[br 12]" +
                        $"Of course, you can just leave things as they are, or delete this image's data field if it has little value to you.",
                 Icon = DialogIconType.Question
+            };
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
+
+        /// <summary>
+        /// Offered when a search of every folder in the image set is taking a while (see TimelapseWindow.RunSearchOfferingToLocateAsync):
+        /// keep searching, or locate what's wanted yourself. Returned unshown, as the search may finish (and close it) while it shows.
+        /// Its OK button (returns true) is relabelled locateButtonText; its Cancel button (returns false, as do Escape and closing the
+        /// window) is relabelled "Keep searching", so dismissing it just lets the search carry on.
+        /// </summary>
+        public static FormattedDialog SearchTakingAWhileDialog(Window owner, string title, string what, string locateButtonText, string locateResult)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            var dialog = new FormattedDialog(MessageBoxButtonType.OKCancel)
+            {
+                Owner = owner,
+                DialogTitle = title,
+                What = what + "[br 18]For large image sets on network drives, this can take several minutes.",
+                Solution = "[li] [e]Keep searching[/e]: Timelapse carries on, and shows what it finds when it's done. You can still cancel it later."
+                           + $"[li] [e]{locateButtonText}[/e]: {locateResult} This is much faster if you know where to look.",
+                Icon = DialogIconType.Information
+            };
+            RelabelDialogButton(dialog, "OkButton", locateButtonText);
+            RelabelDialogButton(dialog, "CancelButton", "Keep searching");
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            return dialog;
+        }
+
+        // Give one of a FormattedDialog's buttons new text, letting it grow to fit (its buttons are a fixed 80 wide, which clips longer text)
+        private static void RelabelDialogButton(FormattedDialog dialog, string buttonName, string text)
+        {
+            if (dialog.FindName(buttonName) is Button button)
+            {
+                button.Content = text;
+                button.MinWidth = button.Width;
+                button.Width = double.NaN;
+                button.Padding = new Thickness(12, 0, 12, 0);
+            }
+        }
+
+        /// <summary>
+        /// Before the integrity check of an image set's data file, when there's reason to think something may be wrong (see
+        /// DatabaseIntegrityRecord.CheckNeed.PossibleIssue): say so, and let the user do the check or skip it. Returns true to do it.
+        /// Escape and closing the window skip the check, as does "Skip the check"; the image set carries on opening either way.
+        /// </summary>
+        public static bool IntegrityCheckConfirmDialog(Window owner)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            Cursor cursor = Mouse.OverrideCursor;
+            Mouse.OverrideCursor = null;
+            var dialog = new FormattedDialog(MessageBoxButtonType.OKCancel)
+            {
+                Owner = owner,
+                DialogTitle = "A potential issue with your database",
+                What = "Timelapse detected a potential issue with your database, and would like to perform an integrity check on it."
+                       + " This is just a precaution, but we do recommend that you allow it."
+                       + " Depending on the size and location of your database, this could take a few seconds to several minutes.",
+                Solution = "[li] [e]Do the check[/e]: recommended. You can still skip it while it runs."
+                           + "[li] [e]Skip the check[/e]: the image set opens without it, and Timelapse will ask again the next time you open it.",
+                Icon = DialogIconType.Warning
+            };
+            RelabelDialogButton(dialog, "OkButton", "Do the check");
+            RelabelDialogButton(dialog, "CancelButton", "Skip the check");
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            bool doTheCheck = dialog.BuildAndShowDialog() == true;
+            Mouse.OverrideCursor = cursor;
+            return doTheCheck;
+        }
+
+        /// <summary>
+        /// Some database files picked for checking in aren't in a sub-folder of the image set's root folder, so can't be checked in
+        /// </summary>
+        public static void CheckInDatabasesNotUnderRootFolderDialog(Window owner, string rootFolderPath, List<string> leftOutPaths)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK)
+            {
+                Owner = owner,
+                DialogTitle = leftOutPaths.Count == 1 ? "A database file can't be checked in" : $"{leftOutPaths.Count} database files can't be checked in",
+                Problem = "These database files aren't in a folder inside your image set's root folder:"
+                          + string.Concat(leftOutPaths.Take(10).Select(path => $"[li] #DarkSlateGray[[e]{path}[/e]]"))
+                          + (leftOutPaths.Count > 10 ? $"[li] ...and {leftOutPaths.Count - 10} more" : string.Empty),
+                Reason = $"Only database files in a folder inside the root folder can be checked in, as their folders become part of the image set:[br 2][li] #DarkSlateGray[[e]{rootFolderPath}[/e]]",
+                Solution = "Move them (with their images) into a folder inside the root folder, then check them in.",
+                Icon = DialogIconType.Warning
             };
             FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
             dialog.BuildAndShowDialog();
@@ -2894,6 +3010,14 @@ namespace Timelapse.Dialog
                 case DatabaseFileErrorsEnum.NotATimelapseFile:
                     Mouse.OverrideCursor = null;
                     FileNotATimelapseFile(owner, filePath);
+                    return false;
+                case DatabaseFileErrorsEnum.InUse:
+                    Mouse.OverrideCursor = null;
+                    DatabaseFileInUseDialog(owner, filePath, Path.GetExtension(filePath) == File.TemplateDatabaseFileExtension);
+                    return false;
+                case DatabaseFileErrorsEnum.Unreachable:
+                    Mouse.OverrideCursor = null;
+                    DatabaseFileUnreachableDialog(owner, filePath, Path.GetExtension(filePath) == File.TemplateDatabaseFileExtension);
                     return false;
                 case DatabaseFileErrorsEnum.DoesNotExist:
                 case DatabaseFileErrorsEnum.TemplateElementsDiffer:

@@ -35,8 +35,7 @@
                                           [li] If the master includes data to a file that is not present in the child database, that file will no longer appear in the master.
                                           [li] If the child includes data to a file that is not present in the master database, that file and its data will appear in the master.
                                           [li] If your master/child database includes duplicates, they are just treated as data associated with the file. The same rules above apply.
-                                          [li] Folder metadata in the master database for child database's folders will always be replaced by the child database's folder metadata. 
-                                          This means that if the child database does not have metadata for that folder and the master does, then the master's metadata will be deleted.
+                                          [li] Folder metadata in the master database for child database's folders will always be replaced by the child database's folder metadata. This means that if the child database does not have metadata for that folder and the master does, then the master's metadata will be deleted.
                                           "/>
         <Rectangle Fill="#FF868686" Height="1" Grid.Row="1" />
         <StackPanel Orientation="Horizontal" Grid.Row="2" Margin="5,0,0,0">

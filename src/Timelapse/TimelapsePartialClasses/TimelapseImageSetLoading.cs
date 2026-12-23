@@ -79,11 +79,24 @@ namespace Timelapse
         // True if the most recent open was cancelled by the user (so callers can say so rather than report a failure)
         private bool openWasCancelled;
 
+        // True if this open's integrity check, if it runs, can be skipped with the busy indicator's button (relabelled "Skip this test"
+        // while the check runs): opens the user started (allowCancel), and the reopen after undoing or redoing a check-in, which can't
+        // be cancelled. Unlike Cancel, this doesn't depend on the files being unchanged, as skipping carries on with the open.
+        // See OfferToSkipIntegrityCheck.
+        private bool openAllowsSkippingIntegrityCheck;
+
+        // True if, before an integrity check needed because something may be wrong (a possible issue),
+        // the user is told and asked whether to do it (Dialogs.IntegrityCheckConfirmDialog): only in opens the user started (allowCancel),
+        // not, e.g., the reopen after undoing or redoing a check-in, where the file was swapped on purpose.
+        private bool openAsksBeforeIntegrityCheck;
+
         // Start of an open: if it allows cancelling, record the template file as it is now (the data file is recorded once it's
         // chosen) and enable the busy indicator's Cancel button with a fresh cancellation source, so an earlier request can't count
-        private void OpenCancelBegin(bool allowCancel, string tdbDatabasePath)
+        private void OpenCancelBegin(bool allowCancel, string tdbDatabasePath, bool allowSkipIntegrityCheck = false)
         {
             openWasCancelled = false;
+            openAllowsSkippingIntegrityCheck = allowCancel || allowSkipIntegrityCheck;
+            openAsksBeforeIntegrityCheck = allowCancel;
             openUnchangedCheck = null;
             openCancelSource = null;
             if (false == allowCancel)
@@ -144,6 +157,106 @@ namespace Timelapse
             openCancelSource = null;
         }
 
+        // While the .ddb's integrity check runs (it can take over a minute on a network drive), the busy indicator's button skips the
+        // check rather than cancelling the open: it's relabelled "Skip this test" and cancels skipSource instead of the open's source.
+        // Stopping the check is safe (it only reads); the open then carries on as if it passed, without recording it as passed.
+        private void OfferToSkipIntegrityCheck(CancellationTokenSource skipSource)
+        {
+            if (skipSource == null)
+            {
+                return;
+            }
+            GlobalReferences.CancelTokenSource = skipSource;
+            BusyCancelIndicator.CancelButtonText = "Skip this test";
+            BusyCancelIndicator.CancelButtonIsEnabled = true;
+        }
+
+        // Once the integrity check has ended, however it ended: give the button back to Cancel if the open can still be cancelled,
+        // otherwise disable it, as it would be without the offer
+        private void EndOfferToSkipIntegrityCheck(CancellationTokenSource skipSource)
+        {
+            if (skipSource == null)
+            {
+                return;
+            }
+            if (openCancelSource != null)
+            {
+                GlobalReferences.CancelTokenSource = openCancelSource;
+                BusyCancelIndicator.CancelButtonText = "Cancel";
+                BusyCancelIndicator.CancelButtonIsEnabled = true;
+            }
+            else
+            {
+                if (ReferenceEquals(GlobalReferences.CancelTokenSource, skipSource))
+                {
+                    GlobalReferences.CancelTokenSource = new();
+                }
+                BusyCancelIndicator.CancelButtonIsEnabled = false;
+                BusyCancelIndicator.CancelButtonText = "Opening...";
+            }
+        }
+
+        // While the .ddb's integrity check runs, the busy indicator shows its estimated progress and time left (see ReadProgressEstimate),
+        // updated a few times a second, or an indeterminate bar if it can't be estimated. Only while the busy indicator shows for an open.
+        // The check runs in the background whenever it can be skipped or cancelled, so the timer can tick; otherwise it just doesn't.
+        private DispatcherTimer integrityCheckProgressTimer;
+        private bool integrityCheckProgressIsShowing;      // the busy indicator's bar was changed for the check (so is to be put back)
+        private bool integrityCheckProgressSavedUseStaticProgressBar;
+        private bool integrityCheckProgressSavedIsIndeterminate;
+
+        private void StartIntegrityCheckProgress(string ddbPath, string message)
+        {
+            StopIntegrityCheckProgress();
+            if (false == isOpeningImageSet)
+            {
+                return;
+            }
+            long size;
+            try
+            {
+                size = new FileInfo(ddbPath).Length;
+            }
+            catch
+            {
+                size = 0;
+            }
+            ReadProgressEstimate estimate = new(size);
+            integrityCheckProgressSavedUseStaticProgressBar = BusyCancelIndicator.UseStaticProgressBar;
+            integrityCheckProgressSavedIsIndeterminate = BusyCancelIndicator.IsIndeterminate;
+            integrityCheckProgressIsShowing = true;
+            BusyCancelIndicator.UseStaticProgressBar = false;
+            BusyCancelIndicator.IsIndeterminate = false == estimate.CanEstimate;
+            BusyCancelIndicator.Percent = 0;
+            if (false == estimate.CanEstimate)
+            {
+                return;
+            }
+            integrityCheckProgressTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+            integrityCheckProgressTimer.Tick += (_, _) =>
+            {
+                (double fraction, TimeSpan? timeLeft) = estimate.Sample();
+                BusyCancelIndicator.Percent = fraction * 100;
+                // Formatted explicitly: Timelapse runs with the invariant culture, whose percent format adds a space ("51 %")
+                BusyCancelIndicator.Message = $"{message}{Environment.NewLine}{(int)Math.Round(fraction * 100)}%"
+                                              + (timeLeft == null ? string.Empty : $" ({ReadProgressEstimate.Describe(timeLeft.Value)})");
+            };
+            integrityCheckProgressTimer.Start();
+        }
+
+        // Stop showing the check's progress, and put the busy indicator's bar back as it was (also when only an indeterminate bar was shown)
+        private void StopIntegrityCheckProgress()
+        {
+            integrityCheckProgressTimer?.Stop();
+            integrityCheckProgressTimer = null;
+            if (false == integrityCheckProgressIsShowing)
+            {
+                return;
+            }
+            integrityCheckProgressIsShowing = false;
+            BusyCancelIndicator.UseStaticProgressBar = integrityCheckProgressSavedUseStaticProgressBar;
+            BusyCancelIndicator.IsIndeterminate = integrityCheckProgressSavedIsIndeterminate;
+        }
+
         // Leave an open the user cancelled at a checkpoint: close the data file if it was opened, and say so.
         // The .tdb and .ddb are unchanged (the checkpoint confirmed it), and nothing for the image set has been shown yet.
         private Tuple<bool, string> OpenCancelledExit(FileDatabase fileDatabaseToClose)
@@ -164,16 +277,20 @@ namespace Timelapse
         // Returns the second tuple of the ddb file if it has to be deleted on failure
         // allowCancel: true only for opens the user started (File menu, recent image sets, command line), never for internal reopens
         // such as after undoing a merge check-in, which must complete. See openUnchangedCheck.
+        // allowSkipIntegrityCheck: lets the user skip the .ddb's integrity check, if it runs, even when the open can't be cancelled
+        // (e.g., the reopen after undoing or redoing a check-in), as skipping carries on with the open. Opens that allow cancelling
+        // always allow skipping. Only offered while the busy indicator shows (see OfferToSkipIntegrityCheck).
         private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, bool allowCancel = false)
         {
             return await TryOpenTemplateAndBeginLoadFoldersAsync(tdbDatabasePath, string.Empty, true, allowCancel);
         }
 
-        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, string fileDatabaseFilePath, bool checkForShortcuts = true, bool allowCancel = false)
+        private async Task<Tuple<bool, string>> TryOpenTemplateAndBeginLoadFoldersAsync(string tdbDatabasePath, string fileDatabaseFilePath, bool checkForShortcuts = true, bool allowCancel = false,
+            bool allowSkipIntegrityCheck = false)
         {
             // Cancelling an open (see the region "Cancelling an open" above): only for opens the user started. Whichever way the open ends,
             // Cancel is turned off afterwards (finally), so no later operation can act on it.
-            OpenCancelBegin(allowCancel, tdbDatabasePath);
+            OpenCancelBegin(allowCancel, tdbDatabasePath, allowSkipIntegrityCheck);
             try
             {
                 return await TryOpenTemplateAndBeginLoadFoldersCoreAsync(tdbDatabasePath, fileDatabaseFilePath, checkForShortcuts).ConfigureAwait(true);
@@ -340,6 +457,9 @@ namespace Timelapse
             }
             CancellationToken quickCheckCancel = openCancelSource?.Token ?? CancellationToken.None;
 
+            // If the integrity check runs, the user can skip it, but only in opens the user started, with the busy indicator showing
+            using CancellationTokenSource skipIntegrityCheckSource = openAllowsSkippingIntegrityCheck && isOpeningImageSet ? new() : null;
+
             // Cancelling: checkpoint K2 is inside, after the .ddb's integrity check and before its backwards-compatibility upgrades
             (FileDatabase upgradedFileDB, QuickCheckResultEnum ddbQuickCheckResult) = await FileDatabase.UpgradeDatabasesAndCompareTemplates(fileDatabaseFilePath, templateDatabase, templateSyncResults,
                     async () =>
@@ -349,7 +469,26 @@ namespace Timelapse
                     },
                     quickCheckCancel,
                     // Said only when the check actually runs: it's skipped when the file is as Timelapse left it (see DatabaseIntegrityRecord)
-                    beforeFullCheck: () => ShowStepAsync("Checking database health...", true))
+                    beforeFullCheck: async () =>
+                    {
+                        OfferToSkipIntegrityCheck(skipIntegrityCheckSource);
+                        string checkMessage = skipIntegrityCheckSource != null
+                            ? "Checking database health (an optional precaution)..."
+                            : "Checking database health...";
+                        await ShowStepAsync(checkMessage, true);
+                        // Its progress and the time left, as it reads the file (see StartIntegrityCheckProgress)
+                        StartIntegrityCheckProgress(fileDatabaseFilePath, checkMessage);
+                    },
+                    skipFullCheck: skipIntegrityCheckSource?.Token ?? CancellationToken.None,
+                    afterFullCheck: () =>
+                    {
+                        StopIntegrityCheckProgress();
+                        EndOfferToSkipIntegrityCheck(skipIntegrityCheckSource);
+                    },
+                    // When something may be wrong, say so first and let the user skip the check (see openAsksBeforeIntegrityCheck)
+                    askBeforeFullCheck: openAsksBeforeIntegrityCheck
+                        ? _ => Task.FromResult(Dialogs.IntegrityCheckConfirmDialog(this))
+                        : null)
                 .ConfigureAwait(true);
             using (FileDatabase fileDB = upgradedFileDB)
             {

@@ -24,6 +24,10 @@ namespace Timelapse
             // if we are actually viewing any files, reset the items below
             if (IsFileDatabaseAvailable())
             {
+                // The .ddb's path, for its integrity record below: by then CloseTimelapseAndSaveState has released the database
+                // (DataHandler.DisposeAsNeeded clears DataHandler.FileDatabase), so it can't be asked then
+                string ddbPath = DataHandler.FileDatabase.FilePath;
+
                 // Save any typing not yet saved, and wait for it to be written, as the database is disposed below
                 DataHandler.CommitPendingTypedEditAndWait();
 
@@ -43,7 +47,7 @@ namespace Timelapse
                 // Not when only reopening for undo/redo (the file is about to be replaced by a copy).
                 if (!isReopeningForUndo)
                 {
-                    WriteDatabaseIntegrityRecordOnClose();
+                    WriteDatabaseIntegrityRecordOnClose(ddbPath);
                 }
 
                 // Stop the virtual thumbnail grid's background worker and clear its pool before
@@ -102,12 +106,20 @@ namespace Timelapse
         // open can skip its integrity check if the file is unchanged (see DatabaseIntegrityRecord). Also in view-only mode, as it's about
         // the file's integrity, not the user's data. Not while an image set is still opening or its files are still being loaded, as
         // more saves would follow. Never throws or shows anything; if no record is written, the next open does the full check.
-        private void WriteDatabaseIntegrityRecordOnClose()
+        // ddbPath: the .ddb's path, noted by the caller before the close released the database (closing an image set clears
+        // DataHandler.FileDatabase in CloseTimelapseAndSaveState). The record is written on a connection of its own, so the database
+        // object isn't needed. Null or empty: nothing is written.
+        private void WriteDatabaseIntegrityRecordOnClose(string ddbPath)
         {
-            if (IsFileDatabaseAvailable() && !isOpeningImageSet && !isFolderLoadInProgress)
+            if (string.IsNullOrEmpty(ddbPath))
             {
-                global::Timelapse.Database.DatabaseIntegrityRecord.WriteOnCleanClose(DataHandler.FileDatabase.FilePath);
+                return;
             }
+            if (isOpeningImageSet || isFolderLoadInProgress)
+            {
+                return;
+            }
+            global::Timelapse.Database.DatabaseIntegrityRecord.WriteOnCleanClose(ddbPath);
         }
         #endregion
 

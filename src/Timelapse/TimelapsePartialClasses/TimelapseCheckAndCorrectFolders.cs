@@ -3,15 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using Timelapse.Constant;
+using Timelapse.Controls;
 using Timelapse.Database;
 using Timelapse.DataStructures;
 using Timelapse.DataTables;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
 using Timelapse.Util;
+using TimelapseWpf.Toolkit;
 
 // ReSharper disable once CheckNamespace
 namespace Timelapse
@@ -58,17 +61,39 @@ namespace Timelapse
         /// <param name="fileDatabase"></param>
         /// <param name="missingRelativePaths"></param>
         /// <returns>whether any folder are actually missing </returns>
-        // Also used by the Folder editor (Find this missing folder...) for one missing folder
-        internal static bool? CorrectForMissingFolders(Window owner, FileDatabase fileDatabase, List<string> missingRelativePaths)
+        // Also used by the Folder editor (Find this missing folder...) for one missing folder.
+        // busyIndicator: shows the search's progress, with Cancel (see RunSearchOfferingToLocateAsync); null if there's none.
+        // Returns null if the user cancelled the search.
+        internal static async Task<bool?> CorrectForMissingFoldersAsync(Window owner, FileDatabase fileDatabase, List<string> missingRelativePaths, BusyCancelIndicator busyIndicator)
         {
-            // Abort if the arguments for null 
+            // Abort if the arguments for null
             if (null == fileDatabase) return null;
             if (null == missingRelativePaths) return null;
 
             // We know that at least one or more folders are missing.
             // For each missing folder path, try to find all folders with the same name under the root folder.
-            Dictionary<string, List<string>> matchingFolderNames = FilesFolders.TryGetMissingFolders(fileDatabase.RootPathToImages, missingRelativePaths, fileDatabase);
-            
+            // (The image set's file count is roughly how many entries the search lists, for its progress.)
+            // If the search takes a while, the user is offered to locate the missing folders themselves instead: the dialog below then
+            // opens with no suggestions, and each folder is located by hand.
+            long expectedEntries = await Task.Run(() => (long)fileDatabase.CountAllFilesMatchingSelectionCondition(Enums.FileSelectionEnum.All)).ConfigureAwait(true);
+            (SearchOutcome outcome, Dictionary<string, List<string>> matchingFolderNames) = await RunSearchOfferingToLocateAsync(busyIndicator,
+                "Looking for the missing folders. This can take several minutes for large image sets on network drives...",
+                expectedEntries,
+                (token, progress) => FilesFolders.TryGetMissingFolders(fileDatabase.RootPathToImages, missingRelativePaths, fileDatabase, token, progress),
+                () => Dialogs.SearchTakingAWhileDialog(owner, "Looking for the missing folders",
+                    "Timelapse is searching every folder in your image set for the missing folders.",
+                    "Locate them yourself...",
+                    "Stop searching, and locate each missing folder yourself in the next window.")).ConfigureAwait(true);
+            switch (outcome)
+            {
+                case SearchOutcome.Cancelled:
+                    return null;
+                case SearchOutcome.LocateYourself:
+                    // No suggestions: each missing folder is located by hand in the dialog below
+                    matchingFolderNames = missingRelativePaths.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(path => path, _ => new List<string>());
+                    break;
+            }
+
             // We want to show the normal cursor when we display dialog boxes, so save the current cursor so we can store it.
             Cursor cursor = Mouse.OverrideCursor;
 
@@ -166,11 +191,188 @@ namespace Timelapse
         /// - true if folders were corrected, 
         /// - false if no folders are missing, 
         ///  - null if the operation was aborted for some reason, or the folders were missing but not updated..
-        private static bool? GetAndCorrectForMissingFolders(Window owner, FileDatabase fileDatabase)
+        private static async Task<bool?> GetAndCorrectForMissingFoldersAsync(Window owner, FileDatabase fileDatabase, BusyCancelIndicator busyIndicator)
         {
             if (fileDatabase == null) return null;
-            List<string> missingRelativePaths = GetMissingFolders(fileDatabase);
-            return (missingRelativePaths.Count == 0) ? false : CorrectForMissingFolders(owner, fileDatabase, missingRelativePaths);
+            List<string> missingRelativePaths;
+            try
+            {
+                missingRelativePaths = await RunFolderSearchAsync(busyIndicator, "Checking for missing folders...",
+                    token => GetMissingFolders(fileDatabase, null, token)).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            return (missingRelativePaths.Count == 0) ? false : await CorrectForMissingFoldersAsync(owner, fileDatabase, missingRelativePaths, busyIndicator).ConfigureAwait(true);
+        }
+
+        // True while a folder search runs (see RunFolderSearchAsync), so a second one can't start meanwhile (e.g., from the keyboard,
+        // which the busy indicator doesn't block)
+        private static bool isFolderSearchRunning;
+
+        // How RunSearchOfferingToLocateAsync ended
+        internal enum SearchOutcome
+        {
+            Completed,          // the search finished: use its result
+            LocateYourself,     // the user chose to locate what's wanted themselves (the search was stopped)
+            Cancelled           // the user cancelled with the busy indicator's Cancel button (or another search was running)
+        }
+
+        // How long a search may run before the user is offered to locate what's wanted themselves. Long enough that searches on local
+        // drives and small image sets (a fraction of a second) never show the offer.
+        private static readonly TimeSpan OfferToLocateAfter = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        /// Run a search of every folder in the image set in the background (it can't be told in advance whether it will be fast: that
+        /// depends on the drive), with the busy indicator showing message, progress (if expectedEntries, roughly how many files and
+        /// folders will be listed, is known) and a Cancel button. If it hasn't finished after OfferToLocateAfter, makeOfferDialog's dialog
+        /// is shown (see Dialogs.SearchTakingAWhileDialog), offering to keep searching or to locate what's wanted yourself; it closes by
+        /// itself if the search finishes meanwhile. Choosing to locate yourself stops the search.
+        /// </summary>
+        internal static async Task<(SearchOutcome Outcome, T Result)> RunSearchOfferingToLocateAsync<T>(BusyCancelIndicator busyIndicator, string message, long expectedEntries,
+            Func<CancellationToken, IProgress<long>, T> search, Func<FormattedDialog> makeOfferDialog)
+        {
+            if (isFolderSearchRunning)
+            {
+                return (SearchOutcome.Cancelled, default);
+            }
+            isFolderSearchRunning = true;
+            Cursor savedCursor = Mouse.OverrideCursor;
+            Mouse.OverrideCursor = null;
+            try
+            {
+                // A fresh cancellation source (the busy indicator's Cancel button cancels the global one), as an earlier operation could
+                // have left it cancelled. Reset gives one; without a busy indicator, make one.
+                if (busyIndicator == null)
+                {
+                    GlobalReferences.CancelTokenSource = new();
+                }
+                else
+                {
+                    busyIndicator.Reset(true);
+                    busyIndicator.IsIndeterminate = expectedEntries <= 0;
+                    busyIndicator.Percent = 0;
+                    busyIndicator.Message = message;
+                    busyIndicator.CancelButtonText = "Cancel";
+                    busyIndicator.CancelButtonIsEnabled = true;
+                }
+                CancellationTokenSource cancelSource = GlobalReferences.CancelTokenSource;
+                CancellationToken token = cancelSource.Token;
+                Progress<long> progress = new(listed =>
+                {
+                    if (busyIndicator != null && expectedEntries > 0)
+                    {
+                        busyIndicator.Percent = Math.Min(99, listed * 100.0 / expectedEntries);
+                        busyIndicator.Message = $"{message}{Environment.NewLine}Searched {listed:N0} of about {expectedEntries:N0} files and folders...";
+                    }
+                });
+                Task<T> searchTask = Task.Run(() => search(token, progress));
+
+                try
+                {
+                    if (await Task.WhenAny(searchTask, Task.Delay(OfferToLocateAfter)).ConfigureAwait(true) != searchTask)
+                    {
+                        // Taking a while: offer to locate it yourself. The offer closes by itself if the search finishes meanwhile
+                        // (closing it means keep searching), whether that happens before or after it has appeared.
+                        FormattedDialog offer = makeOfferDialog();
+                        offer.Loaded += (_, _) =>
+                        {
+                            if (searchTask.IsCompleted)
+                            {
+                                offer.Close();
+                            }
+                        };
+                        _ = searchTask.ContinueWith(_ => offer.Dispatcher.BeginInvoke(() =>
+                        {
+                            if (offer.IsLoaded)
+                            {
+                                offer.Close();
+                            }
+                        }), TaskScheduler.Default);
+                        if (true == offer.BuildAndShowDialog() && false == searchTask.IsCompleted)
+                        {
+                            // Stop the search (it stops quietly, see FilesFolders.WalkFolderTree) and wait for it to end
+                            cancelSource.Cancel();
+                            await searchTask.ConfigureAwait(true);
+                            return (SearchOutcome.LocateYourself, default);
+                        }
+                    }
+                    T result = await searchTask.ConfigureAwait(true);
+                    // A cancelled search stops quietly, with an incomplete result (see FilesFolders.WalkFolderTree)
+                    return token.IsCancellationRequested
+                        ? (SearchOutcome.Cancelled, default)
+                        : (SearchOutcome.Completed, result);
+                }
+                catch (OperationCanceledException)
+                {
+                    return (SearchOutcome.Cancelled, default);
+                }
+                finally
+                {
+                    // Either way, leave a fresh cancellation source, as this one may have been cancelled to stop the search
+                    if (busyIndicator != null)
+                    {
+                        busyIndicator.Reset(false);
+                    }
+                    else
+                    {
+                        GlobalReferences.CancelTokenSource = new();
+                    }
+                }
+            }
+            finally
+            {
+                Mouse.OverrideCursor = savedCursor;
+                isFolderSearchRunning = false;
+            }
+        }
+
+        /// <summary>
+        /// Run a search of the folders under the root folder (which can take a while for large image sets, especially on network drives)
+        /// in the background, so the window stays responsive. If busyIndicator is given, it shows message and a Cancel button that stops
+        /// the search; otherwise the wait cursor shows. Throws OperationCanceledException if the user cancelled, or if another search
+        /// is already running.
+        /// </summary>
+        internal static async Task<T> RunFolderSearchAsync<T>(BusyCancelIndicator busyIndicator, string message, Func<CancellationToken, T> search)
+        {
+            if (isFolderSearchRunning)
+            {
+                throw new OperationCanceledException("A folder search is already running.");
+            }
+            isFolderSearchRunning = true;
+            Cursor savedCursor = Mouse.OverrideCursor;
+            try
+            {
+                if (busyIndicator == null)
+                {
+                    Mouse.OverrideCursor = Cursors.Wait;
+                    return await Task.Run(() => search(CancellationToken.None)).ConfigureAwait(true);
+                }
+                // Reset gives a fresh cancellation source (the busy indicator's Cancel button cancels the global one)
+                busyIndicator.Reset(true);
+                busyIndicator.IsIndeterminate = true;
+                busyIndicator.Message = message;
+                busyIndicator.CancelButtonText = "Cancel";
+                busyIndicator.CancelButtonIsEnabled = true;
+                CancellationToken token = GlobalReferences.CancelTokenSource.Token;
+                try
+                {
+                    T result = await Task.Run(() => search(token)).ConfigureAwait(true);
+                    // A search may return an incomplete result rather than throw when cancelled (e.g., GetMissingFolders)
+                    token.ThrowIfCancellationRequested();
+                    return result;
+                }
+                finally
+                {
+                    busyIndicator.Reset(false);
+                }
+            }
+            finally
+            {
+                Mouse.OverrideCursor = savedCursor;
+                isFolderSearchRunning = false;
+            }
         }
 
 
@@ -180,10 +382,17 @@ namespace Timelapse
         /// token (optional): checked before each folder, as checking many folders on a slow network drive can take a while. If it's
         /// cancelled, the check stops and the list is incomplete, so a caller passing a token must check it and ignore the list.
         /// </summary>
+        // Each folder is checked with one small request (does it exist?), with no listing, so this is fast for the usual tens to hundreds
+        // of folders. When a folder is missing, its parent folders are checked too (only then, so nothing extra is asked when nothing is
+        // missing): if one of them is missing, every folder under it is missing as well, so those aren't asked about one by one (e.g., a
+        // whole site folder with many camera folders was moved). Works whether images are only in the lowest folders or not.
         internal static List<string> GetMissingFolders(FileDatabase fileDatabase, string underFolder = null, CancellationToken token = default)
         {
             List<object> allRelativePaths = fileDatabase.GetDistinctValuesInColumn(DBTables.FileData, DatabaseColumn.RelativePath);
             List<string> missingRelativePaths = [];
+            // Parent folders found missing, or found to exist, while looking up from a missing folder (relative paths)
+            HashSet<string> missingParents = new(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> existingParents = new(StringComparer.OrdinalIgnoreCase);
             foreach (string relativePath in allRelativePaths.Cast<string>())
             {
                 if (token.IsCancellationRequested)
@@ -194,13 +403,49 @@ namespace Timelapse
                 {
                     continue;
                 }
-                string path = Path.Combine(fileDatabase.RootPathToImages, relativePath);
-                if (!Directory.Exists(path))
+                if (IsUnderAnyOf(relativePath, missingParents))
                 {
+                    // A folder above it is missing, so it is too
                     missingRelativePaths.Add(relativePath);
+                    continue;
+                }
+                if (Directory.Exists(Path.Combine(fileDatabase.RootPathToImages, relativePath)))
+                {
+                    continue;
+                }
+                missingRelativePaths.Add(relativePath);
+
+                // Look up from the missing folder until a folder that exists, noting the missing ones
+                string parent = Path.GetDirectoryName(relativePath);
+                while (false == string.IsNullOrEmpty(parent) && false == existingParents.Contains(parent) && false == missingParents.Contains(parent))
+                {
+                    if (Directory.Exists(Path.Combine(fileDatabase.RootPathToImages, parent)))
+                    {
+                        existingParents.Add(parent);
+                        break;
+                    }
+                    missingParents.Add(parent);
+                    parent = Path.GetDirectoryName(parent);
                 }
             }
             return missingRelativePaths;
+        }
+
+        // Whether relativePath is under (not the same as) any of the folders (relative paths)
+        private static bool IsUnderAnyOf(string relativePath, HashSet<string> folders)
+        {
+            if (folders.Count == 0)
+            {
+                return false;
+            }
+            for (string parent = Path.GetDirectoryName(relativePath); false == string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+            {
+                if (folders.Contains(parent))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
         #endregion
     }

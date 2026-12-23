@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -263,6 +264,18 @@ namespace Timelapse.Util
                 return DatabaseFileErrorsEnum.NotATimelapseFile;
             }
 
+            // Test: can its basic structure be read at all? The reads below go through SQLiteWrapper, whose read errors shut Timelapse
+            // down, so a damaged, locked or unreachable file is caught first, quietly, on a connection of its own
+            switch (DatabaseIntegrityRecord.ProbeReadable(filePath))
+            {
+                case DatabaseIntegrityRecord.Readability.Damaged:
+                    return DatabaseFileErrorsEnum.InvalidDatabase;
+                case DatabaseIntegrityRecord.Readability.InUse:
+                    return DatabaseFileErrorsEnum.InUse;
+                case DatabaseIntegrityRecord.Readability.Unreachable:
+                    return DatabaseFileErrorsEnum.Unreachable;
+            }
+
             // Database integrity tests
             // Create the database wrapper. Note that since we know the file exists, the wrapper won't try to create it (which it does if it doesn't exist).
             SQLiteWrapper db = new(filePath);
@@ -452,96 +465,162 @@ namespace Timelapse.Util
             GetAllImageAndVideoFilesInFolderAndSubfolders(rootFolderPath, fileInfoList, foldersWithImagesOrVideos, 0);
         }
 
+        #region Walking a folder tree (each folder listed once)
+        // Listing a folder's sub-folders, or its files matching a pattern, still makes Windows list every entry in the folder, and on a
+        // network drive that list comes over the network in batches. So asking a folder for its files and then for its sub-folders (or for
+        // each of several file types in turn) lists it several times, which is very slow for large image folders on a NAS or file server.
+        // WalkFolderTree lists each folder once, getting its files and sub-folders together, one folder at a time (never in parallel,
+        // as that can slow down spinning drives, thumb drives and shared servers, and Timelapse can't tell which it's on).
+        private static readonly EnumerationOptions ListOneFolder = new()
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = true,
+            AttributesToSkip = 0,                   // include hidden and system files and folders, as the older searches did
+            ReturnSpecialDirectories = false,
+            MatchType = MatchType.Simple,
+        };
+
+        // Visit folder and every folder under it, depth first, each folder before its sub-folders (in the order Windows lists them),
+        // calling visit with the folder's path and the names of the files directly in it. Sub-folders that are never searched
+        // (IsSkippedFolder) are skipped, as is folder itself if skipFolderIfSkippedName. A folder that can't be listed is skipped.
+        // Stops quietly once token is cancelled (checked before each folder, and every 500 entries while listing one), leaving the walk
+        // incomplete: callers check the token.
+        // (Not by throwing: an exception thrown on the search's background thread makes Visual Studio stop there while debugging.)
+        // listed (optional): told how many files and folders each folder held, e.g., to show progress.
+        private static void WalkFolderTree(string folder, bool skipFolderIfSkippedName, Action<string, List<string>> visit, CancellationToken token, Action<int> listed = null)
+        {
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+            if (skipFolderIfSkippedName && IsSkippedFolder(Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar))))
+            {
+                return;
+            }
+            List<string> fileNames = [];
+            List<string> subFolders = [];
+            // Progress and Cancel are also seen while a large folder is being listed (on a network drive one image folder can take many
+            // seconds), not only between folders
+            const int reportEvery = 500;
+            int notYetReported = 0;
+            try
+            {
+                foreach (FileSystemInfo entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", ListOneFolder))
+                {
+                    if (++notYetReported == reportEvery)
+                    {
+                        if (token.IsCancellationRequested)
+                        {
+                            return;
+                        }
+                        listed?.Invoke(notYetReported);
+                        notYetReported = 0;
+                    }
+                    if ((entry.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        if (false == IsSkippedFolder(entry.Name))
+                        {
+                            subFolders.Add(entry.FullName);
+                        }
+                    }
+                    else
+                    {
+                        fileNames.Add(entry.Name);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // E.g., missing, or a permissions issue
+                TracePrint.PrintMessage($"WalkFolderTree: couldn't list '{folder}': {exception.Message}");
+                return;
+            }
+            listed?.Invoke(notYetReported);
+            visit(folder, fileNames);
+            foreach (string subFolder in subFolders)
+            {
+                WalkFolderTree(subFolder, false, visit, token, listed);
+            }
+        }
+
+        // For a walk's progress: reports the running total of files and folders listed, or null if there's nothing to report to
+        private static Action<int> CountListed(IProgress<long> progress)
+        {
+            if (progress == null)
+            {
+                return null;
+            }
+            long total = 0;
+            return count =>
+            {
+                total += count;
+                progress.Report(total);
+            };
+        }
+        #endregion
+
         /// <summary>
         /// Populate folderPaths with all the folders and subfolders (from the root folder) that contains at least one video or image file
-        /// If prefixPath is provided, it is stripped from the beginning of the matching folder paths, otherwise the full path is returned
+        /// If prefixPath is provided, it is stripped from the beginning of the matching folder paths, otherwise the full path is returned.
+        /// Each folder is listed once (see WalkFolderTree). If token is cancelled, it stops, leaving folderPaths incomplete.
+        /// progress (optional): the running total of files and folders listed.
         /// </summary>
-        /// <param name="folderRoot"></param>
-        /// <param name="folderPaths"></param>
-        /// <param name="prefixPath"></param>
-        public static void GetAllFoldersContainingAnImageOrVideo(string folderRoot, List<string> folderPaths, string prefixPath)
+        public static void GetAllFoldersContainingAnImageOrVideo(string folderRoot, List<string> folderPaths, string prefixPath, CancellationToken token = default,
+            IProgress<long> progress = null)
         {
-            // Check the arguments for null 
+            // Check the arguments for null
             if (folderPaths == null || folderRoot == null)
             {
                 // this should not happen
                 TracePrint.StackTrace(1);
-                // throw new ArgumentNullException(nameof(folderPaths));
-                // Not sure what happens if we have a null folderPaths, but we may as well try it.
                 return;
             }
-
-            if (!Directory.Exists(folderRoot))
+            WalkFolderTree(folderRoot, false, (folder, fileNames) =>
             {
-                return;
-            }
-            // Add a folder only if it contains one of the desired extensions
-            if (CheckFolderForAtLeastOneImageOrVideoFiles(folderRoot))
-            {
+                // Add a folder only if it contains an image or video file
+                if (FilesRemoveAllButImagesAndVideos(fileNames).Count == 0)
+                {
+                    return;
+                }
                 if (string.IsNullOrEmpty(prefixPath) == false)
                 {
-                    int index = folderRoot.Length > prefixPath.Length + 1 ? prefixPath.Length + 1 : prefixPath.Length;
-                    folderPaths.Add(folderRoot[index..]);
+                    int index = folder.Length > prefixPath.Length + 1 ? prefixPath.Length + 1 : prefixPath.Length;
+                    folderPaths.Add(folder[index..]);
                 }
                 else
                 {
-                    folderPaths.Add(folderRoot);
+                    folderPaths.Add(folder);
                 }
-            }
-
-            DirectoryInfo[] subDirs;
-            // Recursively descend subfolders, collecting directory info on the way
-            // Note that while folders without images are also collected, these will eventually be skipped when it is later scanned for images to load
-            try
-            {
-                DirectoryInfo dirInfo = new(folderRoot);
-                subDirs = dirInfo.GetDirectories();
-            }
-            catch
-            {
-                // It may fail if there is a permissions issue
-                return;
-            }
-            foreach (DirectoryInfo subDir in subDirs)
-            {
-                if (IsSkippedFolder(subDir.Name))
-                {
-                    continue;
-                }
-                GetAllFoldersContainingAnImageOrVideo(subDir.FullName, folderPaths, prefixPath);
-            }
+            }, token, CountListed(progress));
         }
 
         /// <summary>
-        /// Populate foundFiles with files matching the pattern found by recursively descending the startFolder path.
+        /// Populate foundFiles with files matching the pattern (* and ? wildcards, not case-sensitive, e.g., "*.ddb" or a file name)
+        /// found by recursively descending the startFolder path, and return it (never null).
         /// Sub-folders that are never searched (see IsSkippedFolder) are always skipped; with ignoreSkippedFolders, so is
-        /// startFolder itself if it's one of them.
+        /// startFolder itself if it's one of them. Each folder is listed once (see WalkFolderTree).
+        /// If token is cancelled, it stops, returning what was found so far. progress (optional): the running total of files and folders listed.
         /// </summary>
-        public static List<string> GetAllFilesInFoldersAndSubfoldersMatchingPattern(string startFolder, string pattern, bool ignoreSkippedFolders, List<string> foundFiles)
+        public static List<string> GetAllFilesInFoldersAndSubfoldersMatchingPattern(string startFolder, string pattern, bool ignoreSkippedFolders, List<string> foundFiles,
+            CancellationToken token = default, IProgress<long> progress = null)
         {
-            if (startFolder == null)
+            foundFiles ??= [];
+            if (startFolder == null || string.IsNullOrEmpty(pattern))
             {
                 // This should not happen, but just in case
-                return null;
+                return foundFiles;
             }
-            foundFiles ??= [];
-            try
+            WalkFolderTree(startFolder, ignoreSkippedFolders, (folder, fileNames) =>
             {
-                string foldername = startFolder.Split(Path.DirectorySeparatorChar).Last();
-                if (false == (ignoreSkippedFolders && IsSkippedFolder(foldername)))
+                foreach (string fileName in fileNames)
                 {
-                    foundFiles.AddRange(Directory.GetFiles(startFolder, pattern, SearchOption.TopDirectoryOnly));
-                    foreach (string directory in Directory.GetDirectories(startFolder))
+                    // Matched exactly: unlike Windows' own pattern matching, "*.ddb" doesn't also match e.g. "x.ddb-journal"
+                    if (FileSystemName.MatchesSimpleExpression(pattern, fileName, ignoreCase: true))
                     {
-                        GetAllFilesInFoldersAndSubfoldersMatchingPattern(directory, pattern, true, foundFiles);
+                        foundFiles.Add(Path.Combine(folder, fileName));
                     }
                 }
-            }
-            catch (Exception exception)
-            {
-                TracePrint.PrintMessage($"GetAllFilesInFoldersAndSubfoldersMatchingPattern failed on '{startFolder}': {exception.Message}");
-                return null;
-            }
+            }, token, CountListed(progress));
             return foundFiles;
         }
 
@@ -649,28 +728,36 @@ namespace Timelapse.Util
         // - value is a (possibly empty) list of possible relative paths: first those with the same folder name (i.e., moved),
         //   then, if fileDatabase is given, those whose image and video files match the missing folder's (i.e., renamed - see AddFoldersMatchingByContents)
         // Folder names are compared regardless of capitalization, as Windows does.
-        public static Dictionary<string, List<string>> TryGetMissingFolders(string rootPath, List<string> missingFolderPaths, FileDatabase fileDatabase = null)
+        // If token is cancelled (e.g., by the busy indicator's Cancel button), it stops, returning an incomplete result: callers check the token.
+        // progress (optional): the running total of files and folders listed while walking the folders.
+        public static Dictionary<string, List<string>> TryGetMissingFolders(string rootPath, List<string> missingFolderPaths, FileDatabase fileDatabase = null, CancellationToken token = default,
+            IProgress<long> progress = null)
         {
             if (missingFolderPaths == null)
             {
                 return null;
             }
             List<string> allFolderPaths = [];
-            GetAllFoldersContainingAnImageOrVideo(rootPath, allFolderPaths, rootPath);
+            GetAllFoldersContainingAnImageOrVideo(rootPath, allFolderPaths, rootPath, token, progress);
             Dictionary<string, List<string>> matchingFolders = [];
+            if (token.IsCancellationRequested)
+            {
+                return matchingFolders;
+            }
             foreach (string missingFolderPath in missingFolderPaths)
             {
                 string missingFolderName = Path.GetFileName(missingFolderPath);
                 matchingFolders.Add(missingFolderPath,
                     [.. allFolderPaths.Where(folderPath => string.Equals(missingFolderName, Path.GetFileName(folderPath), StringComparison.OrdinalIgnoreCase))]);
             }
-            AddFoldersMatchingByContents(rootPath, allFolderPaths, matchingFolders, fileDatabase);
+            AddFoldersMatchingByContents(rootPath, allFolderPaths, matchingFolders, fileDatabase, token);
             return matchingFolders;
         }
 
         // As TryGetMissingFolders, but a folder with the same name is a possible match only if it has as many image and video files as
         // Timelapse has for the missing folder. Folders matching by contents are added as in TryGetMissingFolders.
-        public static Dictionary<string, List<string>> TryGetMissingFoldersStringent(string rootPath, List<string> missingFolderPaths, FileDatabase fileDatabase)
+        // If token is cancelled, it stops, returning an incomplete result: callers check the token.
+        public static Dictionary<string, List<string>> TryGetMissingFoldersStringent(string rootPath, List<string> missingFolderPaths, FileDatabase fileDatabase, CancellationToken token = default)
         {
             if (missingFolderPaths == null || fileDatabase == null)
             {
@@ -678,10 +765,14 @@ namespace Timelapse.Util
             }
 
             List<string> allFolderPaths = [];
-            GetAllFoldersContainingAnImageOrVideo(rootPath, allFolderPaths, rootPath);
+            GetAllFoldersContainingAnImageOrVideo(rootPath, allFolderPaths, rootPath, token);
             Dictionary<string, List<string>> matchingFolders = [];
             foreach (string missingFolderPath in missingFolderPaths)
             {
+                if (token.IsCancellationRequested)
+                {
+                    return matchingFolders;
+                }
                 // Count the number of entries in the database matching this relative path
                 int countInDatabase = fileDatabase.CountAllFilesMatchingRelativePath(missingFolderPath);
 
@@ -698,7 +789,7 @@ namespace Timelapse.Util
                 }
                 matchingFolders.Add(missingFolderPath, matches);
             }
-            AddFoldersMatchingByContents(rootPath, allFolderPaths, matchingFolders, fileDatabase);
+            AddFoldersMatchingByContents(rootPath, allFolderPaths, matchingFolders, fileDatabase, token);
             return matchingFolders;
         }
 
@@ -707,7 +798,8 @@ namespace Timelapse.Util
         // Only folders Timelapse has no files for are considered, as a renamed folder is one Timelapse doesn't know yet. That also
         // keeps it fast and avoids false matches, as most folders (with typical camera names like IMG0001.JPG) are already known.
         // Matches are added after any already in matchingFolders.
-        private static void AddFoldersMatchingByContents(string rootPath, List<string> allFolderPaths, Dictionary<string, List<string>> matchingFolders, FileDatabase fileDatabase)
+        private static void AddFoldersMatchingByContents(string rootPath, List<string> allFolderPaths, Dictionary<string, List<string>> matchingFolders, FileDatabase fileDatabase,
+            CancellationToken token = default)
         {
             if (fileDatabase == null || matchingFolders.Count == 0)
             {
@@ -734,6 +826,10 @@ namespace Timelapse.Util
                 }
                 foreach (string unknownFolder in unknownFolders)
                 {
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
                     if (matches.Contains(unknownFolder, StringComparer.OrdinalIgnoreCase))
                     {
                         continue;
@@ -1020,41 +1116,6 @@ namespace Timelapse.Util
                 return FileExtensionEnum.IsVideo;
             }
             return FileExtensionEnum.IsNotImageOrVideo;
-        }
-
-        // Return true if any of the files in the fileinfo list includes at least  image or video
-        public static bool CheckFolderForAtLeastOneImageOrVideoFiles(string folderPath)
-        {
-            DirectoryInfo directoryInfo;
-            try
-            {
-                directoryInfo = new(folderPath);
-            }
-            catch
-            {
-                // The call may fail if the OS denies access because of an I/O error or a specific type of security error
-                return false;
-            }
-
-            foreach (string extension in new List<string> { Constant.File.JpgFileExtension, Constant.File.AviFileExtension, Constant.File.Mp4FileExtension, Constant.File.ASFFileExtension, Constant.File.MovFileExtension })
-            {
-                List<FileInfo> fileInfoList = [];
-                try
-                {
-                    fileInfoList.AddRange(directoryInfo.GetFiles("*" + extension));
-                }
-                catch
-                {
-                    // The call may fail if the OS denies access because of an I/O error or a specifi type of security error
-                    continue;
-                }
-                FilesRemoveAllButImagesAndVideos(fileInfoList);
-                if (fileInfoList.Any(x => x.Name.EndsWith(extension, StringComparison.InvariantCultureIgnoreCase)))
-                {
-                    return true;
-                }
-            }
-            return false;
         }
 
         // Unused but keep for now in case it becomes useful at some point

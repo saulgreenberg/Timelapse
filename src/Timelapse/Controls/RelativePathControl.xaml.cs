@@ -2347,7 +2347,9 @@ namespace Timelapse.Controls
                     PathList pathListBefore = MyPathList.DeepClone();
                     List<(long Id, string RelativePath)> oldFilePaths = FileDatabase.GetFileIdsAndPathsInFolders(missingRelativePaths);
                     var savedFolderData = FileDatabase.CopyAllFolderDataRows();
-                    if (true != TimelapseWindow.CorrectForMissingFolders(ParentDialogWindow, FileDatabase, missingRelativePaths))
+                    // The search shows the Folder editor's busy indicator, whose Cancel button stops it
+                    if (true != await TimelapseWindow.CorrectForMissingFoldersAsync(ParentDialogWindow, FileDatabase, missingRelativePaths,
+                            (ParentDialogWindow as Dialog.RelativePathEditor)?.BusyCancelIndicator))
                     {
                         // Cancelled, or nothing was changed
                         return;

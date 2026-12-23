@@ -377,10 +377,12 @@ namespace Timelapse
         private void Window_Closing(object sender, CancelEventArgs e)
         {
             Keyboard.ClearFocus();
+            // The .ddb's path, noted first, for its integrity record below (if an image set is open)
+            string ddbPath = DataHandler?.FileDatabase?.FilePath;
             CloseTimelapseAndSaveState(true);
             SqliteConsoleShutdown();
             // The very last save to the .ddb, so the next open can skip its integrity check if nothing changes the file in between
-            WriteDatabaseIntegrityRecordOnClose();
+            WriteDatabaseIntegrityRecordOnClose(ddbPath);
         }
 
         private void DeleteTheDeletedFilesFolderIfNeeded()

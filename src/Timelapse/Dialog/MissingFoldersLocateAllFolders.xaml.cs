@@ -334,18 +334,36 @@ namespace Timelapse.Dialog
         }
 
         // Toggles a more selective match 
-        private void CheckBoxStringentMatch_CheckChanged(object sender, RoutedEventArgs e)
+        private async void CheckBoxStringentMatch_CheckChanged(object sender, RoutedEventArgs e)
         {
             if (sender is not CheckBox cb)
             {
                 return;
             }
-            Dictionary<string, List<string>> missingFoldersAndLikelyLocations = cb.IsChecked == true
-                ? FilesFolders.TryGetMissingFoldersStringent(FileDatabase.RootPathToImages, MissingRelativePaths, FileDatabase)
-                : FilesFolders.TryGetMissingFolders(FileDatabase.RootPathToImages, MissingRelativePaths, FileDatabase);
-
-            CreateDataTable(missingFoldersAndLikelyLocations);
-            PopulateDataGridRow();
+            // The search lists the folders under the root, which can take a while on a network drive, so it runs in the background
+            // (with the wait cursor), with the dialog disabled meanwhile so it can't be changed or closed mid-search
+            bool isStringent = cb.IsChecked == true;
+            IsEnabled = false;
+            try
+            {
+                Dictionary<string, List<string>> missingFoldersAndLikelyLocations = await TimelapseWindow.RunFolderSearchAsync(null, null, token => isStringent
+                    ? FilesFolders.TryGetMissingFoldersStringent(FileDatabase.RootPathToImages, MissingRelativePaths, FileDatabase, token)
+                    : FilesFolders.TryGetMissingFolders(FileDatabase.RootPathToImages, MissingRelativePaths, FileDatabase, token)).ConfigureAwait(true);
+                CreateDataTable(missingFoldersAndLikelyLocations);
+                PopulateDataGridRow();
+            }
+            catch (OperationCanceledException)
+            {
+                // Another search was already running; leave the list as it is
+            }
+            catch (Exception ex)
+            {
+                DebuggingSupport.TracePrint.CatchException(ex.Message);
+            }
+            finally
+            {
+                IsEnabled = true;
+            }
         }
         #endregion
 

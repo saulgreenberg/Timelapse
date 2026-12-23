@@ -851,8 +851,17 @@ namespace Timelapse.Database
         // slow drives) runs in the background so the user interface stays responsive, and cancelling it stops the check at once
         // (result Cancelled). The caller must only pass one while nothing has modified the database. Otherwise the check runs as always.
         // beforeFullCheck (optional): called just before the integrity check runs (not when it's skipped), e.g., to say so in the busy indicator.
+        // afterFullCheck (optional): called once the integrity check has ended, however it ended, if beforeFullCheck was called.
+        // skipFullCheck (optional): if cancelled while the integrity check runs (the user chose to skip it), the check stops at once and
+        // the open carries on as if it had passed. That's safe, as the check only reads, but a skipped check isn't recorded as passed
+        // (see DatabaseIntegrityRecord), so the next open runs it again. Unlike quickCheckCancel, it may be passed whatever the state
+        // of the database, as the open continues rather than stopping.
+        // askBeforeFullCheck (optional): asked before the integrity check runs when there's reason to think something may be wrong
+        // (PossibleIssue, see DatabaseIntegrityRecord.CheckNeed), e.g., to tell the user and let them skip the check:
+        // true to do it, false to skip it (also remembered as pending, so the next open asks again). Not asked for routine checks.
         public static async Task<(FileDatabase Database, QuickCheckResultEnum QuickCheckResult)> UpgradeDatabasesAndCompareTemplates(string filePath, CommonDatabase templateDatabase, TemplateSyncResults templateSyncResults,
-            Func<Task<bool>> stopBeforeUpgrading = null, CancellationToken quickCheckCancel = default, Func<Task> beforeFullCheck = null)
+            Func<Task<bool>> stopBeforeUpgrading = null, CancellationToken quickCheckCancel = default, Func<Task> beforeFullCheck = null,
+            CancellationToken skipFullCheck = default, Action afterFullCheck = null, Func<DatabaseIntegrityRecord.CheckNeed, Task<bool>> askBeforeFullCheck = null)
         {
             // If the file doesn't exist, then no immediate action is needed
             if (!File.Exists(filePath))
@@ -865,24 +874,61 @@ namespace Timelapse.Database
             FileDatabase fileDatabase = new(filePath, false);
             SQLiteWrapper database = fileDatabase.Database;
             QuickCheckResultEnum quickCheckResult;
-            if (DatabaseIntegrityRecord.CanSkipFullCheck(filePath))
+            DatabaseIntegrityRecord.CheckNeed checkNeed = DatabaseIntegrityRecord.DecideCheck(filePath);
+            if (checkNeed == DatabaseIntegrityRecord.CheckNeed.Damaged)
+            {
+                // SQLite says the file is damaged or isn't a database: no check or question, just say it can't be opened
+                fileDatabase.Dispose();
+                return (null, QuickCheckResultEnum.Corrupt);
+            }
+            if (checkNeed == DatabaseIntegrityRecord.CheckNeed.None)
             {
                 // The file is exactly as Timelapse left it at its last clean close, and a full check passed within the last 30 days,
                 // so the check (which reads the whole file) can't find anything new. Skipped silently. See DatabaseIntegrityRecord.
                 quickCheckResult = QuickCheckResultEnum.Ok;
             }
+            else if (checkNeed != DatabaseIntegrityRecord.CheckNeed.Routine && askBeforeFullCheck != null
+                     && false == await askBeforeFullCheck(checkNeed).ConfigureAwait(true))
+            {
+                // The user chose not to do the check: carry on as if it passed, but record it as pending, so the next open asks again
+                DatabaseIntegrityRecord.FullCheckSkipped(filePath, checkNeed);
+                quickCheckResult = QuickCheckResultEnum.Ok;
+            }
             else
             {
-                if (beforeFullCheck != null)
+                try
                 {
-                    await beforeFullCheck().ConfigureAwait(true);
+                    if (beforeFullCheck != null)
+                    {
+                        await beforeFullCheck().ConfigureAwait(true);
+                    }
+                    if (quickCheckCancel.CanBeCanceled || skipFullCheck.CanBeCanceled)
+                    {
+                        // Either token stops the check; which one did is told apart below
+                        using CancellationTokenSource stopCheck = CancellationTokenSource.CreateLinkedTokenSource(quickCheckCancel, skipFullCheck);
+                        CancellationToken stopCheckToken = stopCheck.Token;
+                        // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
+                        // ReSharper disable once MethodSupportsCancellation
+                        quickCheckResult = await Task.Run(() => database.PragmaQuickCheck(stopCheckToken)).ConfigureAwait(true);
+                    }
+                    else
+                    {
+                        quickCheckResult = database.PragmaQuickCheck();
+                    }
                 }
-                // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
-                quickCheckResult = quickCheckCancel.CanBeCanceled
-                    // ReSharper disable once MethodSupportsCancellation
-                    ? await Task.Run(() => database.PragmaQuickCheck(quickCheckCancel)).ConfigureAwait(true)
-                    : database.PragmaQuickCheck();
-                if (quickCheckResult == QuickCheckResultEnum.Ok)
+                finally
+                {
+                    afterFullCheck?.Invoke();
+                }
+
+                if (quickCheckResult == QuickCheckResultEnum.Cancelled && skipFullCheck.IsCancellationRequested && false == quickCheckCancel.IsCancellationRequested)
+                {
+                    // The user chose to skip the check: carry on as if it passed, but record it as pending (not passed), so the next open
+                    // runs it again
+                    DatabaseIntegrityRecord.FullCheckSkipped(filePath, checkNeed);
+                    quickCheckResult = QuickCheckResultEnum.Ok;
+                }
+                else if (quickCheckResult == QuickCheckResultEnum.Ok)
                 {
                     // Remembered so the clean close can record it
                     DatabaseIntegrityRecord.FullCheckPassed(filePath);

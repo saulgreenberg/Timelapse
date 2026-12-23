@@ -556,7 +556,11 @@ namespace Timelapse
                 return;
             }
 
-            Tuple<bool, string> opened = await TryOpenTemplateAndBeginLoadFoldersAsync(templatePath, databasePath, false);
+            // With the busy indicator showing, as for any other open, so the integrity check (which runs when the database was swapped,
+            // and can take over a minute on a network drive) runs in the background and can be skipped with "Skip this test".
+            // The reopen itself can't be cancelled, as that would leave the image set closed partway through the undo or redo.
+            Tuple<bool, string> opened = await OpenImageSetWithBusyIndicatorAsync(
+                () => TryOpenTemplateAndBeginLoadFoldersAsync(templatePath, databasePath, false, allowCancel: false, allowSkipIntegrityCheck: true)).ConfigureAwait(true);
             Mouse.OverrideCursor = null;
             if (!opened.Item1 || DataHandler?.FileDatabase == null)
             {
