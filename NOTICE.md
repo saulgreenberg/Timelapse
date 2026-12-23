@@ -147,4 +147,4 @@ For any questions, including licensing questions or to arrange a commercial lice
 ---
 
 **Last Updated:** 2026-12-01
-**Timelapse Version:** 2.5.4.1+
+**Timelapse Version:** 2.5.5.0+

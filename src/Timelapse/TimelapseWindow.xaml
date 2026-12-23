@@ -1031,6 +1031,21 @@
                                 <Image Source="Icons/ConvertFile_32x.png" />
                             </MenuItem.Icon>
                         </MenuItem>
+
+                        <!-- Check database integrity -->
+                        <MenuItem Name="MenuItemCheckDatabaseIntegrity"
+                              Header="_Check database integrity"
+                              ToolTip="Check a database (.ddb) file for damage. This reads the whole file, so it can take several minutes for large databases on network drives">
+                            <MenuItem Name="MenuItemCheckDatabaseIntegrityOfOpened"
+                                  Header="of the currently _opened database"
+                                  Click="MenuItemCheckDatabaseIntegrityOfOpened_Click"
+                                  ToolTipService.ShowOnDisabled="True"
+                                  ToolTip="Check the database file of the image set that is open now (available only when an image set is open)" />
+                            <MenuItem Name="MenuItemCheckDatabaseIntegrityOfChosen"
+                                  Header="of a database of your _choosing&#x2026;"
+                                  Click="MenuItemCheckDatabaseIntegrityOfChosen_Click"
+                                  ToolTip="Select a database (.ddb) file, and check it" />
+                        </MenuItem>
                     </MenuItem>
 
                 </MenuItem>

@@ -970,6 +970,9 @@ namespace Timelapse.Controls
                 // A load reported just before the pool was rebuilt still has its old cell, whose file table index may now be another file's
                 if (false == ReferenceEquals(cell.Parent, VirtualCanvas)) return;
 
+                // A load reported after the file table was released (e.g., while files are being added) belongs to no file now
+                if (FileTable == null || cell.ImageRow == null) return;
+
                 // Stale-bitmap guard: reject if cell was reassigned since this load started
                 if (cell.DateTimeLastBitmapWasSet != lip.DateTimeLipInvoked) return;
                 if (cell.FileTableIndex != lip.FileTableIndex) return;

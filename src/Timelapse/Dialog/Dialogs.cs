@@ -1190,6 +1190,81 @@ namespace Timelapse.Dialog
             dialog.BuildAndShowDialog();
         }
 
+        /// <summary>
+        /// What Help/Utilities "Check database integrity" found in the .ddb at ddbPath (not used for Cancelled).
+        /// isOpened: it's the open image set's database
+        /// </summary>
+        public static void DatabaseIntegrityCheckResultDialog(Window owner, string ddbPath, DatabaseIntegrityCheckOutcome outcome, bool isOpened)
+        {
+            ThrowIf.IsNullArgument(owner, nameof(owner));
+            string fileLine = $"[li] #DarkSlateGray[[e]{ddbPath}[/e]]";
+            string useABackup = $"Check your [e]{File.BackupFolder}[/e] folder (next to your database file) for a recent backup of it. "
+                                + "Check that backup with this same check, and if it has no problems, use it in place of your database file"
+                                + (isOpened ? " (close this image set first)." : ".");
+            var dialog = new FormattedDialog(MessageBoxButtonType.OK) { Owner = owner };
+            switch (outcome)
+            {
+                case DatabaseIntegrityCheckOutcome.Ok:
+                    dialog.DialogTitle = "No problems found in your database";
+                    dialog.Icon = DialogIconType.Information;
+                    dialog.What = $"Timelapse checked the integrity of your database [i].ddb[/i] file:[br 2]{fileLine}";
+                    dialog.Result = "No problems were found.";
+                    dialog.Hint = "This check looks for damage to the file itself. It does not check whether the data you entered is correct.";
+                    break;
+
+                case DatabaseIntegrityCheckOutcome.ProblemsFound:
+                    AppLog.Error($"DatabaseIntegrityCheckResultDialog: problems found in '{ddbPath}'.");
+                    dialog.DialogTitle = "Problems found in your database";
+                    dialog.Icon = DialogIconType.Error;
+                    dialog.Problem = $"Timelapse found problems in your database [i].ddb[/i] file, so it may be damaged:[br 2]{fileLine}";
+                    dialog.Reason = "Possible reasons include:[br 2]"
+                                    + "[ni] Timelapse was shut down (or crashed) while writing your data into the file, or"
+                                    + "[ni] System, security or network restrictions interfered with reading or writing the file, or"
+                                    + "[ni] The file itself was somehow damaged (e.g., during copying or moving), or"
+                                    + "[ni] Some other unknown reason.";
+                    dialog.Solution = useABackup;
+                    dialog.Result = isOpened
+                        ? "Timelapse did not change your file. Working with a damaged database may lose data or stop Timelapse."
+                        : "Timelapse did not change your file.";
+                    dialog.Hint = $"If you are stuck, {emailSaulForHelp}.";
+                    break;
+
+                case DatabaseIntegrityCheckOutcome.Empty:
+                    AppLog.Warning($"DatabaseIntegrityCheckResultDialog: '{ddbPath}' is empty.");
+                    dialog.DialogTitle = "Your database file is empty";
+                    dialog.Icon = DialogIconType.Error;
+                    dialog.Problem = $"Your database [i].ddb[/i] file is empty, so it holds no data:[br 2]{fileLine}";
+                    dialog.Solution = useABackup;
+                    dialog.Result = "Timelapse did not change your file.";
+                    break;
+
+                case DatabaseIntegrityCheckOutcome.InUse:
+                    AppLog.Warning($"DatabaseIntegrityCheckResultDialog: '{ddbPath}' was locked by another program.");
+                    dialog.DialogTitle = "Your database could not be checked";
+                    dialog.Icon = DialogIconType.Warning;
+                    dialog.Problem = $"Another program is using your database [i].ddb[/i] file, so Timelapse could not check it:[br 2]{fileLine}";
+                    dialog.Reason = "For example, another copy of Timelapse has it open, or a program is copying or backing it up.";
+                    dialog.Solution = "Close the other program (or wait until it is done), and then try again.";
+                    dialog.Result = "Timelapse did not change your file. This does not mean that the file is damaged.";
+                    break;
+
+                default:
+                    AppLog.Warning($"DatabaseIntegrityCheckResultDialog: '{ddbPath}' could not be opened or read.");
+                    dialog.DialogTitle = "Your database could not be checked";
+                    dialog.Icon = DialogIconType.Warning;
+                    dialog.Problem = $"Timelapse could not open or read your database [i].ddb[/i] file, so it could not check it:[br 2]{fileLine}";
+                    dialog.Reason = "For example:[br 2]"
+                                    + "[ni] it is on a network drive, and the connection dropped or is very slow, or"
+                                    + "[ni] it is on a removable drive that was disconnected, or"
+                                    + "[ni] system or security software blocked Timelapse from reading it.";
+                    dialog.Solution = "Check that the drive or network is available, and then try again.";
+                    dialog.Result = "Timelapse did not change your file. This does not mean that the file is damaged.";
+                    break;
+            }
+            FormattedDialogHelper.SetupStaticReferenceResolver(dialog);
+            dialog.BuildAndShowDialog();
+        }
+
         #endregion
 
         #region FileData columns missing from / extra in database
@@ -1592,7 +1667,11 @@ namespace Timelapse.Dialog
                        + " Depending on the size and location of your database, this could take a few seconds to several minutes.",
                 Solution = "[li] [e]Do the check[/e]: recommended. You can still skip it while it runs."
                            + "[li] [e]Skip the check[/e]: the image set opens without it, and Timelapse will ask again the next time you open it.",
-                Icon = DialogIconType.Warning
+                Hint = "If you skip the check, you can do it later via [e]Help | Utilities | Check database integrity...[/e]",
+                Icon = DialogIconType.Warning,
+                // A set width, so the dialog's height is measured at the width it shows at (see FormattedDialog.OptimizeDialogSizeSimple),
+                // with room for all the text and the buttons
+                Width = 620
             };
             RelabelDialogButton(dialog, "OkButton", "Do the check");
             RelabelDialogButton(dialog, "CancelButton", "Skip the check");

@@ -1,9 +1,17 @@
 ﻿using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Timelapse.Controls;
+using Timelapse.Database;
+using Timelapse.DataStructures;
 using Timelapse.DebuggingSupport;
 using Timelapse.Dialog;
+using Timelapse.Enums;
 using Timelapse.Util;
 
 // ReSharper disable once CheckNamespace
@@ -16,6 +24,193 @@ namespace Timelapse
         private void Help_SubmenuOpening(object sender, RoutedEventArgs e)
         {
             FilePlayer_Stop(); // In case the FilePlayer is going
+            MenuItemCheckDatabaseIntegrityOfOpened.IsEnabled = IsFileDatabaseAvailable();
+        }
+        #endregion
+
+        #region Utilities: Check database integrity
+        // Check a .ddb with SQLite's integrity check (PRAGMA quick_check, the same check done when an image set is opened), in the
+        // background, with the busy indicator showing its progress and a Cancel button. The check only reads the file.
+        private bool isDatabaseIntegrityCheckRunning;
+
+        private async void MenuItemCheckDatabaseIntegrityOfOpened_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (IsFileDatabaseAvailable())
+                {
+                    await CheckDatabaseIntegrityAsync(DataHandler.FileDatabase.FilePath);
+                }
+            }
+            catch (Exception ex)
+            {
+                TracePrint.CatchException("Check database integrity of the opened database: " + ex.Message);
+            }
+        }
+
+        private async void MenuItemCheckDatabaseIntegrityOfChosen_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string initialFolder = IsFileDatabaseAvailable() ? Path.GetDirectoryName(DataHandler.FileDatabase.FilePath) : ".";
+                if (false == Dialogs.TryGetFileFromUserUsingOpenFileDialog(
+                        "Select a database (.ddb) file to check",
+                        initialFolder,
+                        string.Format("Database files (*{0})|*{0}", Constant.File.FileDatabaseFileExtension),
+                        Constant.File.FileDatabaseFileExtension,
+                        out string ddbPath, this))
+                {
+                    // The user cancelled
+                    return;
+                }
+                await CheckDatabaseIntegrityAsync(ddbPath);
+            }
+            catch (Exception ex)
+            {
+                TracePrint.CatchException("Check database integrity of a chosen database: " + ex.Message);
+            }
+        }
+
+        // Check ddbPath and say what was found. If it is the open image set's .ddb, it's checked through that file database, and a pass
+        // counts as its full check (see DatabaseIntegrityRecord.FullCheckPassed), so the routine check at open waits another 30 days.
+        // Any other file is only read: quietly probed first (as reading a damaged file through SQLiteWrapper would shut Timelapse down),
+        // then checked on a connection of its own, which is closed afterwards.
+        private async Task CheckDatabaseIntegrityAsync(string ddbPath)
+        {
+            if (isDatabaseIntegrityCheckRunning || string.IsNullOrEmpty(ddbPath))
+            {
+                return;
+            }
+            isDatabaseIntegrityCheckRunning = true;
+            FileDatabase openedDatabase = IsFileDatabaseAvailable() && IsSameFilePath(DataHandler.FileDatabase.FilePath, ddbPath)
+                ? DataHandler.FileDatabase
+                : null;
+            string message = "Checking the integrity of your database. This can take several minutes for large databases on network drives...";
+            DispatcherTimer progressTimer = null;
+            Cursor savedCursor = Mouse.OverrideCursor;
+            Mouse.OverrideCursor = null;
+            DatabaseIntegrityCheckOutcome outcome;
+            try
+            {
+                long size;
+                try
+                {
+                    size = new FileInfo(ddbPath).Length;
+                }
+                catch
+                {
+                    size = -1;
+                }
+
+                if (size < 0)
+                {
+                    outcome = DatabaseIntegrityCheckOutcome.Unreachable;
+                }
+                else if (size == 0)
+                {
+                    // SQLite treats an empty file as an empty database, which passes its check: but it holds no Timelapse data
+                    outcome = DatabaseIntegrityCheckOutcome.Empty;
+                }
+                else
+                {
+                    BusyCancelIndicator.Reset(true);
+                    BusyCancelIndicator.UseStaticProgressBar = false;
+                    BusyCancelIndicator.Message = message;
+                    BusyCancelIndicator.CancelButtonText = "Cancel";
+                    BusyCancelIndicator.CancelButtonIsEnabled = true;
+                    CancellationToken token = GlobalReferences.CancelTokenSource.Token;
+
+                    // Its progress and the time left, estimated from the bytes read (see ReadProgressEstimate)
+                    ReadProgressEstimate estimate = new(size);
+                    BusyCancelIndicator.IsIndeterminate = false == estimate.CanEstimate;
+                    BusyCancelIndicator.Percent = 0;
+                    if (estimate.CanEstimate)
+                    {
+                        progressTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+                        progressTimer.Tick += (_, _) =>
+                        {
+                            (double fraction, TimeSpan? timeLeft) = estimate.Sample();
+                            BusyCancelIndicator.Percent = fraction * 100;
+                            // Formatted explicitly: Timelapse runs with the invariant culture, whose percent format adds a space ("51 %")
+                            BusyCancelIndicator.Message = $"{message}{Environment.NewLine}{(int)Math.Round(fraction * 100)}%"
+                                                          + (timeLeft == null ? string.Empty : $" ({ReadProgressEstimate.Describe(timeLeft.Value)})");
+                        };
+                        progressTimer.Start();
+                    }
+
+                    // The token isn't passed to Task.Run: a cancel before the task started would then throw, rather than return Cancelled
+                    // ReSharper disable once MethodSupportsCancellation
+                    outcome = await Task.Run(() => CheckDatabaseIntegrity(ddbPath, openedDatabase, token)).ConfigureAwait(true);
+                }
+            }
+            finally
+            {
+                progressTimer?.Stop();
+                // Leave a fresh cancellation source, as this one may have been cancelled to stop the check
+                BusyCancelIndicator.Reset(false);
+                Mouse.OverrideCursor = savedCursor;
+                isDatabaseIntegrityCheckRunning = false;
+            }
+
+            if (outcome == DatabaseIntegrityCheckOutcome.Cancelled)
+            {
+                StatusBar.SetMessage("The database integrity check was cancelled.");
+                return;
+            }
+            if (outcome == DatabaseIntegrityCheckOutcome.Ok && openedDatabase != null && ReferenceEquals(openedDatabase, DataHandler?.FileDatabase))
+            {
+                // Remembered so the clean close can record it
+                DatabaseIntegrityRecord.FullCheckPassed(ddbPath);
+            }
+            Dialogs.DatabaseIntegrityCheckResultDialog(this, ddbPath, outcome, openedDatabase != null);
+        }
+
+        // Whether two paths name the same file (Windows paths ignore case)
+        private static bool IsSameFilePath(string path1, string path2)
+        {
+            try
+            {
+                return string.Equals(Path.GetFullPath(path1), Path.GetFullPath(path2), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Runs in the background (see CheckDatabaseIntegrityAsync)
+        private static DatabaseIntegrityCheckOutcome CheckDatabaseIntegrity(string ddbPath, FileDatabase openedDatabase, CancellationToken token)
+        {
+            SQLiteWrapper database = openedDatabase?.Database;
+            if (database == null)
+            {
+                switch (DatabaseIntegrityRecord.ProbeReadable(ddbPath))
+                {
+                    case DatabaseIntegrityRecord.Readability.Damaged:
+                        return DatabaseIntegrityCheckOutcome.ProblemsFound;
+                    case DatabaseIntegrityRecord.Readability.InUse:
+                        return DatabaseIntegrityCheckOutcome.InUse;
+                    case DatabaseIntegrityRecord.Readability.Unreachable:
+                        return DatabaseIntegrityCheckOutcome.Unreachable;
+                }
+                if (token.IsCancellationRequested)
+                {
+                    return DatabaseIntegrityCheckOutcome.Cancelled;
+                }
+                if (false == System.IO.File.Exists(ddbPath))
+                {
+                    // Checked again just before, as the wrapper would create a missing file
+                    return DatabaseIntegrityCheckOutcome.Unreachable;
+                }
+                database = new(ddbPath);
+            }
+            return database.PragmaQuickCheck(token) switch
+            {
+                QuickCheckResultEnum.Ok => DatabaseIntegrityCheckOutcome.Ok,
+                QuickCheckResultEnum.Busy => DatabaseIntegrityCheckOutcome.InUse,
+                QuickCheckResultEnum.Cancelled => DatabaseIntegrityCheckOutcome.Cancelled,
+                _ => DatabaseIntegrityCheckOutcome.ProblemsFound
+            };
         }
         #endregion
 
