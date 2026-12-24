@@ -45,6 +45,9 @@ namespace Timelapse.Dialog
             if (isPatchOnly)
             {
                 Message.Reason = "This is a modest change (a patch) to the current release, usually to address a bug or issue.[br]" + Message.Reason;
+                // A patch shows no version notes below (see the pane below), so say where to find what changed.
+                // The window sizes its height to its content for a patch, so this line doesn't push the buttons out of view.
+                Message.Hint = "See the Timelapse [link:https://timelapse.ucalgary.ca/versions/|Version history] page to see what has changed.";
             }
             Message.Solution = "Select [e]Download New Version[/e] to download it at the [link:{x:Static constant:ExternalLinks.TimelapseDownloadPage}|Timelapse download page].";
 
